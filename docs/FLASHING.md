@@ -120,8 +120,8 @@ Start `cfgd` (`cfgd.exe` or `./cfgd`). The panel tabs:
   10–250 ms, keyboard/media/system action, preview, save to keyboard flash;
 - **Макросы / Macros** — 8 onboard macro slots × 32 steps: step editor (key + modifiers,
   delay, media, system, mouse buttons/dx/dy/wheel), live recording of key presses/releases with
-  modifiers and delays into the current slot, save to keyboard flash, save + preview once, stop;
-  macros keep working without cfgd;
+  modifiers and delays into the current slot, JSON export/import of slot steps (copy/paste,
+  validated), save to keyboard flash, save + preview once, stop; macros keep working without cfgd;
 - **Подсветка / Lighting** — effects, brightness/speed/colours, per-key static colours,
   presets, LIVE colour API;
 - **Lua-скрипты** — edit/run scripts from `cfgd/scripts/*.lua`, parameters, fps/status;

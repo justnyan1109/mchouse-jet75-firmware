@@ -66,6 +66,11 @@ All notable changes to this project are documented here. The format follows
   slot up to the 32-step limit; events are intercepted so the panel/browser does not react;
   recording stops automatically on slot switch/reload/clear/limit; steps remain editable and are
   saved to keyboard flash with the slot.
+- cfgd macro JSON import/export on the «Макросы» page: «Экспорт в JSON» fills a textarea with the
+  current slot `{name, steps}`; «Импорт из JSON» accepts `{name?, steps:[...]}` or a bare step
+  array, validates/sanitizes every step against the slot limits (≤32 steps, usage/mods/delay/
+  mouse ranges, 16-byte name) and updates the editor (save still required); «Копировать» and
+  «Вставить из буфера» buttons use the clipboard with textarea fallback.
 
 ## [0.1.0] - 2026-12-18
 
