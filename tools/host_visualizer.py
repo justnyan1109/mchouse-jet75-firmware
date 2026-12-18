@@ -14,16 +14,18 @@ Providers:
   --mode cpu                  Windows GetSystemTimes / Linux /proc/stat (stdlib only)
   --mode temp [--temp-file F | --temp-cmd CMD]   thermal sysfs, psutil, Windows WMI fallback,
                               or a custom command/file printing degrees Celsius
-  --mode audio --wav FILE     loop a 16-bit PCM WAV file (stdlib only)
-  --mode audio                live microphone via optional `sounddevice` (+numpy)
+  --mode audio                desktop audio via WASAPI loopback (default), --source mic,
+                              or --source wav/--wav FILE (8/16-bit PCM, stdlib only);
+                              loopback/mic use optional `soundcard` (+numpy)
 
 Examples:
   python tools/host_visualizer.py --mode cpu --seconds 10
   python tools/host_visualizer.py --mode temp --temp-cmd "powershell -NoProfile -Command ..."
+  python tools/host_visualizer.py --mode audio --seconds 10           # desktop audio
   python tools/host_visualizer.py --mode audio --wav tone.wav --seconds 5
   python tools/host_visualizer.py --mode cpu --sink cfgd --token-file cfgd/token.txt --seconds 10
 
-Requires: pip install pyserial (CDC sink); sounddevice+numpy only for live microphone.
+Requires: pip install pyserial (CDC sink); soundcard+numpy for desktop/mic audio capture.
 """
 import argparse
 import ctypes
@@ -279,66 +281,116 @@ class AudioSource:
     def __init__(self, args, fps):
         self.args = args
         self.fps = fps
-        self.sd_stream = None
-        self.mic_level = 0.0
+        self.level = 0.0
         self.lock = threading.Lock()
-        if args.wav:
+        self.stop = False
+        self.wav = None
+        self.sc_mic = None
+        self.thread = None
+        self.error = None
+        source = 'wav' if args.wav else args.source
+        self.kind = source
+        if source == 'wav':
+            if not args.wav:
+                raise SystemExit('--source wav requires --wav FILE')
             self.wav = wave.open(args.wav, 'rb')
             self.ch = self.wav.getnchannels()
             self.width = self.wav.getsampwidth()
             self.rate = self.wav.getframerate()
-            self.isfile = True
             if self.width not in (1, 2):
                 raise SystemExit('--wav supports 8-bit or 16-bit PCM (got sample width %d)' % self.width)
             self.chunk = max(1, int(self.rate / max(1, fps)))
-        else:
-            try:
-                import sounddevice as sd
-                import numpy as np
-            except Exception as e:
-                raise SystemExit('live microphone requires sounddevice+numpy (%s); '
-                                 'pass --wav FILE or use --sink cfgd with an external audio meter' % e)
-            def cb(indata, frames, time_info, status):
-                x = indata[:, 0].astype('float32') / 32768.0
-                rms = float(np.sqrt(np.mean(x * x))) if len(x) else 0.0
-                with self.lock:
-                    self.mic_level = clamp(rms * 2.0)
-            self.sd_stream = sd.InputStream(samplerate=16000, channels=1, dtype='int16',
-                                            blocksize=800, callback=cb)
-            self.sd_stream.start()
-            self.isfile = False
+            return
+        try:
+            import soundcard as sc
+            import numpy as np
+        except Exception as e:
+            raise SystemExit('audio capture requires soundcard+numpy (%s); pip install soundcard, '
+                             'or use --wav FILE' % e)
+        self.np = np
+        try:
+            all_mics = sc.all_microphones(include_loopback=True)
+            target = None
+            if args.device:
+                for m in all_mics:
+                    if args.device.lower() in m.name.lower():
+                        target = m
+                        break
+                if target is None:
+                    raise SystemExit('audio device matching %r not found' % args.device)
+            elif source == 'desktop':
+                spk = sc.default_speaker()
+                if spk is not None:
+                    try:
+                        target = sc.get_microphone(id=str(spk.id), include_loopback=True)
+                    except Exception:
+                        target = None
+                    if target is None:
+                        try:
+                            target = sc.get_microphone(id=str(spk.name), include_loopback=True)
+                        except Exception:
+                            target = None
+                    if target is None:
+                        for m in all_mics:
+                            if spk.name.lower() in m.name.lower():
+                                target = m
+                                break
+                if target is None:
+                    raise SystemExit('desktop loopback capture device not found; pass --device NAME or --source mic')
+            else:
+                target = sc.default_microphone()
+                if target is None:
+                    raise SystemExit('microphone not found; pass --device NAME or --wav FILE')
+            self.sc_mic = target
+            self.thread = threading.Thread(target=self._capture_thread, daemon=True)
+            self.thread.start()
+        except SystemExit:
+            raise
+        except Exception as e:
+            raise SystemExit('audio capture init failed: %s' % e)
+
+    def _capture_thread(self):
+        try:
+            with self.sc_mic.recorder(samplerate=16000, channels=1, blocksize=1600) as rec:
+                while not self.stop:
+                    data = rec.record(numframes=800)
+                    if data is None or len(data) == 0:
+                        continue
+                    x = data[:, 0] if getattr(data, 'ndim', 1) > 1 else data
+                    rms = float(self.np.sqrt(self.np.mean(x.astype('float32') ** 2)))
+                    with self.lock:
+                        self.level = clamp(rms)
+        except Exception as e:
+            self.error = e
 
     def read(self):
-        if not self.isfile:
-            with self.lock:
-                return self.mic_level
-        frames = self.wav.readframes(self.chunk)
-        if not frames:
-            self.wav.rewind()
+        if self.kind == 'wav':
             frames = self.wav.readframes(self.chunk)
-        if not frames:
-            return 0.0
-        if self.width == 1:
-            vals = [(b - 128) / 128.0 for b in frames]
-        else:
-            n = len(frames) // 2
-            vals = [v / 32768.0 for v in struct.unpack('<%dh' % n, frames[:n * 2])]
-        if self.ch > 1:
-            # average channels
-            stride = self.ch
-            vals = [sum(vals[i:i + stride]) / stride for i in range(0, len(vals) - stride + 1, stride)]
-        if not vals:
-            return 0.0
-        rms = math.sqrt(sum(v * v for v in vals) / len(vals))
-        return clamp(rms)
+            if not frames:
+                self.wav.rewind()
+                frames = self.wav.readframes(self.chunk)
+            if not frames:
+                return 0.0
+            if self.width == 1:
+                vals = [(b - 128) / 128.0 for b in frames]
+            else:
+                n = len(frames) // 2
+                vals = [v / 32768.0 for v in struct.unpack('<%dh' % n, frames[:n * 2])]
+            if self.ch > 1:
+                stride = self.ch
+                vals = [sum(vals[i:i + stride]) / stride for i in range(0, len(vals) - stride + 1, stride)]
+            if not vals:
+                return 0.0
+            return clamp(math.sqrt(sum(v * v for v in vals) / len(vals)))
+        if self.error is not None:
+            raise RuntimeError('audio capture failed: %s' % self.error)
+        with self.lock:
+            return self.level
 
     def close(self):
-        if self.sd_stream is not None:
-            try:
-                self.sd_stream.stop()
-                self.sd_stream.close()
-            except Exception:
-                pass
+        self.stop = True
+        if self.thread is not None:
+            self.thread.join(timeout=0.6)
         if getattr(self, 'wav', None) is not None:
             try:
                 self.wav.close()
@@ -395,8 +447,11 @@ def main():
     ap.add_argument('--url', default='http://127.0.0.1:8756', help='cfgd base URL (--sink cfgd)')
     ap.add_argument('--token', help='cfgd API token (default read token.txt)')
     ap.add_argument('--token-file', help='path to cfgd token.txt')
-    ap.add_argument('--gain', type=float, default=1.5, help='audio sensitivity multiplier')
-    ap.add_argument('--wav', help='loop this 8/16-bit PCM WAV file (audio mode)')
+    ap.add_argument('--source', choices=['desktop', 'mic', 'wav'], default='desktop',
+                    help='audio source: desktop loopback (default), microphone, or --wav file')
+    ap.add_argument('--device', help='optional audio device name substring (loopback/mic)')
+    ap.add_argument('--gain', type=float, default=2.0, help='audio sensitivity multiplier (sqrt-compressed RMS)')
+    ap.add_argument('--wav', help='loop this 8/16-bit PCM WAV file (implies --source wav)')
     ap.add_argument('--temp-file', help='file containing temperature in Celsius')
     ap.add_argument('--temp-cmd', help='shell command printing temperature in Celsius')
     ap.add_argument('--temp-interval', type=float, default=1.5)
@@ -440,7 +495,7 @@ def main():
                     raw = provider.read()
                     level = clamp((raw - args.min_temp) / max(1e-6, args.max_temp - args.min_temp)) if raw is not None else 0.0
                 elif args.mode == 'audio':
-                    level = clamp(provider.read() * args.gain)
+                    level = clamp(math.sqrt(provider.read()) * args.gain)
                 else:
                     level = provider.read(now)
                 if args.sink == 'cfgd':

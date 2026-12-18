@@ -342,7 +342,8 @@ feed the keyboard live colours with a single 247-byte OUT transfer per frame, in
 graphs, calibration analysis or custom host logic. Host client library/CLI: `tools/cdc_cli.py`
 (`info`, `status`, `ping`, `bench`, `depth`, `raw`, `base`, `stream`, `light`); import
 `CdcLink` for custom scripts. Packaged host-fed visualizers live in `tools/host_visualizer.py`
-(`--mode cpu|temp|audio`, CDC `HOST_FRAME` sink or `--sink cfgd` feeding
+(`--mode cpu|temp|audio`; audio defaults to `--source desktop` WASAPI loopback of the default
+speaker, with `--source mic`/`--source wav`; CDC `HOST_FRAME` sink or `--sink cfgd` feeding
 `POST /api/scripts/host` for the bundled Lua scripts `audio_vu` / `cpu_load` / `temp_heat`,
 which read `ctx.host.audio/cpu/temp` 0..1).
 
