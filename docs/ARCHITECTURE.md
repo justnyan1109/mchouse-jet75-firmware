@@ -4,8 +4,9 @@
 
 ```
                  +------------------------------------------------------------+
-  host PC  <---->| USB HID composite (api_usb / usb_desc / hid)              |
-                 |   if0 keyboard (EP3)   if1 vendor cfg (EP1 OUT/EP2 IN)   |
+  host PC  <---->| USB IAD composite (api_usb / usb_desc / hid / cdc)        |
+                 |   if0 kbd (EP3)  if1 cfg HID (EP1/EP2)  if2 ext (EP4)     |
+                 |   if3+4 CDC ACM COM (EP5 notify, EP6 IN, EP7 OUT)        |
                  +-----------------------------+------------------------------+
                                                |
              +---------------------------------v-------------------------------+
@@ -48,6 +49,8 @@ All chip/peripheral register access is concentrated in `src/api/` (see
 5. `lighting_tick(now)` — render effect frame if due, deferred settings save
 6. Trial-boot confirmation / USB enumeration deadline check
 7. `proto_poll()` if `hid_rx_flag` is set (vendor protocol command handler)
+8. `cdc_tick(now)` — parse/drain CDC ACM frames, flush the bulk TX ring, push optional depth
+   telemetry, apply host RGB frames to `lighting_live_set()` (RAM live colours)
 
 Everything is non-blocking; long transfers are chunked (`leds_service`, lighting deferred
 save) to keep Hall scan latency low.
@@ -97,7 +100,11 @@ image boots into the app after the `succRom` handshake.
 
 - Local HTTP server (`127.0.0.1:8756` default; `--bind 0.0.0.0` for LAN/phone with token auth),
   JSON API + static web panel; on Windows a native Win32 window hosts WebView2 (no browser
-  tab), on Linux the server runs standalone.
+  tab), on Linux the server runs standalone. cfgd continues to configure the keyboard over HID.
+- Supplemental **CDC ACM virtual COM port** (feature module `cdc.c`, transport in `api_usb` +
+  USB stack): framed binary requests/responses plus unsolicited depth telemetry (`0xB0`).
+  `tools/cdc_cli.py` is the host client/demo (debug snapshots, 250 Hz+ depth stream, PC-driven
+  RGB animations at bulk speed); other PC scripts can import its `CdcLink` class.
 - Device profile JSON (`cfgd/profiles/jet75ii.json`) describes VID/PID, command map, UI pages
   and Chinese/Russian labels; `cfgd/src/proto.c` speaks the 64-byte vendor protocol via
   `hid_win.c` / `hid_linux.c`.

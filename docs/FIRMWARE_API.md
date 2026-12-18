@@ -17,7 +17,8 @@ firmware/src/
   leds.c/.h                two I2C LED controllers (uses api_i2c)
   lighting.c/.h            lighting effects engine, live colours, deferred save
   hid.c/.h                 USB HID endpoint send wrappers (EP2 config, EP3 keyboard, EP4 extra)
-  usb_desc.c/.h            composite USB descriptors/string building
+  cdc.c/.h                 CDC ACM host channel: framed requests, depth telemetry, host RGB frames
+  usb_desc.c/.h            composite USB (HID + CDC ACM IAD) descriptors/string building
   proto.c/.h               vendor HID protocol command dispatcher + READ_FLASH etc.
   main.c                   boot/safety sequence + super-loop orchestration
 ```
@@ -102,12 +103,21 @@ already-unlocked FPEC faults on CH32V30x); `api_flash_write` masks interrupts wh
 programming a page, so do not call it from an ISR and keep heavy saves deferred (`lighting`
 saves after release, settings save via protocol command).
 
-### `api_usb.h` — USBHS composite bring-up
+### `api_usb.h` — USBHS composite bring-up + CDC transport
 ```c
-int api_usb_init(void);       // board string descriptors + USBHS_RCC_Init + Device_Init(ENABLE)
-int api_usb_enumerated(void); // 1 once host has configured the device
+int  api_usb_init(void);       // board string descriptors + USBHS_RCC_Init + Device_Init(ENABLE)
+int  api_usb_enumerated(void); // 1 once host has configured the device
+/* CDC ACM virtual COM port transport (EP5 notify IN, EP6 bulk IN, EP7 bulk OUT) */
+int      api_usb_cdc_ready(void);           // 1 when enumerated + configured
+uint16_t api_usb_cdc_packet_size(void);     // 512 in HS, 64 in FS
+int      api_usb_cdc_tx_busy(void);
+int      api_usb_cdc_tx_packet(const uint8_t *buf, uint16_t len); // len 0 = ZLP
+uint16_t api_usb_cdc_rx_pop(uint8_t *out, uint16_t max);          // drain RX ring
 ```
-HID report transport is in `hid.h` (`hid_send`, `hid_kbd_send`, `hid_ext_send`).
+HID report transport is in `hid.h` (`hid_send`, `hid_kbd_send`, `hid_ext_send`). The CDC
+endpoint transport lives in the WCH USB stack (`ch32v30x_usbhs_device.c`: endpoint buffers, RX
+ring, class requests) and is exposed to feature modules only through the `api_usb_cdc_*`
+wrappers above; `cdc.c` implements the framed host protocol on top of them.
 
 ### `api_irq.h` — critical sections
 ```c
@@ -125,7 +135,8 @@ Keeps `mstatus` M-mode assumptions documented in one place.
 | `keys.h` | `keys_init`, `keys_poll`, `keys_recalibrate`, `keys_reset_state`, `keys_calibrated`, `keys_any_down`; full-cal (`keys_full_cal_*`); injection (`keys_inject_kbd/consumer/mouse`); `keys_get_depth/_base` | Depth→trigger→keymap→layers; RT, Toggle/Mod-Tap/SOCD, DKS depth stages, Auto-Shift, One-Shot mods/layers, Tap-Dance; HID reports; host injection |
 | `macros.h` | `macros_init`, `macros_chunk_write`, `macros_validate_all`, `macros_save`, `macros_slot_raw`; playback `macros_hold/toggle/once/stop_all/tick/running`; merge `macros_merge_kbd`, `macros_get_mouse` | Persistent macro blob v1 (8 slots × 276 B at `0x0802A000`), non-blocking per-slot player, hold/toggle/once modes, keyboard/media/system/mouse outputs |
 | `settings.h` | RAM arrays `settings_act/rel/range/keymap/...`, advanced keys (`settings_adv_*`, `settings_adv_dks_thr/key`, `settings_adv_tap2/tap3`); `settings_defaults`, `settings_init`, `settings_save`, `settings_loaded_ok` | Persistent blob v6 (`0x1000` bytes at `0x08028000`, v2..v5 auto-migrate): thresholds, keymap, lighting, RT, advanced keys incl. DKS/Tap-Dance extras |
-| `lighting.h` | `lighting_init`, `lighting_tick`, `lighting_notify_changed`, `lighting_live_set`; Fn helpers `lighting_effect_step/...` | Effect renderer + deferred save + live colour stream |
+| `lighting.h` | `lighting_init`, `lighting_tick`, `lighting_notify_changed`, `lighting_live_set`, `lighting_live_active`; Fn helpers `lighting_effect_step/...` | Effect renderer + deferred save + live colour stream |
+| `cdc.h` | `cdc_init`, `cdc_tick`, `cdc_send_frame` | CDC ACM host channel: framed binary requests/responses, debug snapshots/status, high-rate depth telemetry, PC-driven RGB frames (`HOST_FRAME`) |
 | `leds.h` | `leds_init`, `leds_set`, `leds_set_all`, `leds_service`, `leds_busy`, `leds_error_count`, `leds_frames_sent` | LED frame transport to two I2C controllers |
 | `bootflag.h` | `bootflag_get`, `bootflag_write_bit0` | Trial-boot / Upgrader flag RMW |
 | `hid.h` | `hid_send` (config EP2), `hid_kbd_send` (EP3), `hid_ext_send` (EP4) | USB HID endpoint send wrappers |

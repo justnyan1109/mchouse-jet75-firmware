@@ -26,13 +26,19 @@ and cfgd changes go into `CHANGELOG.md`.
   (`0x1000` bytes at `0x08028000`, v5 auto-migrates), protocol `0x4A/0x4B` (`GET_ADV2`/
   `SET_ADV2`), cfgd editor + API; config readback and reboot persistence verified, physical
   key-feel testing still pending.
+- **CDC ACM host channel** (implemented on `main`, unreleased): supplemental virtual COM port
+  (interfaces 3+4, bulk EP6 IN/EP7 OUT, independent of HID) with framed binary protocol —
+  debug `STATUS`/snapshots, 1..1000 Hz depth telemetry stream, PC-generated RGB frames at bulk
+  speed (`HOST_FRAME`); `tools/cdc_cli.py` host CLI/library; verified under Windows at 250 Hz
+  stream and 120 fps host frames with HID unaffected.
 - Remaining for 0.2: RS/LT pairs, Combos/chords, profile slots (per-key profile switching)
   with cfgd UI; optional macro live recording/import-export in the panel.
 
 ### 0.3 — Analog & lighting extras
 - Custom depth curves per switch, virtual analog axis (HID gamepad/mouse from key depth).
 - More lighting effects/zones, status indicators (Caps/Fn/Win/Layer) via RGB.
-- Host-fed effects (audio/CPU/temperature) using existing Lua + live colour API.
+- Host-fed effects (audio/CPU/temperature) using Lua + live colours, or the CDC `HOST_FRAME`
+  bulk path / `CdcLink` host library for higher frame rates and custom PC logic.
 
 ### 0.4 — USB / OTA / release polish
 - Tunable polling rate up to 8 kHz on USBHS, verify latency and scan timing.

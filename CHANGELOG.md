@@ -33,6 +33,18 @@ All notable changes to this project are documented here. The format follows
     `adv_tap3` in `GET/POST /api/keys/config`.
 - Firmware protocol commands `0x4A GET_ADV2` / `0x4B SET_ADV2` (16-byte extended per-key
   records, chunks of 3 keys); `SET_ADV` now accepts advanced types 0..7.
+- Supplemental USB CDC ACM virtual COM port (IAD composite `0xEF/0x02/0x01`, interfaces 3+4;
+  EP5 notify IN, EP6 bulk IN, EP7 bulk OUT; 512 B HS / 64 B FS) independent of HID; CDC class
+  requests, line-coding storage and endpoint halt handling; HID interfaces unchanged.
+- Framed CDC host protocol (`A5 5A | type | len u16 | payload | CRC-16/CCITT-FALSE`):
+  `PING`, `INFO`, `STATUS` (debug flags/counters), `DEPTH`/`RAW`/`BASE` snapshots,
+  `STREAM_DEPTH` (1..1000 Hz, unsolicited `0xB0` depth telemetry frames), `HOST_FRAME`
+  (240-byte RGB applied to RAM live colours at bulk speed, silent).
+- `tools/cdc_cli.py`: auto-detects the COM port by VID/PID; `info`, `status`, `ping`, `bench`,
+  `depth`, `raw`, `base`, `stream` (CSV export), `light` (PC-side rainbow/wave/breathe/solid
+  animations); exports reusable `CdcLink`. Verified on Jet75-II under Windows: 250 Hz depth
+  stream with 0 drops, 120 fps host RGB frames applied, HID config channel unaffected.
+- `lighting_live_active()` helper and `api_usb_cdc_*` transport wrappers.
 
 ## [0.1.0] - 2026-12-18
 

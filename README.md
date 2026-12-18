@@ -10,6 +10,9 @@ Clean-room custom firmware for the **MCHOSE Jet75-II** 75% Hall-effect keyboard
 - 4 layers, keymap, consumer/system keys, NKRO, host HID injection (keyboard/consumer/mouse);
 - onboard macros: 8 slots × 32 steps stored in keyboard flash (hold / toggle / once; key,
   delay, media, system and mouse steps), editable in cfgd and bindable from the keymap;
+- supplemental **USB CDC ACM virtual COM port** (bulk, independent of HID) for debug snapshots,
+  high-rate Hall-depth telemetry and PC-offloaded live RGB frames, with host CLI/library
+  `tools/cdc_cli.py`;
 - 6 lighting effects, per-key static colours, live colour stream and **Lua 5.4** lighting scripts;
 - fail-safe trial boot and guaranteed rollback to the stock V1.16 firmware via the native Upgrader.
 
@@ -38,7 +41,7 @@ docs/              hardware, firmware API, architecture, flashing, protocol note
 | Firmware RAM config | 32 KB SRAM (`boards/jet75ii/Link.ld`), app linked at `0x5000` |
 | Keyboard | Jet75-II, 75%, 80 Hall-effect keys, 82 RGB LEDs on two I2C controllers |
 | Key scan | 8 banks × 5 ranks × 2 ADCs (ADC1+ADC2 dual regular simultaneous, DMA1 Ch1, TIM4 CC4 trigger) |
-| USB (custom fw) | VID `0x41E4`, PID `0x211C`, composite HID: keyboard (if 0, EP3 IN), vendor config (if 1, EP1 OUT/EP2 IN) |
+| USB (custom fw) | VID `0x41E4`, PID `0x211C`, IAD composite: HID keyboard (if 0), vendor config (if 1), extended HID (if 2), CDC ACM virtual COM port (if 3+4, EP6 bulk IN / EP7 bulk OUT) |
 | Stock bootloader | `0x0–0x4FFF` — never touched; Upgrader PID `0x211B`, stock app PID `0x211A` |
 
 More details: [docs/HARDWARE.md](docs/HARDWARE.md).
@@ -50,7 +53,7 @@ More details: [docs/HARDWARE.md](docs/HARDWARE.md).
 - Firmware: **xPack `riscv-none-elf-gcc` 15.2** (RISC-V embedded GCC), default path
   `~/.local/tools/riscv-xpack/bin`; override with `TOOLCHAIN=/path/to/bin`.
 - cfgd: `gcc` + `make` on Linux; MinGW-w64 GCC on Windows (`build_win.ps1`).
-- Flash tools: Python 3 with `hid` (`pip install hid`).
+- Flash/host tools: Python 3 with `hid` and `pyserial` (`pip install hid pyserial`).
 
 ### Firmware
 
@@ -79,6 +82,25 @@ Run `cfgd` (`--help` for options); the Windows build opens the panel in an embed
 window (no browser tab). API token is generated in `token.txt` next to the binary. The web
 panel has tabs for keys/calibration, keymap, macros, lighting, Lua scripts, mouse settings and
 raw protocol console. See [cfgd/README.md](cfgd/README.md) and [docs/PROTOCOL.md](docs/PROTOCOL.md).
+
+### CDC host channel (virtual COM port)
+
+The same USB device also enumerates a standard CDC ACM COM port (Windows `COMx`, Linux
+`/dev/ttyACM0`), independent of HID. It carries a framed binary protocol for debug snapshots,
+high-rate depth streaming (1..1000 Hz) and PC-generated RGB frames (one 247-byte transfer per
+frame; e.g. 120 fps animations applied to the keyboard live buffer). `tools/cdc_cli.py`
+auto-detects the port by VID/PID:
+
+```bash
+python tools/cdc_cli.py info
+python tools/cdc_cli.py status
+python tools/cdc_cli.py ping hello --count 3
+python tools/cdc_cli.py stream --hz 250 --seconds 2 --csv depth.csv
+python tools/cdc_cli.py light --mode rainbow --fps 60 --seconds 5
+```
+
+`from cdc_cli import CdcLink` gives other PC-side scripts the same framed request/stream API.
+Full frame format and commands: [docs/PROTOCOL.md](docs/PROTOCOL.md#cdc-acm-host-channel-virtual-com-port).
 
 ## Flash and rollback
 
@@ -112,8 +134,8 @@ The firmware is built as modules over a small hardware abstraction layer (`firmw
 | `api_usb` | USBHS composite device bring-up + enumeration state |
 | `api_irq` | critical sections (`irq_save`/`irq_restore`) |
 
-Feature modules (`sensor`, `keys`, `macros`, `settings`, `leds`, `lighting`, `hid`, `proto`) use
-only this API + their peers. See [docs/FIRMWARE_API.md](docs/FIRMWARE_API.md) for the full API
+Feature modules (`sensor`, `keys`, `macros`, `settings`, `leds`, `lighting`, `hid`, `cdc`,
+`proto`) use only this API + their peers. See [docs/FIRMWARE_API.md](docs/FIRMWARE_API.md) for the full API
 reference and a template for adding a new feature module, and
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for data flow and the rollback/safety model.
 

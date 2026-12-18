@@ -6,7 +6,9 @@ command byte; replies use `cmd | 0x80`, `status` byte at offset 1 (`0` = OK). Al
 values are little-endian unless noted.
 
 `cfgd` wraps these commands in JSON HTTP endpoints (`cfgd/src/main.c`) and a web panel;
-`tools/custom_hid.py` is a direct low-level CLI.
+`tools/custom_hid.py` is a direct low-level CLI. A separate **CDC ACM virtual COM port**
+(interfaces 3+4) provides a bulk debug/telemetry/PC-offload channel with its own framed
+protocol — see “CDC ACM host channel” below; it does not use HID report transfers.
 
 ## Commands
 
@@ -132,6 +134,53 @@ Behavior:
 The settings blob at `0x08028000` is version 6 (`0x1000` bytes = 16 pages, struct size 3944);
 v5 is migrated automatically at boot with all previous settings preserved. The macro blob at
 `0x0802A000` stays separate and unaffected.
+
+## CDC ACM host channel (virtual COM port)
+
+Besides HID, the custom firmware exposes a **USB CDC ACM virtual COM port** on interfaces
+3 (communication, EP5 IN interrupt notify 16 B) + 4 (data, EP6 IN bulk / EP7 OUT bulk; 512-byte
+packets in High Speed, 64-byte in Full Speed), grouped by an IAD. The device is an IAD
+composite (`0xEF/0x02/0x01`) with the same VID:PID (`0x41E4:0x211C`); Windows binds the inbox
+`usbser` driver (COMx) and Linux `cdc_acm` (`/dev/ttyACM0`). `tools/cdc_cli.py` auto-detects
+the port by VID/PID.
+
+The link carries a compact binary frame protocol, independent of the HID config protocol:
+
+```
+A5 5A | type u8 | len u16 LE (0..240) | payload[len] | crc16 LE (CCITT-FALSE over type+len+payload)
+```
+
+Host requests use `type` with bit7 = 0; the device answers with `type | 0x80` whose first
+payload byte is a status (`0` OK, `1` bad args, `2` unknown command) followed by data.
+Unsolicited telemetry uses `0xB0` (never a valid response type).
+
+| Request | Payload | Response | Notes |
+|---|---|---|---|
+| `0x01` PING | echo bytes (0..64) | `0x81` status + same bytes | round-trip/link test |
+| `0x02` INFO | — | `0x82` status + ASCII | `jet75-cdc 1 keys=80 max_payload=240 build=...` |
+| `0x03` STATUS | — | `0x83` status + 36-byte struct | debug flags/counters, see below |
+| `0x10` DEPTH | `first u8, count u8` | `0x90` status + `count × u16` | filtered Hall depth 0..1600, scan index (1..80 keys) |
+| `0x11` RAW | `first u8, count u8` | `0x91` status + `count × u16` | raw ADC values |
+| `0x12` BASE | `first u8, count u8` | `0x92` status + `count × u16` | boot baseline ADC values |
+| `0x13` STREAM_DEPTH | `hz u16 LE` (0 = off) | `0x93` status + `actual_hz u16 LE` | hz clamped 1..1000; interval = ceil(1000/hz) ms, `actual_hz = 1000/interval` |
+| `0x14` HOST_FRAME | 240 bytes RGB (80 × 3) | none (silent) | RAM live colours (matrix indices 0..79), 1 s timeout like HID `LIVE_SET`; no flash write |
+
+`STREAM_DEPTH` pushes unsolicited `0xB0` telemetry frames with a 168-byte payload:
+`scans u32 LE, time_ms u32 LE, 80 × u16 depth LE`. Frames are dropped (not queued unbounded)
+if the TX ring is transiently full; `tx_drops` in `STATUS` counts that. The stream stops
+automatically on USB reset/disconnect.
+
+`STATUS` 36-byte payload (little-endian):
+`flags u32` (bit0 calibrated, bit1 settings_ok, bit2 streaming, bit3 host live colours active,
+bit4 CDC USB ready), `sensor_errors u32`, `scans u32`, `uptime_ms u32`, `stream_hz u16`,
+`reserved u16`, `frames_rx u32`, `tx_drops u32`, `crc_errors u32`, `host_frames u32`.
+
+`HOST_FRAME` lets heavy effects/visualisers run on the PC at bulk speed (hundreds of fps) and
+feed the keyboard live colours with a single 247-byte OUT transfer per frame, instead of four
+64-byte HID chunks at ~25 fps. `STREAM_DEPTH` gives raw high-rate key telemetry for PC-side
+graphs, calibration analysis or custom host logic. Host client library/CLI: `tools/cdc_cli.py`
+(`info`, `status`, `ping`, `bench`, `depth`, `raw`, `base`, `stream`, `light`); import
+`CdcLink` for custom scripts.
 
 ## Flash layout / image format
 

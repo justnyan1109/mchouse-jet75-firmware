@@ -126,5 +126,9 @@ Start `cfgd` (`cfgd.exe` or `./cfgd`). The panel tabs:
   protocol; macros/autoclicker presets, buttons, DPI etc.);
 - **RAW-консоль** — raw vendor protocol command console.
 
+The keyboard also enumerates a separate CDC ACM virtual COM port (independent of HID) used by
+`tools/cdc_cli.py` for debug snapshots, high-rate depth telemetry and PC-driven lighting frames;
+see `docs/PROTOCOL.md` and `tools/README.md`.
+
 Linux notes: HID access needs permissions for `/dev/hidraw*` (udev rule for VID `0x41E4`
 or `plugdev`/`hidraw` group); on WSL use the Windows `cfgd.exe` for real USB access.

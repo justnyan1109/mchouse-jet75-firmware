@@ -63,11 +63,19 @@ Total OTA image length: `0x1B120` bytes (`110,880`).
 
 ### USB composite device (custom firmware)
 
+Device class is IAD composite (`0xEF/0x02/0x01`); interfaces 3+4 share one IAD (CDC ACM function).
+
 | Interface | Function | Endpoints |
 |---|---|---|
-| 0 | HID keyboard: boot keyboard + NKRO report + consumer + system | EP3 IN |
-| 1 | Vendor HID config protocol (usage page `0xFF00`, usage 1, report ID 0, 64 bytes) | EP1 OUT / EP2 IN |
-| 2 | Extended HID reports for injected mouse (report ID 5, X/Y/wheel) | IN |
+| 0 | HID keyboard: boot keyboard + NKRO report 2 + consumer 3 + system 4 | EP3 IN (64 B) |
+| 1 | Vendor HID config protocol (usage page `0xFF00`, usage 1, report ID 0, 64 bytes) | EP1 OUT / EP2 IN (64 B) |
+| 2 | Extended HID reports: NKRO/consumer/system/mouse (report IDs 2..5) | EP4 IN (32 B) |
+| 3 | CDC ACM communication class (header/call-mgmt/ACM/union functional descriptors) | EP5 IN interrupt notify (16 B) |
+| 4 | CDC ACM data class: virtual COM port (`usbser` on Windows, `cdc_acm` on Linux) | EP6 IN bulk, EP7 OUT bulk (512 B HS / 64 B FS) |
+
+The CDC COM port is an auxiliary host channel for debug, high-rate depth telemetry and
+PC-offloaded lighting frames (`cdc.c` + `tools/cdc_cli.py`); cfgd and the vendor config protocol
+continue to use HID interface 1.
 
 PID map for this board:
 
