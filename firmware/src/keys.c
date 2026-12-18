@@ -44,6 +44,9 @@ static uint16_t cal_full_peak[ SENSOR_KEYS ];     /* peak of current press cycle
 static uint8_t  cal_full_cycles[ SENSOR_KEYS ];   /* completed press-release cycles */
 static uint8_t  cal_full_armed[ SENSOR_KEYS ];
 static uint8_t  cal_full_done[ SENSOR_KEYS ];
+/* idle baseline auto-trim (absorbs slow Hall resting drift between calibrations) */
+static uint32_t rest_since_ms;
+static uint8_t  rest_tracking;
 
 /* advanced keys runtime state */
 static uint32_t key_seq[ SENSOR_KEYS ];
@@ -296,6 +299,8 @@ void keys_init( void )
     os_active = 0;
     os_consumed = 0;
     combo_reset( );
+    rest_since_ms = 0;
+    rest_tracking = 0;
     cal_n = 0;
     calibrated = 0;
     base_layer = 0;
@@ -350,6 +355,8 @@ void keys_recalibrate( void )
     os_active = 0;
     os_consumed = 0;
     combo_reset( );
+    rest_since_ms = 0;
+    rest_tracking = 0;
     cal_n = 0;
     calibrated = 0;
     cal_full_active = 0;
@@ -640,6 +647,35 @@ void keys_poll( void )
             }
         }
         if( key_down[ i ] && !key_prev[ i ] ) key_seq[ i ] = ++seq_counter;
+    }
+
+    /* Idle baseline auto-trim safeguard: when no key is down and every depth stays shallow
+     * (<= 160 units = 0.4 mm) for 1.5 s, re-anchor key_base[] to the current filtered resting
+     * values. This absorbs slow Hall/mechanical thermal drift that would otherwise appear as
+     * phantom depths or shifted thresholds; active typing resets the timer immediately. */
+    {
+        uint8_t quiet = 1;
+        uint32_t rnow = api_time_ms( );
+        for( i = 0; i < (int)SENSOR_KEYS; i++ )
+        {
+            if( key_down[ i ] || key_depth[ i ] > 160u ) { quiet = 0; break; }
+        }
+        if( quiet && calibrated && !cal_full_active )
+        {
+            if( !rest_tracking ) { rest_tracking = 1; rest_since_ms = rnow; }
+            else if( ( rnow - rest_since_ms ) >= 1500u )
+            {
+                for( i = 0; i < (int)SENSOR_KEYS; i++ )
+                {
+                    key_base[ i ] = (uint16_t)sensor_val[ i ];
+                }
+                rest_since_ms = rnow;
+            }
+        }
+        else
+        {
+            rest_tracking = 0;
+        }
     }
 
     /* Combos/chords: member presses are held pending for the combo window; a completed chord
