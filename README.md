@@ -13,6 +13,9 @@ Clean-room custom firmware for the **MCHOSE Jet75-II** 75% Hall-effect keyboard
   combos/chords (16 slots × 2–4 keys, 10–250 ms window, keyboard/media/system action);
 - 8 profile slots for independent settings snapshots (thresholds, keymap, lighting, RT, advanced
   keys, combos), switchable from cfgd or a keymap action `0x70` (macros are shared);
+- 4 virtual analog axes (shared): map a key's Hall depth to relative mouse X/Y/wheel or HID
+  gamepad axes X/Y/Z/Rz (report id 6) with deadzone, saturation range, response curve, invert
+  and max output, calibrated live from the cfgd «Оси» page (own `J75A` flash blob);
 - onboard macros: 8 slots × 32 steps stored in keyboard flash (hold / toggle / once; key,
   delay, media, system and mouse steps), editable and live-recordable in cfgd, bindable from the
   keymap;

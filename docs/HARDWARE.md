@@ -38,6 +38,7 @@ and [`Link.ld`](../firmware/boards/jet75ii/Link.ld). Add a new board by creating
 | Macro blob | `0x0802A000` (`0x1000` bytes = 16 pages) | magic `J75M` v1, CRC32; 8 slots × 276-byte onboard macro definitions (shared by all profiles) |
 | Profile metadata | `0x0802B000` (`0x100` bytes used, 1 page) | magic `J75P` v1, CRC32; active profile slot + 8 × 16-byte names |
 | Profile slots 1..7 | `0x0802C000` + (slot−1)×`0x1000` (7 × `0x1000` bytes) | full v8 settings blobs (old v7 slots auto-migrate on switch); slot 0 is the legacy settings region above |
+| Virtual axes blob | `0x08033000` (`0x100` bytes = 1 page) | magic `J75A` v1, CRC32; 52 B used (4 × 10-byte axis configs), shared across profiles |
 
 Total OTA image length: `0x1B120` bytes (`110,880`).
 
@@ -87,7 +88,7 @@ Device class is IAD composite (`0xEF/0x02/0x01`); interfaces 3+4 share one IAD (
 |---|---|---|
 | 0 | HID keyboard: boot keyboard + NKRO report 2 + consumer 3 + system 4 | EP3 IN (64 B) |
 | 1 | Vendor HID config protocol (usage page `0xFF00`, usage 1, report ID 0, 64 bytes) | EP1 OUT / EP2 IN (64 B) |
-| 2 | Extended HID reports: NKRO/consumer/system/mouse (report IDs 2..5) | EP4 IN (32 B) |
+| 2 | Extended HID reports: NKRO/consumer/system/mouse/gamepad (report IDs 2..6) | EP4 IN (32 B) |
 | 3 | CDC ACM communication class (header/call-mgmt/ACM/union functional descriptors) | EP5 IN interrupt notify (16 B) |
 | 4 | CDC ACM data class: virtual COM port (`usbser` on Windows, `cdc_acm` on Linux) | EP6 IN bulk, EP7 OUT bulk (512 B HS / 64 B FS) |
 

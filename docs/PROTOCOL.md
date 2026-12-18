@@ -50,6 +50,9 @@ protocol — see “CDC ACM host channel” below; it does not use HID report tr
 | `0x4E` | GET_KEY_CURVE | first u8, count u8 (≤20) | count × depth-curve preset id (0 linear, 1 soft, 2 hard, 3 S-curve) |
 | `0x4F` | SET_KEY_CURVE | first, count (≤20), pad, count × preset id | per-key depth curve; RAM only; save `0x35`; status 4 if preset > 3 |
 | `0x50` | LIVE_SET | first, count (≤20), count × RGB | host live colours (matrix idx), 1 s timeout |
+| `0x51` | GET_AXES | — | 4 × 10-byte virtual-axis configs at `resp[2..41]` |
+| `0x52` | SET_AXIS | index u8 (0..3), 10-byte config | — (RAM only; save `0x53`; status 4 invalid config/index) |
+| `0x53` | SAVE_AXES | — | write `J75A` v1 axes blob at `0x08033000`; status 3 flash error |
 | `0x54` | GET_ADV | first u8, count u8 (≤8) | count × `{type, partner, mode, hold[3], time10ms}` |
 | `0x55` | SET_ADV | first, count, pad, count × 7 B | advanced keys (type 0..7); RAM only; save `0x35` |
 | `0x56` | MACRO_GET_CHUNK | slot u8, off u16, len u8 (1..60) | len raw `macro_def_t` bytes from offset `off` |
@@ -194,6 +197,44 @@ stay unaffected. `GET_KEY_CURVE(first,count)` (count ≤ 20) returns the preset 
 returns status 4 for a preset > 3 or out-of-range chunk; invalid first/count also returns 4.
 cfgd exposes `"curve"` per key in `GET/POST /api/keys/config` and draws a graph preview in the
 key editor.
+
+## Virtual analog axes (`0x51`..`0x53`, blob `J75A` v1)
+
+Four virtual axes (shared across all profiles) map a source key's effective Hall depth (after
+the per-key depth curve) to relative mouse movement or a HID gamepad axis. Each axis config is
+10 bytes (GET at `resp[2+10*i]`, SET at `req[2..11]`) — wire layout:
+
+```
+offset 0  enabled    0/1
+offset 1  source     scan index 0..79, 0xFF = none
+offset 2  target     0 mouse X, 1 mouse Y, 2 mouse wheel, 3 gamepad X, 4 gamepad Y, 5 gamepad Z, 6 gamepad Rz
+offset 3  curve      0 linear, 1 soft, 2 hard, 3 S-curve (same formulas as depth curves)
+offset 4  invert     0/1
+offset 5  max_output 1..127 (mouse units per 8 ms tick / gamepad deflection)
+offset 6  deadzone   u16 LE depth units 0..1600 (400 = 1 mm)
+offset 8  range      u16 LE saturation depth units 1..1600 (> deadzone when enabled)
+```
+
+`GET_AXES` returns all 4 configs starting at `resp[2]` (40 bytes). `SET_AXIS` request is `index`
+at `req[1]` followed by the 10-byte config at `req[2..11]`; it is RAM-only (save with
+`0x53`) and validates enabled/source/target/curve/invert/max/deadzone/range (and for enabled
+axes requires source 0..79 and range > deadzone), returning status 4 on any violation.
+`SAVE_AXES` writes the `J75A` v1 CRC32 blob (52 bytes used: 8 header + 4×10 config + 4 CRC) to
+its own flash page at `0x08033000` (returns status 3 on flash error). Invalid/missing blob loads
+defaults (all axes disabled, source 0xFF, deadzone 100, range 1200, curve 0, max 16).
+
+Runtime (`axes.c`, ~125 Hz / 8 ms ticks): normalise `x = clamp((depth - deadzone) * 1600 /
+(range - deadzone), 0..1600)`, apply the axis curve, then:
+- mouse targets produce `level * max_output / 1600` units per tick with a fractional accumulator
+  (`max_output` = units/8 ms; sign follows `invert`), added to the HID mouse report id 5 relative
+  X/Y/Wheel accumulators (merged with host injection/macros);
+- gamepad targets sum into report id 6 (`X/Y/Z/Rz`, signed -127..127) sent on interface 2 EP4
+  when changed. Interface 2's HID report descriptor now includes a Game Pad application
+  collection (report id 6) alongside NKRO/consumer/system/mouse; Windows enumerates it as an
+  additional HID gamepad collection.
+Axis updates pause while the USB bus is suspended. cfgd exposes `GET /api/axes` / `POST /api/axis`
+and the «Оси» page (source physical key, target, deadzone/range in mm, curve, invert, max output,
+live output preview, save to flash).
 
 The settings blob at `0x08028000` is version 8 (`0x1000` bytes = 16 pages, struct size 4092);
 v7 and older blobs are migrated automatically at boot with all previous settings preserved

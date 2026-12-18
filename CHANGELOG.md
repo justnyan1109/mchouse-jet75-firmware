@@ -19,6 +19,21 @@ All notable changes to this project are documented here. The format follows
   with canvas graph preview comparing against linear. Verified on device: v7→v8 migration
   preserved all fields/CRC, curve write/readback/invalid status, save, reboot persistence,
   pack/unpack match and restore to linear.
+- Virtual analog axes (4 shared axes, dedicated `J75A` v1 CRC32 flash blob at `0x08033000`,
+  1 page / 52 B used): each axis maps a source scan key's effective Hall depth (after the
+  per-key curve) through deadzone, saturation range, response curve (linear/soft/hard/S),
+  invert and max output (1..127) to either relative mouse X/Y/wheel (accumulated fractional
+  deltas per 8 ms tick into HID report id 5, merged with injection/macros) or a HID gamepad
+  axis X/Y/Z/Rz (new Game Pad application collection, report id 6 signed -127..127 on
+  interface 2 EP4). Updates at ~125 Hz in `axes.c`, pauses while USB is suspended. Protocol
+  `0x51 GET_AXES` (4 × 10-byte configs), `0x52 SET_AXIS` (index + 10-byte config, RAM-only,
+  status 4 invalid), `0x53 SAVE_AXES` (flash, status 3 on failure); cfgd `GET /api/axes`,
+  `POST /api/axis`, profile commands `get_axes`/`set_axis`/`save_axes`, new «Оси» page with
+  physical key selector, target, deadzone/range in mm, curve, invert, max output, live
+  «depth → output» preview and save. Verified on device: GET defaults, validation statuses,
+  set/readback/save/reboot persistence, `J75A` size/CRC, restore to disabled defaults and
+  Windows HID enumeration showing the new Game Pad collection alongside vendor/keyboard/
+  mouse/consumer collections (physical axis movement awaits user feel check).
 
 ## [0.2.0] - 2026-12-19
 

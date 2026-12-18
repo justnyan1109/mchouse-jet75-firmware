@@ -115,6 +115,9 @@ Start `cfgd` (`cfgd.exe` or `./cfgd`). The panel tabs:
   parameters, dead zones, guided full-travel calibration, sensor precision mode,
   advanced keys (Toggle, Mod-Tap, SOCD, RS rapid-strike pairs, LT lift-tap pairs, DKS depth
   stages, Auto-Shift, One-Shot modifiers/layers, Tap-Dance 1/2/3 taps + hold), recalibration/reset;
+- **Оси / Axes** — 4 virtual analog axes shared across profiles: source physical key, target
+  mouse X/Y/wheel or gamepad X/Y/Z/Rz (report id 6), deadzone and saturation range in mm,
+  response curve, invert, max output, live depth→output preview, save to flash (`J75A` blob);
 - **Раскладка / Keymap** — 4 layers, physical layout editor, action types (HID key/mod,
   consumer/system, Fn, onboard macro `0x60` with slot + hold/toggle/once mode, profile switch
   `0x70` slot 0..7), key capture; JSON export/import per layer;

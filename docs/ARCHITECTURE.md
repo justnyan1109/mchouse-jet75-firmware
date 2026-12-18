@@ -101,6 +101,10 @@ image boots into the app after the `succRom` handshake.
   handles info/switch/store/clear/rename; boot loads the active slot, keymap action `0x70`
   requests a deferred switch after keys are released, and switching reloads RAM settings,
   invalidates lighting (full frame re-send), resets key/macro state and persists the slot.
+- **Virtual axes blob**: `0x08033000`, 1 page (`0x100` bytes, 52 used), magic `J75A` version 1,
+  CRC32; 4 × 10-byte axis configs (source scan key, target mouse/gamepad, deadzone/range,
+  curve, invert, max output) shared across profiles; `axes.c` ticks at ~125 Hz, feeds mouse
+  report id 5 accumulators via `keys_mouse_add_delta()` and sends gamepad report id 6 on EP4.
 - **Macro blob**: `0x0802A000`, length `0x1000` (16 pages), magic `J75M` version 1, CRC32;
   8 slots × 276-byte `macro_def_t` (count, 16-byte name, 32 × 8-byte steps). Loaded at boot
   by `macros_init()`; RAM slots are written by chunked `0x57` commands and committed by `0x58`.
