@@ -6,7 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-19
+
 ### Added
+- **v0.2.0 release**: firmware `GET_INFO` now reports `jet75-fw 0.2 ...`, cfgd reports
+  `cfgd 0.2`; cfgd lighting page gained a stale-controls guard (compares patches with the
+  last known device state, applies optimistic partial updates, edits Caps/Fn flag bits
+  independently, and silently re-reads `/api/lighting` every 1.5 s / on focus while idle so
+  an old panel snapshot cannot overwrite lighting); added `tools/hil_smoke.py` automated
+  post-flash smoke checks and `tools/hil_layout_check.py` guided physical mapping check.
 - Onboard keyboard macros: 8 slots × 32 steps, 16-byte names, packed 276-byte definitions,
   hold-loop / toggle / play-once modes, key (with modifiers), delay, media, system and mouse
   steps (buttons, relative dx/dy, wheel). Separate CRC32 blob at `0x0802A000` (`J75M` v1),

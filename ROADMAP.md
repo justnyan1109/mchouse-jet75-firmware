@@ -1,14 +1,14 @@
 # Roadmap
 
-Status: **v0.1.0** public release candidate; 0.2 feature set is complete on `main` and pending
-physical feel checks + release tag. Versions follow SemVer; user-visible firmware and cfgd
-changes go into `CHANGELOG.md`.
+Status: **v0.2.0** released (2026-12-19). Remaining physical feel checks are post-release
+validation; next focus is 0.3 analog & lighting extras. Versions follow SemVer; user-visible
+firmware and cfgd changes go into `CHANGELOG.md`.
 
 ## Execution plan (prioritized)
 
-1. **0.2 stabilization and release**: verify physical feel items below (incl. guided
-   `tools/hil_layout_check.py` keyboard-mapping check), fix regressions found by HIL tests,
-   bump firmware/cfgd version to 0.2 and tag `v0.2.0`.
+1. **0.2 stabilization and release — done (`v0.2.0`)**: firmware/cfgd version 0.2, lighting
+   stale-controls guard, `tools/hil_layout_check.py` mapping check, `tools/hil_smoke.py`
+   automated post-flash checks; physical feel items tracked below.
 2. **0.3.1 Lighting extras** (in progress): typing-trail effect and Caps/Fn status indicators
    done on `main`; next add more built-in effects/zones and optional profile-switch flash.
 3. **0.3.2 Analog extras**: custom depth curves per key (presets + optional per-key curve with
@@ -82,8 +82,11 @@ changes go into `CHANGELOG.md`.
   store current settings, switch, clear, active/saved/empty badges; keymap editor action
   «Профиль» with slot picker. Verified on device (store/switch/reboot persistence/clear,
   per-profile lighting isolation, macros intact); key-bound switch awaits physical press.
-- Remaining for 0.2: physical feel checks (advanced keys, combos, RS/LT pairs, key-bound
-  profile switch), release polish/tag.
+- **0.2 release polish** (done in `v0.2.0`): firmware/cfgd version 0.2, cfgd lighting
+  stale-controls guard + auto-refresh, `tools/hil_smoke.py` automated post-flash checks,
+  guided physical mapping check `tools/hil_layout_check.py`.
+- Post-release physical validation still recommended: advanced keys, combos, RS/LT pairs,
+  key-bound profile switch, full QWERTY rows via `tools/hil_layout_check.py`.
 
 ### 0.3 — Analog & lighting extras
 - **Lighting extras (started, on `main`)**: typing-trail effect `6` (depth-reactive flash

@@ -23,7 +23,7 @@ Clean-room custom firmware for the **MCHOSE Jet75-II** 75% Hall-effect keyboard
   with full restore on resume, live colour stream and **Lua 5.4** lighting scripts;
 - fail-safe trial boot and guaranteed rollback to the stock V1.16 firmware via the native Upgrader.
 
-Status: **v0.1.0** — first public release candidate. See [CHANGELOG.md](CHANGELOG.md) and
+Status: **v0.2.0** — current release. See [CHANGELOG.md](CHANGELOG.md) and
 [docs/](docs/).
 
 ## Repository layout
