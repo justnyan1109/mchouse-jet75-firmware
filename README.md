@@ -47,7 +47,7 @@ docs/              hardware, firmware API, architecture, flashing, protocol note
 | MCU | WCH CH32V307 (QingKe V4F RISC-V, RV32IMC, USBHS 480 Mbps, 256 KB flash, 64 KB SRAM) |
 | Firmware RAM config | 32 KB SRAM (`boards/jet75ii/Link.ld`), app linked at `0x5000` |
 | Keyboard | Jet75-II, 75%, 80 Hall-effect keys, 82 RGB LEDs on two I2C controllers |
-| Key scan | 8 banks × 5 ranks × 2 ADCs (ADC1+ADC2 dual regular simultaneous, DMA1 Ch1, TIM4 CC4 trigger) |
+| Key scan | 8 banks × 5 ranks × 2 ADCs (ADC1+ADC2 dual regular simultaneous, DMA1 Ch1, software SWSTART trigger) |
 | USB (custom fw) | VID `0x41E4`, PID `0x211C`, IAD composite: HID keyboard (if 0), vendor config (if 1), extended HID (if 2), CDC ACM virtual COM port (if 3+4, EP6 bulk IN / EP7 bulk OUT) |
 | Stock bootloader | `0x0–0x4FFF` — never touched; Upgrader PID `0x211B`, stock app PID `0x211A` |
 
@@ -135,7 +135,7 @@ The firmware is built as modules over a small hardware abstraction layer (`firmw
 | `api_system` | core clock cache, reset, IWDG watchdog |
 | `api_time` | 1 ms uptime tick (TIM2), blocking delays |
 | `api_gpio` | analog/push-pull/AF-OD pin setup, masked port writes |
-| `api_adc` | dual regular-simultaneous ADC one-shot scanner (DMA + TIM4 CC4) |
+| `api_adc` | dual regular-simultaneous ADC one-shot scanner (DMA + software SWSTART trigger) |
 | `api_i2c` | blocking I2C master write |
 | `api_flash` | internal flash page erase/program/write |
 | `api_usb` | USBHS composite device bring-up + enumeration state |

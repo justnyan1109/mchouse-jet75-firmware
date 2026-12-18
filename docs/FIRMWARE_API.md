@@ -75,13 +75,16 @@ typedef struct {
 } api_adc_dual_cfg_t;
 
 void api_adc_dual_init(const api_adc_dual_cfg_t *cfg);
-void api_adc_dual_scan_start(uint32_t *dst_words); // arm DMA + one-shot TIM4 CC4 trigger
+void api_adc_dual_scan_start(uint32_t *dst_words); // arm DMA + single software SWSTART trigger
 int  api_adc_dual_scan_done(void);                 // 1 when DMA TCIF1 is set
 void api_adc_dual_scan_abort(void);                // stop DMA + clear flags
 void api_adc_dual_debug(uint32_t out[12]);        // raw register snapshot for diagnostics
 ```
 Each completed scan writes `ranks` packed 32-bit words: `ADC1 low16 | ADC2 high16`.
-`sensor.c` is a reference user: it configures rank tables, sequences 8 banks and filters results.
+There is no timer in the trigger path: one software `SWSTART` (`EXTSEL=None`) starts the
+dual regular sequence, so no extra-trigger source can rotate the DMA stream. Software-triggered
+scans return natural stock keymap order; `sensor.c` configures rank tables, permutes
+ADC2/high-half results to the established scan layout, sequences 8 banks and filters results.
 
 ### `api_i2c.h` — blocking I2C master
 ```c

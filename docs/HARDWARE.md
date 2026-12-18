@@ -11,7 +11,7 @@
 | SRAM | 64 KB total on the die; board linker uses the 32 KB SRAM configuration (`0x20000000`, `BOARD_RAM_SIZE = 0x8000`) |
 | USB | USBHS High-Speed 480 Mbps device controller (+ USBFS) |
 | Analog | 2 × 12-bit ADC, 16 channels each, dual regular simultaneous mode, DMA |
-| Timers | TIM1..TIM4, general-purpose timers; TIM2 = 1 ms tick, TIM4 CC4 = ADC trigger |
+| Timers | TIM1..TIM4, general-purpose timers; TIM2 = 1 ms tick (ADC uses software SWSTART trigger) |
 | Serial | I2C1/I2C2, SPI, USART, CAN, etc. (board uses I2C2 for LEDs) |
 
 The WCH EVT startup/StdPeriph subset (`firmware/sdk/SRC`) is vendored for the build. The
@@ -46,10 +46,16 @@ Total OTA image length: `0x1B120` bytes (`110,880`).
 - **80 keys** = 8 mux banks (PC0..PC2 select bank 0..7) × 5 ranks × 2 ADCs.
 - ADC1 ranks 1..5: channels `14, 0, 4, 6, 3` (PC4, PA0, PA4, PA6, PA3).
 - ADC2 ranks 1..5: channels `7, 1, 15, 2, 8` (PA7, PA1, PC5, PA2, PB0).
-- ADC1 + ADC2 dual regular simultaneous scan, one conversion sequence per TIM4 CC4
-  trigger; DMA1 Channel 1 moves 5 packed u32 words (`ADC1 low16 | ADC2 high16`).
-- Key index mapping: `2 * (bank * 5 + rank) + half` (half 0 = ADC1/low, 1 = ADC2/high),
-  with the stock ADC2 lag compensated in the key engine (`(k - 2) mod 80`).
+- ADC1 + ADC2 dual regular simultaneous scan, one conversion sequence per software
+  `SWSTART` trigger (`EXTSEL=None`; no timer in the trigger path, so flash-save interrupt
+  blackouts cannot inject an extra conversion or rotate the ADC/DMA stream). DMA1 Channel 1
+  moves 5 packed u32 words (`ADC1 low16 | ADC2 high16`).
+- Software-triggered scans deliver ranks in natural stock keymap order; `sensor_process()`
+  permutes ADC2/high-half samples (`idx+2` for odd raw indices) back to the established scan
+  layout (same scan indices as the old TIM4-triggered firmware and cfgd profiles). The key
+  engine maps scan index to keymap index with `(k - 2) mod 80` for odd `k`.
+- Guided physical layout regression check: `python tools/hil_layout_check.py` (press prompted
+  keys; verifies each physical key hits its expected scan index).
 - The 4-sample moving average gives the filtered value used for depth:
   `depth = clamp((baseline - value) * 4096 / range, 0..1600)`.
 

@@ -121,6 +121,15 @@ All notable changes to this project are documented here. The format follows
 - 0.3 roadmap planning section updated with concrete prioritized work items and status.
 
 ### Fixed
+- **Recurring +2-key layout shift (`asd` → `guo`, `qwerty` → `y9-` + Backspace/Enter) eliminated**:
+  the per-bank ADC trigger moved from TIM4 CC4 to a single software start (`EXTSEL=None` +
+  `SWSTART`). No timer remains in the trigger path, so flash-save interrupt blackouts / timer
+  state can no longer inject an extra conversion and rotate the ADC→DMA stream by one word.
+  Software-triggered dual scans deliver ranks in natural stock keymap order; `sensor_process()`
+  permutes ADC2/high-half samples (`+2` for odd raw indices) back to the established scan
+  layout used by the old firmware, key engine, per-key settings and cfgd profiles. Verified on
+  device with full keyboard rows (all keys match the old layout map); added guided HIL
+  regression `tools/hil_layout_check.py`.
 - **USB wedge on host keyboard LED output (Caps/Num/Scroll change)**: the EP0 control-write
   data-out handler never armed the IN status-stage ZLP after consuming a class `SET_REPORT`
   payload, and the keyboard-interface branch read `hid_kbd_leds` only when `SetupReqLen == 0`

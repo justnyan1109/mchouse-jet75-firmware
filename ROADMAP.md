@@ -6,8 +6,9 @@ changes go into `CHANGELOG.md`.
 
 ## Execution plan (prioritized)
 
-1. **0.2 stabilization and release**: verify physical feel items below, fix regressions found by
-   HIL tests, bump firmware/cfgd version to 0.2 and tag `v0.2.0`.
+1. **0.2 stabilization and release**: verify physical feel items below (incl. guided
+   `tools/hil_layout_check.py` keyboard-mapping check), fix regressions found by HIL tests,
+   bump firmware/cfgd version to 0.2 and tag `v0.2.0`.
 2. **0.3.1 Lighting extras** (in progress): typing-trail effect and Caps/Fn status indicators
    done on `main`; next add more built-in effects/zones and optional profile-switch flash.
 3. **0.3.2 Analog extras**: custom depth curves per key (presets + optional per-key curve with
