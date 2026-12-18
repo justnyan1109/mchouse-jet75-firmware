@@ -498,6 +498,18 @@
           (−128…127), wheel — прокрутка (−128…127). Пустые поля «Мыши» не отправляются.
         </p>
       </div>
+      <div class="card">
+        <h2>Импорт / экспорт JSON</h2>
+        <div class="row wrap">
+          <button id="kmac-json-export">Экспорт в JSON</button>
+          <button id="kmac-json-import" class="primary">Импорт из JSON</button>
+          <button id="kmac-json-copy">Копировать</button>
+          <button id="kmac-json-paste">Вставить из буфера</button>
+        </div>
+        <textarea id="kmac-json" rows="6" spellcheck="false" placeholder='{"name":"Ctrl+C","steps":[{"op":"key","down":true,"usage":6,"mods":1},{"op":"delay","ms":40},{"op":"key","down":false,"usage":6,"mods":1}]}'></textarea>
+        <p class="muted small">«Экспорт» заполняет поле текущим слотом (название + шаги) без сохранения; «Импорт» заменяет
+          название и шаги в редакторе — затем нажмите «Сохранить в клавиатуру». Формат шагов: key/delay/consumer/system/mouse/end.</p>
+      </div>
     </section>
 
     <!-- ======================= LIGHTING ======================= -->

@@ -1243,6 +1243,7 @@
     const src = (app.kmacSlots && app.kmacSlots[slot]) || { slot, name: '', count: 0, steps: [] };
     app.kmac = { slot, name: src.name || '', steps: (src.steps || []).map((s) => Object.assign({}, s)) };
     $('kmac-name').value = app.kmac.name;
+    { const jt = $('kmac-json'); if (jt) jt.value = ''; }
     fillKmacSlotSelect(slot);
     renderKmacSteps();
     updateKmacStatus();
@@ -1507,6 +1508,83 @@
     const r = await post('/api/macro/stop', {});
     if (!r || !r.ok) { toast('Ошибка остановки: ' + ((r && r.error) || 'нет связи'), true); return; }
     toast('Макросы остановлены');
+  }
+
+  /* ---------- keyboard macro JSON import / export ---------- */
+  function kmacJsonExport() {
+    if (!app.kmac) return;
+    const data = {
+      name: $('kmac-name').value || app.kmac.name || '',
+      steps: app.kmac.steps.map((s) => Object.assign({}, s)),
+    };
+    $('kmac-json').value = JSON.stringify(data, null, 2);
+    toast('JSON слота ' + app.kmac.slot + ' готов — скопируйте текст или сохраните в файл');
+  }
+  function kmacSanitizeStep(s) {
+    if (!s || typeof s !== 'object' || Array.isArray(s)) return null;
+    const op = String(s.op || '');
+    const num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
+    if (op === 'key') {
+      const usage = Math.round(num(s.usage, 0)); if (usage < 0 || usage > 127) return null;
+      const mods = Math.round(num(s.mods, 0)); if (mods < 0 || mods > 255) return null;
+      return { op: 'key', down: s.down !== false, usage, mods };
+    }
+    if (op === 'delay') {
+      const ms = Math.round(num(s.ms, 0)); if (ms < 0 || ms > 65535) return null;
+      return { op: 'delay', ms };
+    }
+    if (op === 'consumer' || op === 'system') {
+      const usage = Math.round(num(s.usage, 0)); if (usage < 0 || usage > 65535) return null;
+      return { op, down: s.down !== false, usage };
+    }
+    if (op === 'mouse') {
+      const out = { op: 'mouse' };
+      const has = (k) => Object.prototype.hasOwnProperty.call(s, k);
+      if (has('buttons')) {
+        const b = Math.round(num(s.buttons, 0)); if (b < 0 || b > 31) return null; out.buttons = b;
+      }
+      if (has('dx') || has('dy')) {
+        const dx = Math.round(num(s.dx, 0)), dy = Math.round(num(s.dy, 0));
+        if (dx < -128 || dx > 127 || dy < -128 || dy > 127) return null;
+        out.dx = dx; out.dy = dy;
+      }
+      if (has('wheel')) {
+        const w = Math.round(num(s.wheel, 0)); if (w < -128 || w > 127) return null; out.wheel = w;
+      }
+      if (!has('buttons') && !has('dx') && !has('wheel')) return null;
+      return out;
+    }
+    if (op === 'end') return { op: 'end' };
+    return null;
+  }
+  function kmacJsonImport() {
+    if (!app.kmac) return;
+    let data;
+    try { data = JSON.parse($('kmac-json').value || ''); }
+    catch (e) { toast('Некорректный JSON: ' + e.message, true); return; }
+    let stepsIn, nameIn = null;
+    if (Array.isArray(data)) stepsIn = data;
+    else if (data && typeof data === 'object' && Array.isArray(data.steps)) {
+      stepsIn = data.steps;
+      if (typeof data.name === 'string') nameIn = data.name;
+    } else { toast('Ожидается массив шагов или объект {"name":"...","steps":[...]}', true); return; }
+    const caps = kmacCap();
+    if (stepsIn.length > caps.max_steps) { toast('Слишком много шагов: ' + stepsIn.length + ' (максимум ' + caps.max_steps + ')', true); return; }
+    const steps = [];
+    for (let i = 0; i < stepsIn.length; i++) {
+      const s = kmacSanitizeStep(stepsIn[i]);
+      if (!s) { toast('Шаг #' + (i + 1) + ' некорректен или содержит недопустимые значения', true); return; }
+      steps.push(s);
+    }
+    if (nameIn !== null) {
+      if (utf8Len(nameIn) > caps.name_len) { toast('Название длиннее ' + caps.name_len + ' байт', true); return; }
+      app.kmac.name = nameIn;
+      $('kmac-name').value = nameIn;
+    }
+    if (app.kmacRecording) kmacRecordStop();
+    app.kmac.steps = steps;
+    renderKmacSteps();
+    toast('Импортировано шагов: ' + steps.length + ' — нажмите «Сохранить в клавиатуру»');
   }
 
   /* ---------- keyboard macro live recording ---------- */
@@ -2723,6 +2801,17 @@
     $('kmac-play').addEventListener('click', playKmac);
     $('kmac-record').addEventListener('click', toggleKmacRecord);
     $('kmac-stop').addEventListener('click', stopKmac);
+    $('kmac-json-export').addEventListener('click', kmacJsonExport);
+    $('kmac-json-import').addEventListener('click', kmacJsonImport);
+    $('kmac-json-copy').addEventListener('click', async () => {
+      const ta = $('kmac-json'); if (!ta.value) { toast('Сначала нажмите «Экспорт в JSON»', true); return; }
+      try { await navigator.clipboard.writeText(ta.value); toast('JSON скопирован в буфер'); }
+      catch (e) { ta.select(); try { document.execCommand('copy'); toast('JSON скопирован'); } catch (e2) { toast('Не удалось скопировать', true); } }
+    });
+    $('kmac-json-paste').addEventListener('click', async () => {
+      try { const t = await navigator.clipboard.readText(); $('kmac-json').value = t; toast('Вставлено из буфера'); }
+      catch (e) { toast('Нет доступа к буферу — вставьте текст в поле вручную', true); }
+    });
     window.addEventListener('keydown', (e) => onKmacRecordKey(e, true), true);
     window.addEventListener('keyup', (e) => onKmacRecordKey(e, false), true);
     $('kmac-refresh').addEventListener('click', async () => {
