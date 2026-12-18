@@ -17,6 +17,10 @@ int  api_usb_init( void );
 /* 1 when the host has configured the device (SET_CONFIGURATION seen). */
 int  api_usb_enumerated( void );
 
+/* 1 while the host bus is suspended (PC sleep/hibernate/shutdown with standby power).
+ * Set/cleared by the USBHS suspend/wakeup interrupts on the USBHS_DevSleepStatus bit1. */
+int  api_usb_suspended( void );
+
 /* ---- CDC ACM virtual COM port transport ---- */
 int      api_usb_cdc_ready( void );           /* 1 when enumerated + configured */
 uint16_t api_usb_cdc_packet_size( void );     /* 512 in HS, 64 in FS */

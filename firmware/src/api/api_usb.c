@@ -16,6 +16,11 @@ int api_usb_enumerated( void )
     return USBHS_DevEnumStatus ? 1 : 0;
 }
 
+int api_usb_suspended( void )
+{
+    return ( USBHS_DevSleepStatus & 0x02u ) ? 1 : 0;
+}
+
 /* CDC ACM virtual COM port transport wrappers (USB stack below api layer). */
 int api_usb_cdc_ready( void )
 {

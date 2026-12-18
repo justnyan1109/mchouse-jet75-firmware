@@ -10,9 +10,12 @@
  * Status indicator overlay (settings_light_flags): bit0 lights Caps Lock keys when the host
  * Caps LED is on; bit1 lights Fn keys while a Fn layer is active (held or one-shot).
  * Master brightness 0..100 scales all channels. Rendering is throttled to ~30 fps and
- * only changed LEDs mark the LED transport dirty, so static/off effects cost no I2C traffic. */
+ * only changed LEDs mark the LED transport dirty, so static/off effects cost no I2C traffic.
+ * While the host bus is suspended (PC sleep/hibernate/shutdown with standby power) the
+ * engine stops rendering and pushes one all-black frame so the backlight turns off without
+ * any host daemon; on resume the current effect is re-sent in full. */
 #include <string.h>
-#include "ch32v30x.h"
+#include "api/api.h"
 #include "board.h"
 #include "settings.h"
 #include "keys.h"
@@ -35,6 +38,7 @@ static uint8_t  seen_gen;
 static uint8_t  saved_gen;
 static uint32_t change_ms;
 static uint8_t  last_brightness;
+static uint8_t  usb_off;                       /* host suspended -> black frame pushed */
 
 /* host live colours (Lua scripts / screen sync): RAM buffer, overrides effect for 1 s after last chunk */
 static uint8_t  live_buf[ LIGHT_KEYS ][ 3 ];
@@ -318,6 +322,7 @@ void lighting_init( void )
     saved_gen = 0;
     change_ms = 0;
     last_brightness = settings_light_brightness ? settings_light_brightness : 80;
+    usb_off = 0;
 }
 
 void lighting_notify_changed( void )
@@ -341,6 +346,7 @@ int lighting_save_pending( void )
 void lighting_tick( uint32_t now_ms )
 {
     uint32_t dt;
+    int susp;
 
     if( !time_started )
     {
@@ -352,7 +358,8 @@ void lighting_tick( uint32_t now_ms )
     dt = now_ms - last_now_ms;
     last_now_ms = now_ms;
     if( dt > 100u ) dt = 100u;
-    anim_ms += dt;
+    susp = api_usb_suspended( );
+    if( !susp ) anim_ms += dt;              /* freeze animation phase while the host sleeps */
 
     if( live_active && ( now_ms - live_last_ms ) > 1000u )
     {
@@ -378,6 +385,24 @@ void lighting_tick( uint32_t now_ms )
                 change_ms = now_ms;          /* retry later */
             }
         }
+    }
+
+    /* USB suspend = PC sleep/hibernate/shutdown while +5V standby keeps the MCU alive:
+     * stop rendering and push one all-black frame. On resume mark every LED dirty so the
+     * active effect/indicator overlay is redrawn (the LED controllers keep their config). */
+    if( susp )
+    {
+        if( !usb_off )
+        {
+            usb_off = 1;
+            leds_off( );
+        }
+        return;
+    }
+    if( usb_off )
+    {
+        usb_off = 0;
+        lighting_invalidate( );
     }
 
     if( ( now_ms - last_render_ms ) < 25u)

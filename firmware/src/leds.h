@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 void leds_init( void );                          /* configure I2C2 + init controllers + all-on mask */
+void leds_off( void );                           /* abort transfer, black both banks (USB suspend) */
 void leds_set( uint8_t index, uint8_t r, uint8_t g, uint8_t b );   /* index 0..81 (matrix index) */
 void leds_set_all( uint8_t r, uint8_t g, uint8_t b );
 void leds_service( void );                       /* call from main loop: sends one frame chunk per call */

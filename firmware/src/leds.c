@@ -166,6 +166,15 @@ void leds_init( void )
     send_mask( 1 );
 }
 
+void leds_off( void )
+{
+    int i;
+    for( i = 0; i < (int)sizeof( led_frame ); i++ ) ( (uint8_t *)led_frame )[ i ] = 0;
+    frame_dirty[ 0 ] = frame_dirty[ 1 ] = 1;
+    tx_active = 0;                      /* abandon any partially sent frame; service sends black */
+    tx_chunk = 0;
+}
+
 void leds_set( uint8_t index, uint8_t r, uint8_t g, uint8_t b )
 {
     const led_map_t *m;
