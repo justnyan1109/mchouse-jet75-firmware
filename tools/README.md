@@ -13,6 +13,7 @@ pip install hid pyserial
 | `macro_cli.py` | Onboard keyboard macros: `caps`, `info [slot]`, `get SLOT [--raw]`, `set SLOT NAME STEPS.json`, `play SLOT`, `stop` (protocol `0x56..0x5B`). |
 | `cdc_cli.py` | CDC ACM virtual COM host channel: `info`, `status`, `ping`, `bench`, `depth`, `raw`, `base`, `stream` (1..1000 Hz depth telemetry, CSV), `light` (PC-driven RGB animations at bulk speed). Also exports `CdcLink` for custom host scripts. |
 | `glw_hid.py` | Transport helpers for the GLW HID framing (imported by `glw_flash.py`). |
+| `host_visualizer.py` | Host-fed lighting visualizers: `--mode cpu|temp|audio`; CDC sink (`--sink cdc`) renders 80-key frames via `HOST_FRAME` (Windows/Linux CPU load, thermal sysfs/psutil/WMI/`--temp-file`/`--temp-cmd`, WAV or microphone audio), cfgd sink (`--sink cfgd`) feeds `/api/scripts/host` for the bundled Lua scripts `cpu_load`/`temp_heat`/`audio_vu`. |
 | `hil_layout_check.py` | Guided physical-key → scan-index check: prompts for keys from the cfgd layout and fails if the ADC/DMA stream shifts (the old `asd → guo` mapping bug). |
 | `hil_smoke.py` | Automated HID smoke test after flashing (no key presses): version/bf=0, PING, flash read, Hall scan/errors, LED errors, lighting/flags, keymap, profile validity, macros/per-key colours, virtual axes configs. |
 | `gen_leds_inc.py` | Regenerate `firmware/boards/jet75ii/leds_map.inc` from the LED map JSON. |
@@ -67,5 +68,21 @@ python tools/cdc_cli.py light --mode rainbow --fps 60 --seconds 5
 `send_frame()`, `poll()` for unsolicited depth telemetry, and `REQ_HOST_FRAME` for 80×RGB live
 frames. Frame format and commands are documented in
 [../docs/PROTOCOL.md](../docs/PROTOCOL.md#cdc-acm-host-channel-virtual-com-port).
+
+Host-fed visualizers (audio VU / CPU load / temperature) using the CDC `HOST_FRAME` path or
+feeding cfgd's Lua scripts via `/api/scripts/host`:
+
+```bash
+python tools/host_visualizer.py --mode cpu --seconds 10
+python tools/host_visualizer.py --mode temp --temp-file temp.txt --seconds 10
+python tools/host_visualizer.py --mode temp --temp-cmd "powershell -NoProfile -Command ..."
+python tools/host_visualizer.py --mode audio --wav tone.wav --seconds 10
+# feed a running Lua script instead (start cpu_load / temp_heat / audio_vu in cfgd first):
+python tools/host_visualizer.py --mode cpu --sink cfgd --token-file cfgd/token.txt --seconds 30
+```
+
+Live microphone mode needs optional `sounddevice`+`numpy` (`--wav` and `--sink cfgd` do not).
+`--sink cfgd` sends normalised 0..1 values (`audio`/`cpu`/`temp`) to `/api/scripts/host`; the
+bundled Lua scripts read them as `ctx.host.audio` / `ctx.host.cpu` / `ctx.host.temp`.
 
 Full build/flash/rollback instructions: [../docs/FLASHING.md](../docs/FLASHING.md).
