@@ -83,6 +83,11 @@ All notable changes to this project are documented here. The format follows
   absorbs slow Hall/thermal/mechanical drift that otherwise causes phantom depths or shifted
   thresholds. Active typing resets the timer; no flash writes and no protocol changes.
 
+- cfgd keymap JSON export/import: «Экспорт JSON» on the «Раскладка» page dumps the selected layer
+  as `{"layer":N,"actions":[[type,a,b] ×80]}`; «Импорт JSON» accepts the object or a bare
+  80-action array, validates each `[type,a,b]` as 0..255, writes the layer to keyboard flash via
+  `/api/keymap` and refreshes the grid/editor/key cards.
+
 ## [0.1.0] - 2026-12-18
 
 First public release candidate.
