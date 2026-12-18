@@ -102,9 +102,9 @@ as JSON steps: `key{down,usage,mods}`, `delay{ms}`, `consumer/system{down,usage}
 
 `GET_ADV`/`SET_ADV` keep the 7-byte core record per scan key:
 `{type, partner, mode, hold[3], time10ms}`. `type`: 0 none, 1 Toggle, 2 Mod-Tap, 3 SOCD,
-4 DKS, 5 Auto-Shift, 6 One-Shot, 7 Tap-Dance. `hold[3]` is a 3-byte keymap action (Mod-Tap and
-Tap-Dance hold), `time10ms` is the hold threshold / tap window in 10 ms units (1..255; cfgd
-exposes milliseconds).
+4 DKS, 5 Auto-Shift, 6 One-Shot, 7 Tap-Dance, 8 RS (Rapid Strike). `hold[3]` is a 3-byte
+keymap action (Mod-Tap and Tap-Dance hold), `time10ms` is the hold threshold / tap window in
+10 ms units (1..255; cfgd exposes milliseconds).
 
 `GET_ADV2`/`SET_ADV2` carry the 16-byte extension per key:
 - offset 0..3: `dks_thr[4]` — DKS stage thresholds in 0.1 mm units (0..40, 0 = stage off);
@@ -132,6 +132,11 @@ Behavior:
 - `type 7` **Tap-Dance**: 1 tap = resolved keymap action, 2 taps = `tap2`, 3 taps = `tap3`,
   hold ≥ `time` = `hold[3]`; `time` is also the inter-tap window, so single/double taps emit
   after the window expires, triple tap emits immediately on the third release.
+- `type 8` **RS (Rapid Strike)**: analog pair with `partner` (both keys configured with
+  type 8 and partner index; cfgd auto-pairs). While both paired keys are pressed, only the
+  key with the larger live Hall depth is active; equal depths fall back to the later-pressed
+  key (`key_seq`). Crossing depths switches the active key immediately. No extra fields beyond
+  `partner`; `mode`/`hold`/`time` are unused.
 
 ## Combos / chords (`0x4C`/`0x4D`, settings blob v7)
 

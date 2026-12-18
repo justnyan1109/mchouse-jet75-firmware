@@ -55,6 +55,12 @@ All notable changes to this project are documented here. The format follows
 - cfgd «Комбо» page: slot selector, clickable physical keyboard layout to pick 2–4 members,
   window ms, action type/editor (keyboard mods+usage, media, system), preview, save/clear/refresh;
   API `GET /api/combos`, `POST /api/combo`; profile command map/page list updated.
+- RS (Rapid Strike) analog pair advanced key (`adv_type 8`): while both paired keys are held,
+  the deeper live Hall depth stays active and the shallower one is suppressed; equal depths
+  fall back to the later-pressed key, crossing depths switches immediately. Settings store uses
+  existing `adv_partner` (blob v7 now accepts types 0..8); cfgd «Дополнительная функция» adds
+  «RS — Rapid Strike» with shared auto-paired partner selector and `RS` layout badge.
+  (LT pair semantics remain unimplemented.)
 
 ## [0.1.0] - 2026-12-18
 

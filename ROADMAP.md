@@ -37,8 +37,13 @@ and cfgd changes go into `CHANGELOG.md`.
   struct 4072 B, v6 auto-migrates), protocol `0x4C/0x4D` (`GET_COMBO`/`SET_COMBO`), cfgd API
   (`GET /api/combos`, `POST /api/combo`) + interactive «Комбо» page; config readback and reboot
   persistence verified, physical chord-feel testing pending.
-- Remaining for 0.2: RS/LT pairs, profile slots (per-key profile switching) with cfgd UI;
-  optional macro live recording/import-export in the panel.
+- **RS (Rapid Strike) analog pairs** (implemented on `main`, unreleased): per-key `adv_type 8`
+  with partner index; while both keys are held the deeper Hall depth wins (ties → later pressed
+  key), instant switch when depths cross; cfgd auto-pairs both keys, shared partner selector
+  with SOCD, `RS` badge and description; no new protocol command/blob bump (v7 accepts type 8).
+- Remaining for 0.2: LT pairs (stock “release one → tap the other”; semantics not implemented),
+  profile slots (per-key profile switching) with cfgd UI; optional macro live recording/import-export
+  in the panel.
 
 ### 0.3 — Analog & lighting extras
 - Custom depth curves per switch, virtual analog axis (HID gamepad/mouse from key depth).

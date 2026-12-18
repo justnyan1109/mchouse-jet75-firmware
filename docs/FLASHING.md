@@ -112,8 +112,8 @@ Start `cfgd` (`cfgd.exe` or `./cfgd`). The panel tabs:
 
 - **Клавиши / Keys** — live depth/value readout, per-key act/rel/range, per-key Rapid Trigger
   mode and parameters, dead zones, guided full-travel calibration, sensor precision mode,
-  advanced keys (Toggle, Mod-Tap, SOCD, DKS depth stages, Auto-Shift, One-Shot modifiers/layers,
-  Tap-Dance 1/2/3 taps + hold), recalibration/reset;
+  advanced keys (Toggle, Mod-Tap, SOCD, RS rapid-strike pairs, DKS depth stages, Auto-Shift,
+  One-Shot modifiers/layers, Tap-Dance 1/2/3 taps + hold), recalibration/reset;
 - **Раскладка / Keymap** — 4 layers, physical layout editor, action types (HID key/mod,
   consumer/system, Fn, onboard macro `0x60` with slot + hold/toggle/once mode), key capture;
 - **Комбо / Combos** — 16 chord slots: clickable physical layout to pick 2–4 keys, window
