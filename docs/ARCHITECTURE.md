@@ -45,7 +45,7 @@ All chip/peripheral register access is concentrated in `src/api/` (see
 2. `sensor_task()` — one ADC bank step / collect DMA results and filter
 3. `keys_poll()` — compute depths, triggers, combo/chord pending state and actions, one-shot
    mods/layers, DKS stages, Auto-Shift, Tap-Dance and other advanced keys, tick/merge the macro
-   player, send HID reports on change
+   player, idle rest-baseline auto-trim, send HID reports on change
 4. `leds_service()` — send at most one LED I2C chunk
 5. `lighting_tick(now)` — render effect frame if due, deferred settings save
 6. Trial-boot confirmation / USB enumeration deadline check

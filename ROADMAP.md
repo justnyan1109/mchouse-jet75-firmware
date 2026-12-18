@@ -42,6 +42,10 @@ and cfgd changes go into `CHANGELOG.md`.
   with partner index; while both keys are held the deeper Hall depth wins (ties → later pressed
   key), instant switch when depths cross; cfgd auto-pairs both keys, shared partner selector
   with SOCD, `RS` badge and description; no new protocol command/blob bump (v7 accepts type 8).
+- **Idle baseline auto-trim safeguard** (implemented on `main`, unreleased): when no key is down
+  and all filtered depths stay ≤160 units (0.4 mm) for 1.5 s, `key_base[]` is re-anchored to
+  current resting values, absorbing slow Hall/thermal/mechanical drift that caused phantom
+  depths; active typing resets the timer, no flash writes or protocol changes.
 - Remaining for 0.2: LT pairs (stock “release one → tap the other”; semantics not implemented),
   profile slots (per-key profile switching) with cfgd UI; optional macro live recording/import-export
   in the panel.

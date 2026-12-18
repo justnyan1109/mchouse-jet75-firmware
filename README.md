@@ -4,7 +4,8 @@ Clean-room custom firmware for the **MCHOSE Jet75-II** 75% Hall-effect keyboard
 (WCH **CH32V307**, 80 magnetic switches, per-key RGB), with:
 
 - our own vendor HID protocol and **cfgd** desktop configurator (C, Windows + Linux);
-- 80-key dual-ADC/DMA Hall scan, per-key calibration, Rapid Trigger (normal + continuous),
+- 80-key dual-ADC/DMA Hall scan, per-key calibration with idle rest-baseline auto-trim,
+  Rapid Trigger (normal + continuous),
   dead zones, advanced keys (Toggle, Mod-Tap, SOCD, RS Rapid Strike analog pairs, DKS Dynamic
   Keystroke, Auto-Shift, One-Shot modifiers/layers, Tap-Dance);
 - 4 layers, keymap, consumer/system keys, NKRO, host HID injection (keyboard/consumer/mouse),

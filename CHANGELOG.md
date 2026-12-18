@@ -71,6 +71,10 @@ All notable changes to this project are documented here. The format follows
   array, validates/sanitizes every step against the slot limits (≤32 steps, usage/mods/delay/
   mouse ranges, 16-byte name) and updates the editor (save still required); «Копировать» and
   «Вставить из буфера» buttons use the clipboard with textarea fallback.
+- Idle resting-baseline auto-trim safeguard: when no key is down and all filtered depths stay
+  ≤160 units (0.4 mm) for 1.5 s, `key_base[]` is re-anchored to current resting sensor values;
+  absorbs slow Hall/thermal/mechanical drift that otherwise causes phantom depths or shifted
+  thresholds. Active typing resets the timer; no flash writes and no protocol changes.
 
 ## [0.1.0] - 2026-12-18
 
