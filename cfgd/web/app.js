@@ -169,7 +169,7 @@
     keycfg: [],          /* indexed by scan index */
     depths: new Array(80).fill(0), values: new Array(80).fill(0),
     calibrated: false, scans: 0, mode: 0, keysInfoAt: 0, scansRate: 0,
-    lt: null, ltColors: [], ltSelKey: -1, ltPending: null, ltSaveTimer: null,
+    lt: null, ltColors: [], ltSelKey: -1, ltPending: null, ltSaveTimer: null, ltPollAt: 0,
     comboCapture: false, comboHeld: new Set(), comboMods: 0, comboUsage: 0, comboMedia: 0, comboType: 0x10,
     fullcal: { active: false, done: 0, keys: [] },
     scripts: [], scParams: [], scCurrent: '', scriptsTimer: null, scRunning: false,
@@ -805,6 +805,7 @@
         const d = s.depths[app.ltSelKey] || 0;
         $('lt-key-live').textContent = `глубина ${d} · АЦП ${s.values[app.ltSelKey] || 0}`;
       }
+      refreshLightingState(false);
     }
     if (app.captureArmed && app.activePage === 'keymap') {
       for (let i = 0; i < app.keys; i++) {
@@ -1931,22 +1932,64 @@
     buildLtPresets();
     await loadLtColors();
     const r = await api('/api/lighting');
-    if (r && r.ok) { app.lt = r; fillLightingUi(); $('lt-info').textContent = ''; }
+    if (r && r.ok) { app.lt = r; app.ltPollAt = Date.now(); fillLightingUi(); $('lt-info').textContent = ''; }
     else if (r) toast('Подсветка: ' + (r.error || 'ошибка'), true);
     if (app.ltSelKey >= 0) selectLtKey(app.ltSelKey);
     await pollKeysOnce();
   }
+  function ltValuesEqual(a, b) {
+    if (Array.isArray(a) || Array.isArray(b)) {
+      if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+      for (let i = 0; i < a.length; i++) if (Number(a[i]) !== Number(b[i])) return false;
+      return true;
+    }
+    return Number(a) === Number(b);
+  }
+  function ltStateKey(c) {
+    if (!c) return '';
+    return JSON.stringify([c.effect, c.brightness, c.speed, c.color1, c.color2, c.flags]);
+  }
+  /* Stale-controls guard: while the lighting page sits idle (no pending local edit), re-read
+   * the real keyboard state; if it changed via Fn keys/profile/another client, refresh the
+   * controls so a later interaction never posts values from an old snapshot. */
+  async function refreshLightingState(force) {
+    if (!app.lt || app.activePage !== 'lighting') return;
+    if (app.ltPending || app.ltSaveTimer) return;
+    const now = Date.now();
+    if (!force && (now - (app.ltPollAt || 0)) < 1500) return;
+    app.ltPollAt = now;
+    const r = await api('/api/lighting');
+    if (!r || !r.ok) return;
+    if (app.ltPending || app.ltSaveTimer) return;   /* user edited while request was in flight */
+    if (ltStateKey(r) !== ltStateKey(app.lt)) {
+      app.lt = r;
+      fillLightingUi();
+      $('lt-info').textContent = 'обновлено с клавиатуры';
+    }
+  }
   function queueLighting(patch) {
-    app.ltPending = Object.assign(app.ltPending || {}, patch);
+    if (!app.lt || !patch) return;
+    /* Only queue actual changes vs the last known device state (ignores no-op/programmatic
+     * events and prevents a stale control from re-sending its old value). */
+    const effective = {};
+    for (const k of Object.keys(patch)) {
+      if (!ltValuesEqual(patch[k], app.lt[k])) effective[k] = patch[k];
+    }
+    if (!Object.keys(effective).length) return;
+    app.lt = Object.assign({}, app.lt, effective);   /* optimistic: next queued patch sees fresh state */
+    app.ltPending = Object.assign(app.ltPending || {}, effective);
     if (app.ltSaveTimer) clearTimeout(app.ltSaveTimer);
     $('lt-info').textContent = 'применяется…';
     app.ltSaveTimer = setTimeout(async () => {
       const body = app.ltPending || {}; app.ltPending = null; app.ltSaveTimer = null;
       const r = await post('/api/lighting', body);
       if (r && r.ok) {
+        const hadMore = !!(app.ltPending || app.ltSaveTimer);
         app.lt = Object.assign({}, app.lt, r);
-        fillLightingUi();
-        $('lt-info').textContent = 'применено · сохранение во flash…';
+        if (!hadMore) {
+          fillLightingUi();
+          $('lt-info').textContent = 'применено · сохранение во flash…';
+        }
       } else {
         $('lt-info').textContent = 'ошибка';
         toast('Подсветка: ' + ((r && r.error) || 'ошибка'), true);
@@ -2873,14 +2916,20 @@
       $('lt-c2-hex').textContent = $('lt-c2').value.toUpperCase();
       queueLighting({ color2: hexToRgb($('lt-c2').value) });
     });
-    const ltFlags = () => (($('lt-flag-caps').checked) ? 1 : 0) | (($('lt-flag-fn').checked) ? 2 : 0);
-    $('lt-flag-caps').addEventListener('change', () => queueLighting({ flags: ltFlags() }));
-    $('lt-flag-fn').addEventListener('change', () => queueLighting({ flags: ltFlags() }));
+    const setLtFlagBit = (bit, on) => {
+      const cur = app.lt ? (Number(app.lt.flags) || 0) : 0;
+      const next = on ? (cur | bit) : (cur & ~bit);
+      if (next !== cur) queueLighting({ flags: next });
+    };
+    $('lt-flag-caps').addEventListener('change', () => setLtFlagBit(1, $('lt-flag-caps').checked));
+    $('lt-flag-fn').addEventListener('change', () => setLtFlagBit(2, $('lt-flag-fn').checked));
     $('lt-key-color').addEventListener('input', () => { $('lt-key-hex').textContent = $('lt-key-color').value.toUpperCase(); });
     $('lt-key-apply').addEventListener('click', ltApplyKeyColor);
     $('lt-fill-btn').addEventListener('click', ltFillAll);
     $('lt-key-default').addEventListener('click', ltKeyDefault);
     $('btn-light-refresh').addEventListener('click', async () => { await loadLightingPage(); toast('Подсветка перечитана'); });
+    window.addEventListener('focus', () => { if (app.activePage === 'lighting') refreshLightingState(true); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && app.activePage === 'lighting') refreshLightingState(true); });
 
     /* Lua scripts page */
     $('sc-list').addEventListener('change', () => { loadScript($('sc-list').value); });

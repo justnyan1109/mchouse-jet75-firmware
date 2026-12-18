@@ -68,6 +68,9 @@ cfgd.exe [--port 8756] [--bind 127.0.0.1] [--profile jet75ii|<path.json>] [--web
   3 дыхание, 4 градиент, 6 «Шлейф нажатий», 5 выключено), яркость/скорость/цвета, per-key
   цвета, пресеты, LIVE-цвета; чекбоксы «Caps Lock» и «Fn» включают статусные индикаторы
   (клавиша Caps светится белым при включённом Caps Lock, клавиша Fn — пока активен слой Fn);
+  страница сама перечитывает состояние с клавиатуры в простое (раз в 1.5 с и при возврате
+  фокуса), отправляет только изменившиеся поля и меняет биты Caps/Fn независимо, чтобы
+  устаревшее окно не перезаписало подсветку;
 * `console` — RAW-команды протокола: `cmd` + `data` (hex) → полный ответ (hex).
 
 ## API (сенсоры/клавиши/раскладка)
@@ -161,7 +164,7 @@ LCtrl/LShift/LAlt/LGUI/RCtrl/RShift/RAlt/RGUI = 0x01/0x02/0x04/0x08/0x10/0x20/0x
 |---|---|---|---|
 | GET | `/api/status` | — | состояние сервера/устройства: `profile`, `device:{state,connected,product,info,info_ok,has_bootflag,bootflag}`, `related`, `endpoints` |
 | GET | `/api/profile` | — | исходный JSON профиля (страницы, команды, пресеты) |
-| GET | `/api/info` | — | `{"ok":true,"info":"jet75-fw 0.1 ... bf=0","bootflag":0}` (404 если нет нашей прошивки) |
+| GET | `/api/info` | — | `{"ok":true,"info":"jet75-fw 0.2 ... bf=0","bootflag":0}` (404 если нет нашей прошивки) |
 | POST | `/api/ping` | `{"data":"00112233"}` (hex, необязательно) | `{"ok":true,"len":4,"data":"00112233"}` |
 | POST | `/api/read` | `{"addr":"0x08005000","len":16}` (len 1..read_max) | `{"ok":true,"addr":"0x08005000","len":16,"data":"<hex>"}` |
 | POST | `/api/raw` | `{"cmd":1,"data":"<hex>"}` (cmd 0..255; data кладётся в байты 1.. отчёта) | `{"ok":true,"cmd":1,"reply":"<hex 64 байта>"}` |
