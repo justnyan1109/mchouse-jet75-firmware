@@ -61,6 +61,11 @@ All notable changes to this project are documented here. The format follows
   existing `adv_partner` (blob v7 now accepts types 0..8); cfgd «Дополнительная функция» adds
   «RS — Rapid Strike» with shared auto-paired partner selector and `RS` layout badge.
   (LT pair semantics remain unimplemented.)
+- cfgd macro live recording: «● Записать» / «■ Остановить запись» on the «Макросы» page captures
+  physical key presses/releases with modifier mask and inter-key delays (≥25 ms) into the current
+  slot up to the 32-step limit; events are intercepted so the panel/browser does not react;
+  recording stops automatically on slot switch/reload/clear/limit; steps remain editable and are
+  saved to keyboard flash with the slot.
 
 ## [0.1.0] - 2026-12-18
 

@@ -18,8 +18,9 @@ and cfgd changes go into `CHANGELOG.md`.
 - **Onboard macros** (implemented on `main`, unreleased): 8 slots × 32 steps, 276-byte packed
   slot definitions, hold/toggle/once modes, key/media/system/mouse steps with per-slot delays,
   CRC32 blob at `0x0802A000` (`0x56..0x5B`), keymap action `0x60`, cfgd step editor + JSON API
-  + keymap binding, `tools/macro_cli.py` CLI. Remaining nice-to-haves: live recording and
-  JSON import/export in the panel.
+  + keymap binding, `tools/macro_cli.py` CLI. Live recording added in cfgd (keydown/keyup +
+  modifier mask + delays, intercepted while recording); remaining nice-to-have: JSON import/export
+  in the panel.
 - **Advanced keys 2.0** (implemented on `main`, unreleased): DKS / Dynamic Keystroke (up to 4
   depth stages with release hysteresis), Auto-Shift (hold = Shift + key), One-Shot
   modifiers / Fn layer for the next key, Tap-Dance (1/2/3 taps + hold). Settings blob v6

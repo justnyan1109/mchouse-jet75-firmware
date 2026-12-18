@@ -10,7 +10,8 @@ Clean-room custom firmware for the **MCHOSE Jet75-II** 75% Hall-effect keyboard
 - 4 layers, keymap, consumer/system keys, NKRO, host HID injection (keyboard/consumer/mouse),
   combos/chords (16 slots × 2–4 keys, 10–250 ms window, keyboard/media/system action);
 - onboard macros: 8 slots × 32 steps stored in keyboard flash (hold / toggle / once; key,
-  delay, media, system and mouse steps), editable in cfgd and bindable from the keymap;
+  delay, media, system and mouse steps), editable and live-recordable in cfgd, bindable from the
+  keymap;
 - supplemental **USB CDC ACM virtual COM port** (bulk, independent of HID) for debug snapshots,
   high-rate Hall-depth telemetry and PC-offloaded live RGB frames, with host CLI/library
   `tools/cdc_cli.py`;
