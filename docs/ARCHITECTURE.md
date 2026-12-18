@@ -43,8 +43,9 @@ All chip/peripheral register access is concentrated in `src/api/` (see
 
 1. `api_system_watchdog_feed()`
 2. `sensor_task()` — one ADC bank step / collect DMA results and filter
-3. `keys_poll()` — compute depths, triggers, one-shot mods/layers, DKS stages, Auto-Shift,
-   Tap-Dance and other advanced keys, tick/merge the macro player, send HID reports on change
+3. `keys_poll()` — compute depths, triggers, combo/chord pending state and actions, one-shot
+   mods/layers, DKS stages, Auto-Shift, Tap-Dance and other advanced keys, tick/merge the macro
+   player, send HID reports on change
 4. `leds_service()` — send at most one LED I2C chunk
 5. `lighting_tick(now)` — render effect frame if due, deferred settings save
 6. Trial-boot confirmation / USB enumeration deadline check
@@ -85,10 +86,10 @@ image boots into the app after the `succRom` handshake.
 
 - **App image**: `0x08005000..0x080200FF` (code+data up to `0x1B100` bytes; info page at
   `0x1B000` offset; flag chunk at `0x1B100` offset).
-- **Settings blob**: `0x08028000`, length `0x1000` (16 pages), magic `J75S`, versioned (v6:
+- **Settings blob**: `0x08028000`, length `0x1000` (16 pages), magic `J75S`, versioned (v7:
   thresholds, keymap, lighting, per-key RT, advanced keys incl. DKS thresholds/actions and
-  Tap-Dance tap2/tap3 actions; struct size 3944 bytes), CRC32, defaults written on first boot
-  or invalid blob; older blobs (v2..v5) migrate automatically. Deferred lighting saves and
+  Tap-Dance tap2/tap3 actions, 16 combo slots × 8 bytes; struct size 4072 bytes), CRC32,
+  defaults written on first boot or invalid blob; older blobs (v2..v6) migrate automatically. Deferred lighting saves and
   explicit SAVE/RESET commands commit RAM → flash.
 - **Macro blob**: `0x0802A000`, length `0x1000` (16 pages), magic `J75M` version 1, CRC32;
   8 slots × 276-byte `macro_def_t` (count, 16-byte name, 32 × 8-byte steps). Loaded at boot
@@ -108,10 +109,10 @@ image boots into the app after the `succRom` handshake.
 - Device profile JSON (`cfgd/profiles/jet75ii.json`) describes VID/PID, command map, UI pages
   and Chinese/Russian labels; `cfgd/src/proto.c` speaks the 64-byte vendor protocol via
   `hid_win.c` / `hid_linux.c`.
-- The panel exposes keys/calibration/RT/advanced keys, keymap 4 layers, onboard macro slots
-  (step editor + keymap binding), lighting per-key + effects, Lua 5.4 scripts (25 fps live
-  frames), HID injection, RAW console and (for a second supported device) the MCHOSE A7 Ultra
-  mouse page. See `cfgd/README.md` and [PROTOCOL.md](PROTOCOL.md).
+- The panel exposes keys/calibration/RT/advanced keys, keymap 4 layers, combos/chords (clickable
+  physical layout member picker + action/window editor), onboard macro slots (step editor +
+  keymap binding), lighting per-key + effects, Lua 5.4 scripts (25 fps live frames), HID
+  injection, RAW console and (for a second supported device) the MCHOSE A7 Ultra mouse page. See `cfgd/README.md` and [PROTOCOL.md](PROTOCOL.md).
 
 ## Repository / module boundaries
 

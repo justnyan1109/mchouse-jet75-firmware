@@ -45,6 +45,16 @@ All notable changes to this project are documented here. The format follows
   animations); exports reusable `CdcLink`. Verified on Jet75-II under Windows: 250 Hz depth
   stream with 0 drops, 120 fps host RGB frames applied, HID config channel unaffected.
 - `lighting_live_active()` helper and `api_usb_cdc_*` transport wrappers.
+- Combos / chords (settings blob v7, `0x1000` bytes = 16 pages at `0x08028000`, struct 4072 B,
+  automatic v6→v7 migration preserving thresholds/keymap/lighting/RT/advanced keys/macros):
+  16 chord slots, 2..4 physical scan keys each, 10..250 ms press window, action = keyboard HID
+  key+mods / consumer / system. Pending-key suppression with release-to-normal fallback (held
+  keys resume; already-released keys get a 30 ms tap pulse); combo action held until all member
+  keys are released; blocked members excluded from Fn/one-shot/SOCD/advanced key logic.
+- Firmware protocol commands `0x4C GET_COMBO` / `0x4D SET_COMBO` (8-byte records, chunks of 7).
+- cfgd «Комбо» page: slot selector, clickable physical keyboard layout to pick 2–4 members,
+  window ms, action type/editor (keyboard mods+usage, media, system), preview, save/clear/refresh;
+  API `GET /api/combos`, `POST /api/combo`; profile command map/page list updated.
 
 ## [0.1.0] - 2026-12-18
 

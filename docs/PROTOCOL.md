@@ -44,6 +44,8 @@ protocol — see “CDC ACM host channel” below; it does not use HID report tr
 | `0x48` | GET_FULLCAL | — | [2] active, [3] done count, [4..13] 10-byte done mask |
 | `0x4A` | GET_ADV2 | first u8, count u8 (≤3) | count × 16 B `{dks_thr[4], dks_key[4][mods,usage], tap2[mods,usage], tap3[mods,usage]}` |
 | `0x4B` | SET_ADV2 | first, count (≤3), pad, count × 16 B | extended advanced keys (DKS/Tap-Dance); RAM only; save `0x35` |
+| `0x4C` | GET_COMBO | first u8, count u8 (≤7) | count × 8 B `{keys[4], action[3], window10ms}` (chord table, 16 entries) |
+| `0x4D` | SET_COMBO | first, count (≤7), pad, count × 8 B | combo/chord table; RAM only; save `0x35` |
 | `0x50` | LIVE_SET | first, count (≤20), count × RGB | host live colours (matrix idx), 1 s timeout |
 | `0x54` | GET_ADV | first u8, count u8 (≤8) | count × `{type, partner, mode, hold[3], time10ms}` |
 | `0x55` | SET_ADV | first, count, pad, count × 7 B | advanced keys (type 0..7); RAM only; save `0x35` |
@@ -131,9 +133,30 @@ Behavior:
   hold ≥ `time` = `hold[3]`; `time` is also the inter-tap window, so single/double taps emit
   after the window expires, triple tap emits immediately on the third release.
 
-The settings blob at `0x08028000` is version 6 (`0x1000` bytes = 16 pages, struct size 3944);
-v5 is migrated automatically at boot with all previous settings preserved. The macro blob at
-`0x0802A000` stays separate and unaffected.
+## Combos / chords (`0x4C`/`0x4D`, settings blob v7)
+
+The chord table has 16 entries, 8 bytes each: `keys[4]` (physical scan indices 0..79, unused
+slots `0xFF`), `action[3]` (keymap action: `0x10` keyboard key/mods, `0x30` consumer, `0x40`
+system) and `window` (press window in 10 ms units, 0 = disabled, 1..25 = 10..250 ms). An entry
+is active only when window > 0, it has 2..4 distinct valid keys and a non-empty supported action.
+`GET_COMBO` request `first, count` (count ≤ 7) returns `count × 8` bytes at `resp[2..]`;
+`SET_COMBO` request `first, count, pad, count × 8` bytes is RAM-only (save with `0x35`) and
+rejects invalid key indices (valid: 0..79 or 0xFF) and window > 25 with status 4.
+
+Runtime behavior: pressing a member key holds its normal output pending for the largest window
+among enabled combos containing it. If all member keys of a combo are physically down, captured
+as pending and within the combo's window, the combo triggers: the member keys are suppressed and
+the combo action is emitted while at least one member is still physically held; the chord ends
+only when all members are released. If no chord completes, the pending key is released to the
+normal engine (held keys start acting normally; already-released keys emit a 30 ms tap pulse), so
+standalone presses on combo keys incur only the window delay. Blocked member keys do not
+contribute to Fn layer selection, one-shot consumption, SOCD, DKS or other advanced key state.
+Combos are intended for ordinary keymap keys (keyboard/media/system actions); advanced-key
+functions / macros / SOCD on member keys are not composed with chords.
+
+The settings blob at `0x08028000` is version 7 (`0x1000` bytes = 16 pages, struct size 4072);
+v6 and older blobs are migrated automatically at boot with all previous settings preserved. The
+macro blob at `0x0802A000` stays separate and unaffected.
 
 ## CDC ACM host channel (virtual COM port)
 
@@ -201,6 +224,7 @@ Full list with examples is in `cfgd/README.md` and the route table in
   `GET/POST /api/keys/fullcal*`, `GET /api/keys/state`;
 - keymap: `GET/POST /api/keymap`;
 - macros: `GET /api/macros`, `POST /api/macro`, `POST /api/macro/play`, `POST /api/macro/stop`;
+- combos: `GET /api/combos`, `POST /api/combo`;
 - lighting: `GET/POST /api/lighting`, `GET/POST /api/lighting/perkey`;
 - Lua scripts: `GET /api/scripts`, `GET/POST /api/scripts/file`, `POST /api/scripts/params`,
   `/api/scripts/run`, `/api/scripts/stop`, `GET /api/scripts/status`;

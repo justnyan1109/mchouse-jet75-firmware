@@ -31,8 +31,14 @@ and cfgd changes go into `CHANGELOG.md`.
   debug `STATUS`/snapshots, 1..1000 Hz depth telemetry stream, PC-generated RGB frames at bulk
   speed (`HOST_FRAME`); `tools/cdc_cli.py` host CLI/library; verified under Windows at 250 Hz
   stream and 120 fps host frames with HID unaffected.
-- Remaining for 0.2: RS/LT pairs, Combos/chords, profile slots (per-key profile switching)
-  with cfgd UI; optional macro live recording/import-export in the panel.
+- **Combos / chords** (implemented on `main`, unreleased): 16 chord slots for 2..4 physical
+  keys each, 10..250 ms press window, keyboard/consumer/system action, pending-key suppression
+  with tap-pulse fallback for solo presses. Settings blob v7 (`0x1000` bytes at `0x08028000`,
+  struct 4072 B, v6 auto-migrates), protocol `0x4C/0x4D` (`GET_COMBO`/`SET_COMBO`), cfgd API
+  (`GET /api/combos`, `POST /api/combo`) + interactive «Комбо» page; config readback and reboot
+  persistence verified, physical chord-feel testing pending.
+- Remaining for 0.2: RS/LT pairs, profile slots (per-key profile switching) with cfgd UI;
+  optional macro live recording/import-export in the panel.
 
 ### 0.3 — Analog & lighting extras
 - Custom depth curves per switch, virtual analog axis (HID gamepad/mouse from key depth).

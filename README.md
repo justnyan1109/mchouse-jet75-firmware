@@ -7,7 +7,8 @@ Clean-room custom firmware for the **MCHOSE Jet75-II** 75% Hall-effect keyboard
 - 80-key dual-ADC/DMA Hall scan, per-key calibration, Rapid Trigger (normal + continuous),
   dead zones, advanced keys (Toggle, Mod-Tap, SOCD, DKS Dynamic Keystroke, Auto-Shift,
   One-Shot modifiers/layers, Tap-Dance);
-- 4 layers, keymap, consumer/system keys, NKRO, host HID injection (keyboard/consumer/mouse);
+- 4 layers, keymap, consumer/system keys, NKRO, host HID injection (keyboard/consumer/mouse),
+  combos/chords (16 slots × 2–4 keys, 10–250 ms window, keyboard/media/system action);
 - onboard macros: 8 slots × 32 steps stored in keyboard flash (hold / toggle / once; key,
   delay, media, system and mouse steps), editable in cfgd and bindable from the keymap;
 - supplemental **USB CDC ACM virtual COM port** (bulk, independent of HID) for debug snapshots,
@@ -80,8 +81,8 @@ powershell -ExecutionPolicy Bypass -File cfgd\build_win.ps1   # Windows -> cfgd\
 
 Run `cfgd` (`--help` for options); the Windows build opens the panel in an embedded WebView2
 window (no browser tab). API token is generated in `token.txt` next to the binary. The web
-panel has tabs for keys/calibration, keymap, macros, lighting, Lua scripts, mouse settings and
-raw protocol console. See [cfgd/README.md](cfgd/README.md) and [docs/PROTOCOL.md](docs/PROTOCOL.md).
+panel has tabs for keys/calibration, keymap, combos, macros, lighting, Lua scripts, mouse
+settings and raw protocol console. See [cfgd/README.md](cfgd/README.md) and [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
 ### CDC host channel (virtual COM port)
 
