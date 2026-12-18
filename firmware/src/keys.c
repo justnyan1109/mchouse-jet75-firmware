@@ -55,6 +55,25 @@ static uint32_t mt_tap_until[ SENSOR_KEYS ];
 static uint8_t  mt_tap[ SENSOR_KEYS ][ 3 ];
 static int8_t   macro_held[ SENSOR_KEYS ];    /* hold-mode macro slot owned by physical key, -1 none */
 
+/* advanced keys 2.0 runtime state */
+static uint8_t  dks_mask[ SENSOR_KEYS ];      /* active DKS stage bits */
+static uint8_t  as_state[ SENSOR_KEYS ];      /* auto-shift: 0 idle, 1 pending, 2 shifted hold, 3 tap pulse */
+static uint32_t as_t0[ SENSOR_KEYS ];
+static uint32_t as_tap_until[ SENSOR_KEYS ];
+static uint8_t  as_tap[ SENSOR_KEYS ][ 3 ];
+static uint8_t  td_state[ SENSOR_KEYS ];      /* tap-dance: 0 idle, 1 pressed, 2 wait, 3 pulse, 4 hold */
+static uint8_t  td_taps[ SENSOR_KEYS ];
+static uint32_t td_t0[ SENSOR_KEYS ];
+static uint32_t td_until[ SENSOR_KEYS ];
+static uint8_t  td_out[ SENSOR_KEYS ][ 3 ];
+/* one-shot keys: arm modifier mask or Fn layer on tap, consume on the next key */
+static uint8_t  os_held[ SENSOR_KEYS ];
+static uint8_t  os_tap_ok[ SENSOR_KEYS ];
+static uint8_t  os_mods_arm;
+static uint8_t  os_layer_arm = 0xFF;
+static uint8_t  os_active;
+static uint8_t  os_consumed;
+
 /* host-injected HID state, merged with physical input */
 static uint8_t  inj_mods;
 static uint8_t  inj_bitmap[ 16 ];
@@ -188,6 +207,17 @@ static int scan_to_key( int k )
     return k;
 }
 
+/* resolved keymap action for scan key m, with transparent fallback to the base layer */
+static const uint8_t *resolve_action( uint8_t layer, int m )
+{
+    const uint8_t *a = settings_keymap[ layer ][ m ];
+    if( layer != base_layer && a[ 0 ] == 0x10 && a[ 1 ] == 0 && a[ 2 ] == 0 )
+    {
+        a = settings_keymap[ base_layer ][ m ];
+    }
+    return a;
+}
+
 void keys_init( void )
 {
     int i;
@@ -203,6 +233,22 @@ void keys_init( void )
         cal_sum[ i ] = 0;
         macro_held[ i ] = -1;
     }
+    memset( dks_mask, 0, sizeof( dks_mask ) );
+    memset( as_state, 0, sizeof( as_state ) );
+    memset( as_t0, 0, sizeof( as_t0 ) );
+    memset( as_tap_until, 0, sizeof( as_tap_until ) );
+    memset( as_tap, 0, sizeof( as_tap ) );
+    memset( td_state, 0, sizeof( td_state ) );
+    memset( td_taps, 0, sizeof( td_taps ) );
+    memset( td_t0, 0, sizeof( td_t0 ) );
+    memset( td_until, 0, sizeof( td_until ) );
+    memset( td_out, 0, sizeof( td_out ) );
+    memset( os_held, 0, sizeof( os_held ) );
+    memset( os_tap_ok, 0, sizeof( os_tap_ok ) );
+    os_mods_arm = 0;
+    os_layer_arm = 0xFF;
+    os_active = 0;
+    os_consumed = 0;
     cal_n = 0;
     calibrated = 0;
     base_layer = 0;
@@ -244,6 +290,18 @@ void keys_recalibrate( void )
         cal_sum[ i ] = 0;
         macro_held[ i ] = -1;
     }
+    memset( dks_mask, 0, sizeof( dks_mask ) );
+    memset( as_state, 0, sizeof( as_state ) );
+    memset( as_tap_until, 0, sizeof( as_tap_until ) );
+    memset( td_state, 0, sizeof( td_state ) );
+    memset( td_taps, 0, sizeof( td_taps ) );
+    memset( td_until, 0, sizeof( td_until ) );
+    memset( os_held, 0, sizeof( os_held ) );
+    memset( os_tap_ok, 0, sizeof( os_tap_ok ) );
+    os_mods_arm = 0;
+    os_layer_arm = 0xFF;
+    os_active = 0;
+    os_consumed = 0;
     cal_n = 0;
     calibrated = 0;
     cal_full_active = 0;
@@ -330,6 +388,16 @@ void keys_reset_state( void )
         key_filt[ i ] = key_base[ i ];
         macro_held[ i ] = -1;
     }
+    memset( dks_mask, 0, sizeof( dks_mask ) );
+    memset( as_state, 0, sizeof( as_state ) );
+    memset( td_state, 0, sizeof( td_state ) );
+    memset( td_taps, 0, sizeof( td_taps ) );
+    memset( os_held, 0, sizeof( os_held ) );
+    memset( os_tap_ok, 0, sizeof( os_tap_ok ) );
+    os_mods_arm = 0;
+    os_layer_arm = 0xFF;
+    os_active = 0;
+    os_consumed = 0;
 }
 
 int keys_calibrated( void )
@@ -535,6 +603,87 @@ void keys_poll( void )
         }
     }
 
+    /* One-shot keys: arm modifier mask / Fn layer on tap, apply to the next physical key and
+     * clear once that key is released. Runs before layer/map selection so an armed layer
+     * affects the very next key. Any non-one-shot press while an OS key is held cancels its tap. */
+    {
+        uint8_t other_press = 0, other_down = 0;
+        for( i = 0; i < (int)SENSOR_KEYS; i++ )
+        {
+            if( settings_adv_type[ i ] == SETTINGS_ADV_ONESHOT ) continue;
+            if( key_down[ i ] )
+            {
+                other_down = 1;
+                if( !key_prev[ i ] ) other_press = 1;
+            }
+        }
+        for( i = 0; i < (int)SENSOR_KEYS; i++ )
+        {
+            if( settings_adv_type[ i ] != SETTINGS_ADV_ONESHOT ) continue;
+            if( key_down[ i ] && !key_prev[ i ] )
+            {
+                /* pressing a one-shot key cancels a previously armed one-shot */
+                os_mods_arm = 0;
+                os_layer_arm = 0xFF;
+                os_active = 0;
+                os_consumed = 0;
+                os_held[ i ] = 1;
+                os_tap_ok[ i ] = 1;
+            }
+        }
+        if( other_press )
+        {
+            for( i = 0; i < (int)SENSOR_KEYS; i++ )
+            {
+                if( os_held[ i ] ) os_tap_ok[ i ] = 0;
+            }
+        }
+        for( i = 0; i < (int)SENSOR_KEYS; i++ )
+        {
+            if( settings_adv_type[ i ] != SETTINGS_ADV_ONESHOT ) continue;
+            if( os_held[ i ] && !key_down[ i ] )
+            {
+                os_held[ i ] = 0;
+                if( os_tap_ok[ i ] )
+                {
+                    int m = scan_to_key( i );
+                    const uint8_t *a = resolve_action( fn_layer, m );
+                    if( a[ 0 ] == 0x10 && a[ 1 ] != 0 )
+                    {
+                        os_mods_arm |= a[ 1 ];
+                        os_layer_arm = 0xFF;
+                        os_active = 1;
+                        os_consumed = 0;
+                    }
+                    else if( a[ 0 ] == 0xF0 && a[ 1 ] == 0xFF )
+                    {
+                        os_mods_arm = 0;
+                        os_layer_arm = a[ 2 ];
+                        os_active = 1;
+                        os_consumed = 0;
+                    }
+                }
+                os_tap_ok[ i ] = 0;
+            }
+        }
+        if( os_active )
+        {
+            if( !os_consumed && other_press ) os_consumed = 1;
+            if( os_consumed && !other_down )
+            {
+                os_mods_arm = 0;
+                os_layer_arm = 0xFF;
+                os_active = 0;
+                os_consumed = 0;
+            }
+        }
+        if( os_active && os_consumed && os_layer_arm < SETTINGS_LAYERS && fn_layer == base_layer )
+        {
+            /* held Fn keeps priority; an armed layer applies to the next key press */
+            fn_layer = os_layer_arm;
+        }
+    }
+
     /* SOCD / Snap Tap resolution on physical key states */
     uint8_t active[ SENSOR_KEYS ];
     memcpy( active, key_down, sizeof( active ) );
@@ -578,8 +727,12 @@ void keys_poll( void )
     for( i = 0; i < (int)SENSOR_KEYS; i++ )
     {
         if( !active[ i ] ) continue;
-        if( settings_adv_type[ i ] == SETTINGS_ADV_TOGGLE ||
-            settings_adv_type[ i ] == SETTINGS_ADV_MODTAP ) continue;
+        {
+            const uint8_t advt = settings_adv_type[ i ];
+            if( advt == SETTINGS_ADV_TOGGLE || advt == SETTINGS_ADV_MODTAP ||
+                advt == SETTINGS_ADV_DKS || advt == SETTINGS_ADV_AUTOSHIFT ||
+                advt == SETTINGS_ADV_TAPDANCE ) continue;
+        }
         int m = scan_to_key( i );
         const uint8_t *a = map[ m ];
         /* transparent entry (0x10, 0x00, 0x00) on an upper layer falls back to base layer */
@@ -665,7 +818,7 @@ void keys_poll( void )
         }
     }
 
-    /* advanced keys: Toggle and Mod-Tap (tap = normal resolved action, hold after threshold) */
+    /* advanced keys: Toggle, Mod-Tap, DKS, Auto-Shift, Tap-Dance */
     {
         uint32_t now = api_time_ms( );
         for( i = 0; i < (int)SENSOR_KEYS; i++ )
@@ -677,19 +830,14 @@ void keys_poll( void )
                 if( key_down[ i ] && !key_prev[ i ] ) adv_toggle_on[ i ] ^= 1u;
                 if( adv_toggle_on[ i ] )
                 {
-                    const uint8_t *a = map[ m ];
-                    if( fn_layer != base_layer && a[ 0 ] == 0x10 && a[ 1 ] == 0 && a[ 2 ] == 0 )
-                        a = settings_keymap[ base_layer ][ m ];
-                    accumulate_action( a, &mods, keys, &nkeys, all_usages, &nusages, &consumer, &system );
+                    accumulate_action( resolve_action( fn_layer, m ), &mods, keys, &nkeys, all_usages, &nusages, &consumer, &system );
                 }
             }
             else if( type == SETTINGS_ADV_MODTAP )
             {
                 if( key_down[ i ] && !key_prev[ i ] )
                 {
-                    const uint8_t *a = map[ m ];
-                    if( fn_layer != base_layer && a[ 0 ] == 0x10 && a[ 1 ] == 0 && a[ 2 ] == 0 )
-                        a = settings_keymap[ base_layer ][ m ];
+                    const uint8_t *a = resolve_action( fn_layer, m );
                     mt_tap[ i ][ 0 ] = a[ 0 ];
                     mt_tap[ i ][ 1 ] = a[ 1 ];
                     mt_tap[ i ][ 2 ] = a[ 2 ];
@@ -725,8 +873,189 @@ void keys_poll( void )
                     accumulate_action( mt_tap[ i ], &mods, keys, &nkeys, all_usages, &nusages, &consumer, &system );
                 }
             }
+            else if( type == SETTINGS_ADV_DKS )
+            {
+                /* Dynamic Keystroke: each stage activates at its own depth (0.1 mm units,
+                 * 40 depth units per 0.1 mm) with a small 0.04 mm release hysteresis. */
+                uint8_t mask = dks_mask[ i ];
+                uint32_t dval = key_depth[ i ];
+                int s;
+                for( s = 0; s < SETTINGS_DKS_STAGES; s++ )
+                {
+                    uint32_t thr = (uint32_t)settings_adv_dks_thr[ i ][ s ];
+                    uint8_t bit = (uint8_t)( 1u << s );
+                    if( thr > SETTINGS_DKS_THR_MAX ) thr = SETTINGS_DKS_THR_MAX;
+                    if( thr == 0u || cal_full_active )
+                    {
+                        mask &= (uint8_t)~bit;
+                    }
+                    else
+                    {
+                        uint32_t on = thr * 40u;
+                        uint32_t off = ( on > 16u ) ? ( on - 16u ) : 0u;
+                        if( dval >= on ) mask |= bit;
+                        else if( dval < off ) mask &= (uint8_t)~bit;
+                    }
+                }
+                dks_mask[ i ] = mask;
+                for( s = 0; s < SETTINGS_DKS_STAGES; s++ )
+                {
+                    if( !( mask & ( 1u << s ) ) ) continue;
+                    if( settings_adv_dks_key[ i ][ s ][ 0 ] == 0 && settings_adv_dks_key[ i ][ s ][ 1 ] == 0 ) continue;
+                    {
+                        uint8_t act[ 3 ];
+                        act[ 0 ] = 0x10;
+                        act[ 1 ] = settings_adv_dks_key[ i ][ s ][ 0 ];
+                        act[ 2 ] = settings_adv_dks_key[ i ][ s ][ 1 ];
+                        accumulate_action( act, &mods, keys, &nkeys, all_usages, &nusages, &consumer, &system );
+                    }
+                }
+            }
+            else if( type == SETTINGS_ADV_AUTOSHIFT )
+            {
+                /* Auto-Shift: release before the threshold -> normal tap pulse; hold >= threshold
+                 * -> shifted version of the key (LSHIFT | action mods) while held. Output is
+                 * delayed until the decision so a slow tap never emits the unshifted character. */
+                if( key_down[ i ] && !key_prev[ i ] )
+                {
+                    const uint8_t *a = resolve_action( fn_layer, m );
+                    as_tap[ i ][ 0 ] = a[ 0 ];
+                    as_tap[ i ][ 1 ] = a[ 1 ];
+                    as_tap[ i ][ 2 ] = a[ 2 ];
+                    as_state[ i ] = 1u;
+                    as_t0[ i ] = now;
+                }
+                if( as_state[ i ] == 1u )
+                {
+                    if( !key_down[ i ] )
+                    {
+                        as_state[ i ] = 3u;
+                        as_tap_until[ i ] = now + 25u;
+                    }
+                    else if( ( now - as_t0[ i ] ) >= (uint32_t)settings_adv_time[ i ] * 10u )
+                    {
+                        as_state[ i ] = 2u;
+                    }
+                }
+                else if( as_state[ i ] == 2u )
+                {
+                    if( !key_down[ i ] ) as_state[ i ] = 0;
+                }
+                else if( as_state[ i ] == 3u )
+                {
+                    if( (int32_t)( now - as_tap_until[ i ] ) >= 0 ) as_state[ i ] = 0;
+                }
+                if( as_state[ i ] == 2u )
+                {
+                    if( as_tap[ i ][ 0 ] == 0x10 )
+                    {
+                        uint8_t act[ 3 ];
+                        act[ 0 ] = 0x10;
+                        act[ 1 ] = (uint8_t)( as_tap[ i ][ 1 ] | 0x02u );
+                        act[ 2 ] = as_tap[ i ][ 2 ];
+                        accumulate_action( act, &mods, keys, &nkeys, all_usages, &nusages, &consumer, &system );
+                    }
+                    else
+                    {
+                        accumulate_action( as_tap[ i ], &mods, keys, &nkeys, all_usages, &nusages, &consumer, &system );
+                    }
+                }
+                else if( as_state[ i ] == 3u )
+                {
+                    accumulate_action( as_tap[ i ], &mods, keys, &nkeys, all_usages, &nusages, &consumer, &system );
+                }
+            }
+            else if( type == SETTINGS_ADV_TAPDANCE )
+            {
+                /* Tap-Dance: 1 tap = keymap action, 2 taps = tap2 action, 3 taps = tap3 action,
+                 * hold >= adv_time = hold action (settings_adv_hold). adv_time is also the
+                 * inter-tap window; output is emitted after the window expires. */
+                uint32_t term = (uint32_t)settings_adv_time[ i ] * 10u;
+                if( key_down[ i ] && !key_prev[ i ] )
+                {
+                    if( td_state[ i ] == 2u )
+                    {
+                        td_state[ i ] = 1u;
+                        td_t0[ i ] = now;
+                    }
+                    else
+                    {
+                        td_state[ i ] = 1u;
+                        td_t0[ i ] = now;
+                        td_taps[ i ] = 0;
+                    }
+                }
+                if( td_state[ i ] == 1u )
+                {
+                    if( !key_down[ i ] )
+                    {
+                        uint8_t t = (uint8_t)( td_taps[ i ] + 1u );
+                        if( t >= 3u )
+                        {
+                            td_out[ i ][ 0 ] = 0x10;
+                            td_out[ i ][ 1 ] = settings_adv_tap3[ i ][ 0 ];
+                            td_out[ i ][ 2 ] = settings_adv_tap3[ i ][ 1 ];
+                            td_state[ i ] = 3u;
+                            td_until[ i ] = now + 30u;
+                            td_taps[ i ] = 0;
+                        }
+                        else
+                        {
+                            td_taps[ i ] = t;
+                            td_state[ i ] = 2u;
+                            td_until[ i ] = now + term;
+                        }
+                    }
+                    else if( ( now - td_t0[ i ] ) >= term )
+                    {
+                        td_state[ i ] = 4u;
+                        td_taps[ i ] = 0;
+                    }
+                }
+                else if( td_state[ i ] == 2u )
+                {
+                    if( (int32_t)( now - td_until[ i ] ) >= 0 )
+                    {
+                        if( td_taps[ i ] >= 2u )
+                        {
+                            td_out[ i ][ 0 ] = 0x10;
+                            td_out[ i ][ 1 ] = settings_adv_tap2[ i ][ 0 ];
+                            td_out[ i ][ 2 ] = settings_adv_tap2[ i ][ 1 ];
+                        }
+                        else
+                        {
+                            const uint8_t *a = resolve_action( fn_layer, m );
+                            td_out[ i ][ 0 ] = a[ 0 ];
+                            td_out[ i ][ 1 ] = a[ 1 ];
+                            td_out[ i ][ 2 ] = a[ 2 ];
+                        }
+                        td_state[ i ] = 3u;
+                        td_until[ i ] = now + 30u;
+                        td_taps[ i ] = 0;
+                    }
+                }
+                else if( td_state[ i ] == 3u )
+                {
+                    if( (int32_t)( now - td_until[ i ] ) >= 0 ) td_state[ i ] = 0;
+                }
+                else if( td_state[ i ] == 4u )
+                {
+                    if( !key_down[ i ] ) td_state[ i ] = 0;
+                }
+                if( td_state[ i ] == 3u )
+                {
+                    accumulate_action( td_out[ i ], &mods, keys, &nkeys, all_usages, &nusages, &consumer, &system );
+                }
+                else if( td_state[ i ] == 4u )
+                {
+                    accumulate_action( settings_adv_hold[ i ], &mods, keys, &nkeys, all_usages, &nusages, &consumer, &system );
+                }
+            }
         }
     }
+
+    /* one-shot modifiers apply only to the consuming key and stay until it is released */
+    if( os_active && os_consumed && os_mods_arm ) mods |= os_mods_arm;
 
     /* merge host-injected keyboard state into the pending report */
     mods |= inj_mods;

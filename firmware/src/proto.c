@@ -28,6 +28,9 @@
  *   0x46 FULLCAL_START  -> begin guided full-travel calibration (typing suppressed)
  *   0x47 FULLCAL_FINISH -> apply calibrated ranges + save; resp[2]=number of keys calibrated
  *   0x48 GET_FULLCAL   -> [2]=active, [3]=done count, [4..13]=10-byte done bitmask (scan indices)
+ *   0x4A GET_ADV2 -> req[1]=first scan idx, req[2]=count (<=3) -> count x 16 bytes
+ *                    {dks_thr[4], dks_key[4][mods,usage], tap2[mods,usage], tap3[mods,usage]}
+ *   0x4B SET_ADV2 -> req[1]=first, req[2]=count (<=3), req[3]=pad, req[4..]=count x 16 bytes (RAM only; 0x35 saves)
  *   0x50 LIVE_SET -> req[1]=first matrix idx, req[2]=count (<=20), req[3..]=count x RGB; RAM live frame (~1 s timeout)
  *   0x54 GET_ADV -> req[1]=first scan idx, req[2]=count (<=8) -> count x 7 bytes {type,partner,mode,hold[3],time10ms}
  *   0x55 SET_ADV -> req[1]=first, req[2]=count (<=8), req[3]=pad, req[4..]=count x 7 bytes (RAM only; 0x35 saves)
@@ -462,6 +465,66 @@ void proto_poll( void )
             memcpy( resp + 4, mask, 10 );
             break;
         }
+        case 0x4A:                                  /* GET_ADV2: extended per-key advanced config */
+        {
+            uint8_t first = req[ 1 ];
+            uint8_t count = req[ 2 ];
+            uint8_t i, s;
+            if( first >= (uint8_t)SETTINGS_KEYS ) { resp[ 1 ] = 4; break; }
+            if( count > 3u ) count = 3u;
+            if( (uint16_t)first + count > SETTINGS_KEYS ) count = (uint8_t)( SETTINGS_KEYS - first );
+            for( i = 0; i < count; i++ )
+            {
+                uint8_t k = (uint8_t)( first + i );
+                uint8_t *p = resp + 2 + 16u * i;
+                for( s = 0; s < SETTINGS_DKS_STAGES; s++ )
+                {
+                    p[ s ] = settings_adv_dks_thr[ k ][ s ];
+                    p[ 4u + 2u * s ] = settings_adv_dks_key[ k ][ s ][ 0 ];
+                    p[ 5u + 2u * s ] = settings_adv_dks_key[ k ][ s ][ 1 ];
+                }
+                p[ 12 ] = settings_adv_tap2[ k ][ 0 ];
+                p[ 13 ] = settings_adv_tap2[ k ][ 1 ];
+                p[ 14 ] = settings_adv_tap3[ k ][ 0 ];
+                p[ 15 ] = settings_adv_tap3[ k ][ 1 ];
+            }
+            break;
+        }
+        case 0x4B:                                  /* SET_ADV2: extended per-key advanced config */
+        {
+            uint8_t first = req[ 1 ];
+            uint8_t count = req[ 2 ];
+            uint8_t i, s;
+            if( first >= (uint8_t)SETTINGS_KEYS ) { resp[ 1 ] = 4; break; }
+            if( count < 1u || count > 3u ) { resp[ 1 ] = 4; break; }
+            if( (uint16_t)first + count > SETTINGS_KEYS ) { resp[ 1 ] = 4; break; }
+            for( i = 0; i < count; i++ )
+            {
+                const uint8_t *p = req + 4 + 16u * i;
+                for( s = 0; s < SETTINGS_DKS_STAGES; s++ )
+                {
+                    if( p[ s ] > SETTINGS_DKS_THR_MAX ) { resp[ 1 ] = 4; break; }
+                }
+                if( resp[ 1 ] != 0 ) break;
+            }
+            if( resp[ 1 ] != 0 ) break;
+            for( i = 0; i < count; i++ )
+            {
+                uint8_t k = (uint8_t)( first + i );
+                const uint8_t *p = req + 4 + 16u * i;
+                for( s = 0; s < SETTINGS_DKS_STAGES; s++ )
+                {
+                    settings_adv_dks_thr[ k ][ s ] = p[ s ];
+                    settings_adv_dks_key[ k ][ s ][ 0 ] = p[ 4u + 2u * s ];
+                    settings_adv_dks_key[ k ][ s ][ 1 ] = p[ 5u + 2u * s ];
+                }
+                settings_adv_tap2[ k ][ 0 ] = p[ 12 ];
+                settings_adv_tap2[ k ][ 1 ] = p[ 13 ];
+                settings_adv_tap3[ k ][ 0 ] = p[ 14 ];
+                settings_adv_tap3[ k ][ 1 ] = p[ 15 ];
+            }
+            break;
+        }
         case 0x50:                                  /* LIVE_SET: host live colours chunk */
         {
             uint8_t first = req[ 1 ];
@@ -508,7 +571,7 @@ void proto_poll( void )
             for( i = 0; i < count; i++ )
             {
                 const uint8_t *p = req + 4 + 7u * i;
-                if( p[ 0 ] > SETTINGS_ADV_SOCD || p[ 2 ] > 2u || p[ 6 ] == 0u ) { resp[ 1 ] = 4; break; }
+                if( p[ 0 ] >= SETTINGS_ADV_COUNT || p[ 2 ] > 2u || p[ 6 ] == 0u ) { resp[ 1 ] = 4; break; }
                 if( p[ 1 ] >= (uint8_t)SETTINGS_KEYS && p[ 1 ] != 0xFFu ) { resp[ 1 ] = 4; break; }
                 if( p[ 1 ] == first + i ) { resp[ 1 ] = 4; break; }
             }

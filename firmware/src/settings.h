@@ -36,17 +36,34 @@ extern uint8_t  settings_dz_top[ SETTINGS_KEYS ];    /* 0.01 mm: top dead zone (
 extern uint8_t  settings_dz_bottom[ SETTINGS_KEYS ]; /* 0.01 mm: bottom dead zone (clamps peak near bottom) */
 
 /* ---- advanced keys (per physical scan index) ----
- * adv_type: 0 none, 1 toggle (latch), 2 mod-tap (tap = normal action, hold = adv_hold after adv_time),
- *           3 SOCD/Snap Tap with partner key (adv_partner, adv_mode: 0 last-input, 1 cancel both, 2 priority this key) */
-#define SETTINGS_ADV_NONE     0
-#define SETTINGS_ADV_TOGGLE   1
-#define SETTINGS_ADV_MODTAP   2
-#define SETTINGS_ADV_SOCD     3
+ * adv_type: 0 none,
+ *           1 toggle (latch),
+ *           2 mod-tap (tap = normal action, hold = adv_hold after adv_time),
+ *           3 SOCD/Snap Tap with partner key (adv_partner, adv_mode: 0 last-input, 1 cancel both, 2 priority this key),
+ *           4 DKS / dynamic keystroke: up to 4 depth stages (adv_dks_thr, adv_dks_key),
+ *           5 auto-shift: tap = normal key, hold >= adv_time = Shift + key,
+ *           6 one-shot: tap arms keymap modifiers or Fn layer for the next key, hold works normally,
+ *           7 tap-dance: 1x keymap, 2x adv_tap2, 3x adv_tap3, hold = adv_hold after adv_time */
+#define SETTINGS_ADV_NONE       0
+#define SETTINGS_ADV_TOGGLE     1
+#define SETTINGS_ADV_MODTAP     2
+#define SETTINGS_ADV_SOCD       3
+#define SETTINGS_ADV_DKS        4
+#define SETTINGS_ADV_AUTOSHIFT  5
+#define SETTINGS_ADV_ONESHOT    6
+#define SETTINGS_ADV_TAPDANCE   7
+#define SETTINGS_ADV_COUNT      8
+#define SETTINGS_DKS_STAGES     4
+#define SETTINGS_DKS_THR_MAX    40      /* 0.1 mm units (0..4.0 mm); 0 disables the stage */
 extern uint8_t  settings_adv_type[ SETTINGS_KEYS ];
 extern uint8_t  settings_adv_partner[ SETTINGS_KEYS ];   /* scan index 0..79 or 0xFF */
 extern uint8_t  settings_adv_mode[ SETTINGS_KEYS ];
-extern uint8_t  settings_adv_hold[ SETTINGS_KEYS ][ 3 ]; /* ModTap hold action (3-byte key action) */
-extern uint8_t  settings_adv_time[ SETTINGS_KEYS ];      /* ModTap hold threshold, 10 ms units */
+extern uint8_t  settings_adv_hold[ SETTINGS_KEYS ][ 3 ]; /* hold action (3-byte key action) for Mod-Tap / Tap-Dance */
+extern uint8_t  settings_adv_time[ SETTINGS_KEYS ];      /* hold threshold / tap window, 10 ms units */
+extern uint8_t  settings_adv_dks_thr[ SETTINGS_KEYS ][ SETTINGS_DKS_STAGES ];       /* 0.1 mm, 0 = off */
+extern uint8_t  settings_adv_dks_key[ SETTINGS_KEYS ][ SETTINGS_DKS_STAGES ][ 2 ];  /* [mods, usage] HID */
+extern uint8_t  settings_adv_tap2[ SETTINGS_KEYS ][ 2 ]; /* double-tap action [mods, usage] */
+extern uint8_t  settings_adv_tap3[ SETTINGS_KEYS ][ 2 ]; /* triple-tap action [mods, usage] */
 
 void settings_defaults( void );       /* fill RAM with stock defaults (does not save) */
 void settings_init( void );           /* load from flash or defaults + save if needed */
