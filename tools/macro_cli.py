@@ -35,6 +35,11 @@ DEF_SIZE = 276
 OP_END, OP_KEY, OP_DELAY, OP_CONSUMER, OP_SYSTEM, OP_MOUSE = 0, 1, 2, 3, 4, 5
 
 
+def _s8(v):
+    v &= 0xFF
+    return v - 256 if v >= 128 else v
+
+
 def _xfer_ok(cmd, payload=b'', timeout=1.0):
     r = custom_hid.xfer(cmd, payload, timeout)
     if not isinstance(r, bytes):
@@ -76,8 +81,15 @@ def decode_steps(raw):
         elif op == OP_SYSTEM:
             steps.append({'op': 'system', 'down': bool(flags & 1), 'usage': a | (bb << 8)})
         elif op == OP_MOUSE:
-            steps.append({'op': 'mouse', 'flags': flags, 'buttons': a,
-                          'dx': x, 'dy': y, 'wheel': wheel})
+            step = {'op': 'mouse'}
+            if flags & 1:
+                step['buttons'] = a & 0x1F
+            if flags & 2:
+                step['dx'] = _s8(x)
+                step['dy'] = _s8(y)
+            if flags & 4:
+                step['wheel'] = _s8(wheel)
+            steps.append(step)
         else:
             steps.append({'op': 'end'})
     return steps

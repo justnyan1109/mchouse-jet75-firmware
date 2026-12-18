@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Onboard keyboard macros: 8 slots × 32 steps, 16-byte names, packed 276-byte definitions,
+  hold-loop / toggle / play-once modes, key (with modifiers), delay, media, system and mouse
+  steps (buttons, relative dx/dy, wheel). Separate CRC32 blob at `0x0802A000` (`J75M` v1),
+  no dependency on host software; keymap action `0x60` binds a key to a slot.
+- Firmware protocol commands `0x56..0x5B` (chunk read/write, validate+save, preview once,
+  stop all, capabilities).
+- cfgd «Макросы» page: per-slot step editor (add/reorder/delete, all step types), save to
+  keyboard, save+preview once, stop; keymap editor type «Макрос» with slot and mode selector;
+  API `GET /api/macros`, `POST /api/macro`, `POST /api/macro/play`, `POST /api/macro/stop`.
+- `tools/macro_cli.py`: caps/info/get/set/play/stop over the vendor HID protocol.
+
 ## [0.1.0] - 2026-12-18
 
 First public release candidate.

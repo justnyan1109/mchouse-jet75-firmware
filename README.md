@@ -7,6 +7,8 @@ Clean-room custom firmware for the **MCHOSE Jet75-II** 75% Hall-effect keyboard
 - 80-key dual-ADC/DMA Hall scan, per-key calibration, Rapid Trigger (normal + continuous),
   dead zones, advanced keys (Toggle, Mod-Tap, SOCD);
 - 4 layers, keymap, consumer/system keys, NKRO, host HID injection (keyboard/consumer/mouse);
+- onboard macros: 8 slots × 32 steps stored in keyboard flash (hold / toggle / once; key,
+  delay, media, system and mouse steps), editable in cfgd and bindable from the keymap;
 - 6 lighting effects, per-key static colours, live colour stream and **Lua 5.4** lighting scripts;
 - fail-safe trial boot and guaranteed rollback to the stock V1.16 firmware via the native Upgrader.
 
@@ -74,8 +76,8 @@ powershell -ExecutionPolicy Bypass -File cfgd\build_win.ps1   # Windows -> cfgd\
 
 Run `cfgd` (`--help` for options); the Windows build opens the panel in an embedded WebView2
 window (no browser tab). API token is generated in `token.txt` next to the binary. The web
-panel has tabs for keys/calibration, keymap, lighting, Lua scripts, mouse settings and raw
-protocol console. See [cfgd/README.md](cfgd/README.md) and [docs/PROTOCOL.md](docs/PROTOCOL.md).
+panel has tabs for keys/calibration, keymap, macros, lighting, Lua scripts, mouse settings and
+raw protocol console. See [cfgd/README.md](cfgd/README.md) and [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
 ## Flash and rollback
 
@@ -109,8 +111,8 @@ The firmware is built as modules over a small hardware abstraction layer (`firmw
 | `api_usb` | USBHS composite device bring-up + enumeration state |
 | `api_irq` | critical sections (`irq_save`/`irq_restore`) |
 
-Feature modules (`sensor`, `keys`, `settings`, `leds`, `lighting`, `hid`, `proto`) use only
-this API + their peers. See [docs/FIRMWARE_API.md](docs/FIRMWARE_API.md) for the full API
+Feature modules (`sensor`, `keys`, `macros`, `settings`, `leds`, `lighting`, `hid`, `proto`) use
+only this API + their peers. See [docs/FIRMWARE_API.md](docs/FIRMWARE_API.md) for the full API
 reference and a template for adding a new feature module, and
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for data flow and the rollback/safety model.
 

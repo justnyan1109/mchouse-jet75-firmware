@@ -35,6 +35,7 @@ and [`Link.ld`](../firmware/boards/jet75ii/Link.ld). Add a new board by creating
 | Boot flag page | `0x08020100` | byte0 bit0 = trial/force-Upgrader flag; stock bootloader checks it |
 | OTA image flag chunk | offset `0x1B100` | 32-byte chunk in `jet75_fw.bin`, byte0 = `0x50` (bit0 = 0) |
 | Settings blob | `0x08028000` (`0xC00` bytes = 12 pages) | magic `J75S`, versioned, CRC32; key thresholds, keymaps, lighting, RT/advanced keys |
+| Macro blob | `0x0802A000` (`0x1000` bytes = 16 pages) | magic `J75M` v1, CRC32; 8 slots × 276-byte onboard macro definitions |
 
 Total OTA image length: `0x1B120` bytes (`110,880`).
 

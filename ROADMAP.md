@@ -13,11 +13,13 @@ and cfgd changes go into `CHANGELOG.md`.
 - Own vendor HID protocol, cfgd config server + embedded web panel (Windows/Linux), token auth.
 - Native Upgrader flashing/rollback tooling, trial-boot + watchdog fail-safe, CI.
 
-## Next milestones
+## In progress for 0.2 — Keymap & macros
 
-### 0.2 — Keymap & macros
-- Onboard macros: per-key macro slots, recorder/editor in cfgd, hold/toggle/once modes,
-  keyboard/media/mouse steps with delays, EEPROM/blob persistence and import/export.
+- **Onboard macros** (implemented on `main`, unreleased): 8 slots × 32 steps, 276-byte packed
+  slot definitions, hold/toggle/once modes, key/media/system/mouse steps with per-slot delays,
+  CRC32 blob at `0x0802A000` (`0x56..0x5B`), keymap action `0x60`, cfgd step editor + JSON API
+  + keymap binding, `tools/macro_cli.py` CLI. Remaining nice-to-haves: live recording and
+  JSON import/export in the panel.
 - DKS (dual-key select), RS/LT, Tap-Dance, Combos/chords, Auto-Shift, One-Shot layers/mods.
 - Profile slots (per-key profile switching) with cfgd UI.
 

@@ -65,7 +65,7 @@
 #define BOARD_GPIO_OUT_C_MASK       0x000Fu     /* PC0..PC3 output */
 #define BOARD_GPIO_OUT_C_HIGH       0x0000u
 
-/* ---- own persistent settings region (thresholds + keymap + lighting + per-key RT; 9 pages) ---- */
+/* ---- own persistent settings region (thresholds + keymap + lighting + per-key RT; 12 pages) ---- */
 #define BOARD_SETTINGS_FLASH_ADDR   0x08028000UL
 #define BOARD_SETTINGS_FLASH_LEN    0xC00UL
 /* ---- persistent keyboard macros blob (separate from settings; 8 slots x 276 B) ---- */

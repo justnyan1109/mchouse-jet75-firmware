@@ -11,6 +11,7 @@ firmware/src/
   board.h                  includes boards/<board>/board.h (selected by -DBOARD_HEADER)
   sensor.c/.h              Hall matrix acquisition (uses api_gpio + api_adc)
   keys.c/.h                key engine, layers/keymap, RT/Toggle/Mod-Tap/SOCD, HID reports, injection
+  macros.c/.h              onboard macro slots + non-blocking player (uses api_flash/api_time)
   settings.c/.h            persistent settings blob (uses api_flash) + defaults
   bootflag.c/.h            trial-boot/force-Upgrader flag RMW (uses api_flash)
   leds.c/.h                two I2C LED controllers (uses api_i2c)
@@ -122,6 +123,7 @@ Keeps `mstatus` M-mode assumptions documented in one place.
 |---|---|---|
 | `sensor.h` | `sensor_init`, `sensor_task`, `sensor_ready`, `sensor_debug`; globals `sensor_val[]`, `sensor_raw[]`, `sensor_scans`, `sensor_errors` | Hall matrix sampling, 4-sample filter, DMA bank sequencing |
 | `keys.h` | `keys_init`, `keys_poll`, `keys_recalibrate`, `keys_reset_state`, `keys_calibrated`, `keys_any_down`; full-cal (`keys_full_cal_*`); injection (`keys_inject_kbd/consumer/mouse`); `keys_get_depth/_base` | Depth→trigger→keymap→layers; RT/Toggle/Mod-Tap/SOCD; HID reports; host injection |
+| `macros.h` | `macros_init`, `macros_chunk_write`, `macros_validate_all`, `macros_save`, `macros_slot_raw`; playback `macros_hold/toggle/once/stop_all/tick/running`; merge `macros_merge_kbd`, `macros_get_mouse` | Persistent macro blob v1 (8 slots × 276 B at `0x0802A000`), non-blocking per-slot player, hold/toggle/once modes, keyboard/media/system/mouse outputs |
 | `settings.h` | RAM arrays `settings_act/rel/range/keymap/...`; `settings_defaults`, `settings_init`, `settings_save`, `settings_loaded_ok` | Persistent blob v5 (thresholds, keymap, lighting, RT, advanced keys) |
 | `lighting.h` | `lighting_init`, `lighting_tick`, `lighting_notify_changed`, `lighting_live_set`; Fn helpers `lighting_effect_step/...` | Effect renderer + deferred save + live colour stream |
 | `leds.h` | `leds_init`, `leds_set`, `leds_set_all`, `leds_service`, `leds_busy`, `leds_error_count`, `leds_frames_sent` | LED frame transport to two I2C controllers |

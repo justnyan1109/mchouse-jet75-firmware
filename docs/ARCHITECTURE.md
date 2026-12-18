@@ -42,7 +42,8 @@ All chip/peripheral register access is concentrated in `src/api/` (see
 
 1. `api_system_watchdog_feed()`
 2. `sensor_task()` — one ADC bank step / collect DMA results and filter
-3. `keys_poll()` — compute depths, triggers, advanced keys, layers, send HID reports on change
+3. `keys_poll()` — compute depths, triggers, advanced keys, layers, tick/merge the macro
+   player, send HID reports on change
 4. `leds_service()` — send at most one LED I2C chunk
 5. `lighting_tick(now)` — render effect frame if due, deferred settings save
 6. Trial-boot confirmation / USB enumeration deadline check
@@ -85,6 +86,10 @@ image boots into the app after the `succRom` handshake.
   thresholds, keymap, lighting, per-key RT, advanced keys), CRC32, defaults written on first
   boot or invalid blob. Deferred lighting saves and explicit SAVE/RESET commands commit RAM →
   flash.
+- **Macro blob**: `0x0802A000`, length `0x1000` (16 pages), magic `J75M` version 1, CRC32;
+  8 slots × 276-byte `macro_def_t` (count, 16-byte name, 32 × 8-byte steps). Loaded at boot
+  by `macros_init()`; RAM slots are written by chunked `0x57` commands and committed by `0x58`.
+  Separate from the settings blob, so resetting keymap/settings does not erase macros.
 - **Boot flag page**: `0x08020100`, 256 bytes RMW; only byte0 bit0 is used.
 
 ## Host side (`cfgd`)
@@ -95,10 +100,10 @@ image boots into the app after the `succRom` handshake.
 - Device profile JSON (`cfgd/profiles/jet75ii.json`) describes VID/PID, command map, UI pages
   and Chinese/Russian labels; `cfgd/src/proto.c` speaks the 64-byte vendor protocol via
   `hid_win.c` / `hid_linux.c`.
-- The panel exposes keys/calibration/RT/advanced keys, keymap 4 layers, lighting per-key +
-  effects, Lua 5.4 scripts (25 fps live frames), HID injection, RAW console and (for a second
-  supported device) the MCHOSE A7 Ultra mouse page. See `cfgd/README.md` and
-  [PROTOCOL.md](PROTOCOL.md).
+- The panel exposes keys/calibration/RT/advanced keys, keymap 4 layers, onboard macro slots
+  (step editor + keymap binding), lighting per-key + effects, Lua 5.4 scripts (25 fps live
+  frames), HID injection, RAW console and (for a second supported device) the MCHOSE A7 Ultra
+  mouse page. See `cfgd/README.md` and [PROTOCOL.md](PROTOCOL.md).
 
 ## Repository / module boundaries
 

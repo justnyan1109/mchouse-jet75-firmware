@@ -114,7 +114,10 @@ Start `cfgd` (`cfgd.exe` or `./cfgd`). The panel tabs:
   mode and parameters, dead zones, guided full-travel calibration, sensor precision mode,
   recalibration/reset;
 - **Раскладка / Keymap** — 4 layers, physical layout editor, action types (HID key/mod,
-  consumer/system, Fn, proxy, toggle, Mod-Tap, SOCD), key capture;
+  consumer/system, Fn, onboard macro `0x60` with slot + hold/toggle/once mode), key capture;
+- **Макросы / Macros** — 8 onboard macro slots × 32 steps: step editor (key + modifiers,
+  delay, media, system, mouse buttons/dx/dy/wheel), save to keyboard flash, save + preview
+  once, stop; macros keep working without cfgd;
 - **Подсветка / Lighting** — effects, brightness/speed/colours, per-key static colours,
   presets, LIVE colour API;
 - **Lua-скрипты** — edit/run scripts from `cfgd/scripts/*.lua`, parameters, fps/status;

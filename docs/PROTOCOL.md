@@ -43,6 +43,12 @@ values are little-endian unless noted.
 | `0x50` | LIVE_SET | first, count (≤20), count × RGB | host live colours (matrix idx), 1 s timeout |
 | `0x54` | GET_ADV | first u8, count u8 (≤8) | count × `{type, partner, mode, hold[3], time10ms}` |
 | `0x55` | SET_ADV | first, count, pad, count × 7 B | advanced keys (Toggle/Mod-Tap/SOCD); RAM only; save `0x35` |
+| `0x56` | MACRO_GET_CHUNK | slot u8, off u16, len u8 (1..60) | len raw `macro_def_t` bytes from offset `off` |
+| `0x57` | MACRO_SET_CHUNK | slot u8, off u16, len u8 (1..59), len data bytes | write chunk into RAM macro slot; save with `0x58` |
+| `0x58` | MACRO_SAVE | — | validate all slots, write macro blob to flash, verify CRC |
+| `0x59` | MACRO_PLAY_ONCE | slot u8 | preview a non-empty slot once (stops at end) |
+| `0x5A` | MACRO_STOP | — | stop all macro playback and clear outputs |
+| `0x5B` | MACRO_CAPS | — | [2] slots (8), [3] max steps (32), [4..5] `def_size` u16 (276), [6] name bytes (16) |
 | `0x60` | INJECT_KBD | mods u8, 16-byte usage bitmap | merge host-injected keys into keyboard report |
 | `0x61` | INJECT_CONSUMER | consumer u16, system u16 | injected consumer/system usages |
 | `0x62` | INJECT_MOUSE | buttons u8, dx i8, dy i8, wheel i8 | injected relative mouse report |
@@ -52,7 +58,39 @@ values are little-endian unless noted.
 Keymap action types: `0x10` mod/usage (`a`=mods, `b`=HID usage; `a=0,b=0` empty),
 `0x30` consumer usage (`a|b<<8`), `0x40` system usage (`a|b<<8`), `0xF0` Fn/special
 (`a=0xFF,b=layer` selects layer while held; other values are Fn lighting/Win/Mac shortcuts),
-`0x00:0:0` empty. See `firmware/src/keys.c` for the exact dispatcher.
+`0x60` onboard macro (`a`=slot 0..7, `b`=mode: 0 hold-loop while key is down, 1 toggle on
+press, 2 play once), `0x00:0:0` empty. See `firmware/src/keys.c` for the exact dispatcher.
+
+## Onboard macros (`0x56`..`0x5B`)
+
+Persistent macro table: 8 slots, 32 steps per slot, 16-byte name. Each slot is a packed
+276-byte `macro_def_t`:
+
+```
+offset  size  field
+0       1     count (0..32)
+1       3     pad (0)
+4       16    name (NUL-padded UTF-8/ASCII)
+20      256   32 steps x 8 bytes
+```
+
+Step bytes are `{op u8, flags u8, a u8, b u8, x i8, y i8, wheel i8, aux i8}`:
+
+| op | Meaning | Fields |
+|---|---|---|
+| 0 | END | stops playback (slots without a trailing step simply end at `count`) |
+| 1 | KEY | `flags bit0` = 1 press / 0 release; `a` = HID usage 0..127 (0 = modifiers only); `b` = modifier mask (pressed on press, cleared on release — use the same mask on the release step) |
+| 2 | DELAY | `ms = a \| b<<8` (0..65535), non-blocking per-slot wait |
+| 3 | CONSUMER | `flags bit0` = press/release; `usage = a \| b<<8` (Consumer Page) |
+| 4 | SYSTEM | `flags bit0` = press/release; `usage = a \| b<<8` (System Control Page) |
+| 5 | MOUSE | `flags bit0`: set buttons (`a` = mask 1 left, 2 right, 4 middle, 8 back, 16 forward); `bit1`: relative move (`x`,`y`, int8); `bit2`: wheel (`wheel`, int8) |
+
+`MACRO_GET_CHUNK`/`MACRO_SET_CHUNK` use a 4-byte header `[slot, off_lo, off_hi, len]`
+followed by data (only for SET); the GET reply carries `len` data bytes at `resp[2..]`.
+Slots are validated before `0x58` (count ≤ 32, known ops/flags/usage ranges); the blob is
+stored at `0x0802A000` with magic `'J75M'`, version 1, CRC32. `cfgd` exposes the same slots
+as JSON steps: `key{down,usage,mods}`, `delay{ms}`, `consumer/system{down,usage}`,
+`mouse{buttons?,dx?,dy?,wheel?}`, `end`.
 
 ## Flash layout / image format
 
@@ -72,6 +110,7 @@ Full list with examples is in `cfgd/README.md` and the route table in
 - keys: `GET/POST /api/keys/config`, `POST /api/keys/{mode,calibrate,reset,save}`,
   `GET/POST /api/keys/fullcal*`, `GET /api/keys/state`;
 - keymap: `GET/POST /api/keymap`;
+- macros: `GET /api/macros`, `POST /api/macro`, `POST /api/macro/play`, `POST /api/macro/stop`;
 - lighting: `GET/POST /api/lighting`, `GET/POST /api/lighting/perkey`;
 - Lua scripts: `GET /api/scripts`, `GET/POST /api/scripts/file`, `POST /api/scripts/params`,
   `/api/scripts/run`, `/api/scripts/stop`, `GET /api/scripts/status`;
