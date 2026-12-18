@@ -110,8 +110,9 @@ Recovery guarantees:
 
 Start `cfgd` (`cfgd.exe` or `./cfgd`). The panel tabs:
 
-- **Клавиши / Keys** — live depth/value readout, per-key act/rel/range, per-key Rapid Trigger
-  mode and parameters, dead zones, guided full-travel calibration, sensor precision mode,
+- **Клавиши / Keys** — live depth/value readout, per-key act/rel/range, per-key depth-curve
+  preset (linear/soft/hard/S-curve) with graph preview, per-key Rapid Trigger mode and
+  parameters, dead zones, guided full-travel calibration, sensor precision mode,
   advanced keys (Toggle, Mod-Tap, SOCD, RS rapid-strike pairs, LT lift-tap pairs, DKS depth
   stages, Auto-Shift, One-Shot modifiers/layers, Tap-Dance 1/2/3 taps + hold), recalibration/reset;
 - **Раскладка / Keymap** — 4 layers, physical layout editor, action types (HID key/mod,

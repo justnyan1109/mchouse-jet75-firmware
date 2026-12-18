@@ -47,6 +47,8 @@ protocol — see “CDC ACM host channel” below; it does not use HID report tr
 | `0x4B` | SET_ADV2 | first, count (≤3), pad, count × 16 B | extended advanced keys (DKS/Tap-Dance); RAM only; save `0x35` |
 | `0x4C` | GET_COMBO | first u8, count u8 (≤7) | count × 8 B `{keys[4], action[3], window10ms}` (chord table, 16 entries) |
 | `0x4D` | SET_COMBO | first, count (≤7), pad, count × 8 B | combo/chord table; RAM only; save `0x35` |
+| `0x4E` | GET_KEY_CURVE | first u8, count u8 (≤20) | count × depth-curve preset id (0 linear, 1 soft, 2 hard, 3 S-curve) |
+| `0x4F` | SET_KEY_CURVE | first, count (≤20), pad, count × preset id | per-key depth curve; RAM only; save `0x35`; status 4 if preset > 3 |
 | `0x50` | LIVE_SET | first, count (≤20), count × RGB | host live colours (matrix idx), 1 s timeout |
 | `0x54` | GET_ADV | first u8, count u8 (≤8) | count × `{type, partner, mode, hold[3], time10ms}` |
 | `0x55` | SET_ADV | first, count, pad, count × 7 B | advanced keys (type 0..7); RAM only; save `0x35` |
@@ -172,11 +174,32 @@ contribute to Fn layer selection, one-shot consumption, SOCD, DKS or other advan
 Combos are intended for ordinary keymap keys (keyboard/media/system actions); advanced-key
 functions / macros / SOCD on member keys are not composed with chords.
 
-The settings blob at `0x08028000` is version 7 (`0x1000` bytes = 16 pages, struct size 4072);
-v6 and older blobs are migrated automatically at boot with all previous settings preserved. The
-former 2-byte `light_pad` slot in the packed v7 layout now holds `light_flags` (bit0 Caps Lock
-indicator, bit1 Fn indicator) + 1 reserved byte, so the struct size stays 4072 and old blobs load
-with flags 0. The macro blob at `0x0802A000` stays separate and unaffected.
+## Per-key depth curves (`0x4E`/`0x4F`, settings blob v8)
+
+Each physical key (same scan index as its `act`/`rel`/`range`/RT settings) has a 2-bit curve
+preset (`settings_key_curve`, 80 keys packed into 20 bytes in blob v8):
+
+| id | name | mapping of clamped raw depth `d` (0..1600) → effective depth |
+|---|---|---|
+| 0 | linear | `d` |
+| 1 | soft / ease-out | `1600 - (1600 - d)^2 / 1600` — faster rise, lighter press |
+| 2 | hard / ease-in | `d^2 / 1600` — slower rise, need to press deeper |
+| 3 | S-curve / smoothstep | `3x^2 - 2x^3`, `x = d / 1600` — soft start and end, fast middle |
+
+The curve transforms the depth after filtering/normalization and before actuation/hysteresis,
+Rapid Trigger, DKS stages, combo/advanced depth logic and the lighting depth/typing trail;
+full-travel calibration (`range`) and raw ADC values (`GET_SENSOR`/`GET_RAW`/`GET_KEYBASE`)
+stay unaffected. `GET_KEY_CURVE(first,count)` (count ≤ 20) returns the preset bytes at
+`resp[2..]`; `SET_KEY_CURVE(first,count,pad,count bytes)` is RAM-only (save with `0x35`) and
+returns status 4 for a preset > 3 or out-of-range chunk; invalid first/count also returns 4.
+cfgd exposes `"curve"` per key in `GET/POST /api/keys/config` and draws a graph preview in the
+key editor.
+
+The settings blob at `0x08028000` is version 8 (`0x1000` bytes = 16 pages, struct size 4092);
+v7 and older blobs are migrated automatically at boot with all previous settings preserved
+(v7 curves default to linear 0; v7 profiles in slots 1..7 are migrated on switch). v7 already
+stored `light_flags` (bit0 Caps Lock indicator, bit1 Fn indicator) in the former `light_pad`
+byte. The macro blob at `0x0802A000` stays separate and unaffected.
 
 ## Lighting effects and status indicators
 
@@ -211,7 +234,7 @@ Status indicator overlay flags (`GET_LIGHTING[12]` / `SET_LIGHT_FLAGS` `0x49`):
 
 ## Profiles (`0x5C`..`0x5F`, `0x63`)
 
-8 independent settings profile slots are full v7 settings blobs. **Slot 0** is the legacy
+8 independent settings profile slots are full v8 settings blobs. **Slot 0** is the legacy
 settings region at `0x08028000`; **slots 1..7** are stored at
 `0x0802C000 + (slot - 1) * 0x1000` (each `0x1000` bytes). A one-page metadata record at
 `0x0802B000` (magic `'J75P'` v1, CRC32, 8 × 16-byte names + active slot) persists the active

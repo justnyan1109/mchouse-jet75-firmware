@@ -16,7 +16,7 @@
                   v                 v                  v           HTTP JSON API
         +---------+------+  +-------+--------+  +------+-------+   + web panel
         | keys.c         |  | lighting.c     |  | settings.c   |   | (WebView2 /
-        | depth/trigger  |  | effects/live   |  | blob v7 flash|   |  browser)
+        | depth/trigger  |  | effects/live   |  | blob v8 flash|   |  browser)
         | layers/actions |  | indicators     |  | profiles     |
         | RT/adv keys    |  +-------+--------+  +------+-------+   + Lua 5.4
         | HID injection  |          |                  |             scripts
@@ -89,13 +89,14 @@ image boots into the app after the `succRom` handshake.
 - **App image**: `0x08005000..0x080200FF` (code+data up to `0x1B100` bytes; info page at
   `0x1B000` offset; flag chunk at `0x1B100` offset).
 - **Settings blob (profile slot 0)**: `0x08028000`, length `0x1000` (16 pages), magic `J75S`,
-  versioned (v7: thresholds, keymap, lighting, per-key RT, advanced keys incl. DKS
-  thresholds/actions and Tap-Dance tap2/tap3 actions, 16 combo slots × 8 bytes; struct size
-  4072 bytes), CRC32, defaults written on first boot or invalid blob; older blobs (v2..v6)
-  migrate automatically. Deferred lighting saves and explicit SAVE/RESET commands commit
-  RAM → the active profile slot.
+  versioned (v8: thresholds, keymap, lighting, per-key RT, advanced keys incl. DKS
+  thresholds/actions and Tap-Dance tap2/tap3 actions, 16 combo slots × 8 bytes, per-key
+  depth-curve presets 2-bit packed; struct size 4092 bytes), CRC32, defaults written on
+  first boot or invalid blob; older blobs (v2..v7) migrate automatically. Deferred lighting
+  saves and explicit SAVE/RESET commands commit RAM → the active profile slot.
 - **Profile slots**: 8 independent settings profiles. Slots 1..7 live at
-  `0x0802C000 + (slot - 1) * 0x1000` (full v7 settings blobs); one metadata page at
+  `0x0802C000 + (slot - 1) * 0x1000` (full v8 settings blobs; v7 slots migrate on switch);
+  one metadata page at
   `0x0802B000` (`J75P` v1, CRC32) stores the active slot and 8 × 16-byte names. `profiles.c`
   handles info/switch/store/clear/rename; boot loads the active slot, keymap action `0x70`
   requests a deferred switch after keys are released, and switching reloads RAM settings,

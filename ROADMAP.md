@@ -11,9 +11,10 @@ firmware and cfgd changes go into `CHANGELOG.md`.
    automated post-flash checks; physical feel items tracked below.
 2. **0.3.1 Lighting extras** (in progress): typing-trail effect and Caps/Fn status indicators
    done on `main`; next add more built-in effects/zones and optional profile-switch flash.
-3. **0.3.2 Analog extras**: custom depth curves per key (presets + optional per-key curve with
-   cfgd preview, settings blob v8 migration), then virtual analog axis (key depth → HID
-   gamepad axis / mouse delta with deadzone/range/curve and cfgd calibration UI).
+3. **0.3.2 Analog extras** (in progress): per-key depth-curve presets (linear/soft/hard/
+   S-curve, protocol `0x4E/0x4F`, settings blob v8 migration, cfgd graph preview) done on
+   `main`; next virtual analog axis (key depth → HID gamepad axis / mouse delta with
+   deadzone/range/curve and cfgd calibration UI).
 4. **0.3.3 Host-fed effects**: packaged Lua/CDC examples (audio/CPU/temperature), document
    `HOST_FRAME`/`CdcLink` host-side visualizers.
 5. **0.4.1 Backup/restore**: full settings export/import covering all profile slots, profile
@@ -95,8 +96,9 @@ firmware and cfgd changes go into `CHANGELOG.md`.
   `0x49 SET_LIGHT_FLAGS` + `GET_LIGHTING[12]`, cfgd checkboxes + `/api/lighting` `flags`;
   automatic blackout on USB bus suspend (PC sleep/hibernate/shutdown) with full redraw on
   resume. Still to do: more effects/zones, optional profile-switch flash, additional statuses.
-- **Custom depth curves per key**: presets (linear/soft/hard/S-curve) + optional per-key curve
-  selector affecting actuation/RT/DKS/trail, cfgd graph preview, settings blob v8 migration.
+- **Custom depth curves per key (done on `main`)**: presets (linear/soft/hard/S-curve) per key
+  affecting actuation/RT/DKS/trail, protocol `0x4E/0x4F`, cfgd key-editor selector + graph
+  preview, settings blob v8 migration (v7 auto-migrates, 2-bit packed curves, struct 4092 B).
 - **Virtual analog axis**: map key depth to HID gamepad axis / mouse delta (source key,
   deadzone, range, curve) with cfgd calibration UI.
 - **Host-fed effects**: bundled Lua/CDC presets for audio/CPU/temperature visualizers using

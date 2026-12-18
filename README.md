@@ -5,6 +5,7 @@ Clean-room custom firmware for the **MCHOSE Jet75-II** 75% Hall-effect keyboard
 
 - our own vendor HID protocol and **cfgd** desktop configurator (C, Windows + Linux);
 - 80-key dual-ADC/DMA Hall scan, per-key calibration with idle rest-baseline auto-trim,
+  per-key depth-curve presets (linear / soft / hard / S-curve with cfgd graph preview),
   Rapid Trigger (normal + continuous),
   dead zones, advanced keys (Toggle, Mod-Tap, SOCD, RS Rapid Strike analog pairs, LT Lift-Tap
   pairs, DKS Dynamic Keystroke, Auto-Shift, One-Shot modifiers/layers, Tap-Dance);

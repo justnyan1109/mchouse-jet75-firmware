@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Per-key depth-curve presets (settings blob v8, struct size 4092 B, automatic v7→v8
+  migration preserving all settings; curves default to linear; v7 profile slots migrate on
+  switch): `0` linear, `1` soft (ease-out, lighter press), `2` hard (ease-in, deeper press),
+  `3` S-curve (smoothstep); 80 keys stored 2-bit packed in 20 bytes and applied to the
+  clamped Hall depth before actuation/hysteresis, Rapid Trigger, DKS, combos/advanced depth
+  logic and lighting depth/typing trail (range/full calibration unaffected). Protocol
+  `0x4E GET_KEY_CURVE` / `0x4F SET_KEY_CURVE` (chunks ≤20, status 4 on invalid preset/range,
+  RAM-only save `0x35`); cfgd `GET/POST /api/keys/config` gains `"curve"` per key, profile
+  command map adds `get_key_curve`/`set_key_curve`, key editor adds curve preset selector
+  with canvas graph preview comparing against linear. Verified on device: v7→v8 migration
+  preserved all fields/CRC, curve write/readback/invalid status, save, reboot persistence,
+  pack/unpack match and restore to linear.
+
 ## [0.2.0] - 2026-12-19
 
 ### Added
