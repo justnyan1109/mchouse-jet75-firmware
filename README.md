@@ -10,6 +10,8 @@ Clean-room custom firmware for the **MCHOSE Jet75-II** 75% Hall-effect keyboard
   pairs, DKS Dynamic Keystroke, Auto-Shift, One-Shot modifiers/layers, Tap-Dance);
 - 4 layers, keymap, consumer/system keys, NKRO, host HID injection (keyboard/consumer/mouse),
   combos/chords (16 slots × 2–4 keys, 10–250 ms window, keyboard/media/system action);
+- 8 profile slots for independent settings snapshots (thresholds, keymap, lighting, RT, advanced
+  keys, combos), switchable from cfgd or a keymap action `0x70` (macros are shared);
 - onboard macros: 8 slots × 32 steps stored in keyboard flash (hold / toggle / once; key,
   delay, media, system and mouse steps), editable and live-recordable in cfgd, bindable from the
   keymap;
@@ -83,8 +85,8 @@ powershell -ExecutionPolicy Bypass -File cfgd\build_win.ps1   # Windows -> cfgd\
 
 Run `cfgd` (`--help` for options); the Windows build opens the panel in an embedded WebView2
 window (no browser tab). API token is generated in `token.txt` next to the binary. The web
-panel has tabs for keys/calibration, keymap, combos, macros, lighting, Lua scripts, mouse
-settings and raw protocol console. See [cfgd/README.md](cfgd/README.md) and [docs/PROTOCOL.md](docs/PROTOCOL.md).
+panel has tabs for keys/calibration, keymap, profiles, combos, macros, lighting, Lua scripts,
+mouse settings and raw protocol console. See [cfgd/README.md](cfgd/README.md) and [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
 ### CDC host channel (virtual COM port)
 
@@ -137,7 +139,7 @@ The firmware is built as modules over a small hardware abstraction layer (`firmw
 | `api_usb` | USBHS composite device bring-up + enumeration state |
 | `api_irq` | critical sections (`irq_save`/`irq_restore`) |
 
-Feature modules (`sensor`, `keys`, `macros`, `settings`, `leds`, `lighting`, `hid`, `cdc`,
+Feature modules (`sensor`, `keys`, `macros`, `settings`, `profiles`, `leds`, `lighting`, `hid`, `cdc`,
 `proto`) use only this API + their peers. See [docs/FIRMWARE_API.md](docs/FIRMWARE_API.md) for the full API
 reference and a template for adding a new feature module, and
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for data flow and the rollback/safety model.

@@ -46,11 +46,12 @@ All chip/peripheral register access is concentrated in `src/api/` (see
 3. `keys_poll()` — compute depths, triggers, combo/chord pending state and actions, one-shot
    mods/layers, DKS stages, Auto-Shift, Tap-Dance and other advanced keys, tick/merge the macro
    player, idle rest-baseline auto-trim, send HID reports on change
-4. `leds_service()` — send at most one LED I2C chunk
-5. `lighting_tick(now)` — render effect frame if due, deferred settings save
-6. Trial-boot confirmation / USB enumeration deadline check
-7. `proto_poll()` if `hid_rx_flag` is set (vendor protocol command handler)
-8. `cdc_tick(now)` — parse/drain CDC ACM frames, flush the bulk TX ring, push optional depth
+4. `profiles_tick()` — apply a pending key-requested profile switch once all keys are released
+5. `leds_service()` — send at most one LED I2C chunk
+6. `lighting_tick(now)` — render effect frame if due, deferred settings save
+7. Trial-boot confirmation / USB enumeration deadline check
+8. `proto_poll()` if `hid_rx_flag` is set (vendor protocol command handler)
+9. `cdc_tick(now)` — parse/drain CDC ACM frames, flush the bulk TX ring, push optional depth
    telemetry, apply host RGB frames to `lighting_live_set()` (RAM live colours)
 
 Everything is non-blocking; long transfers are chunked (`leds_service`, lighting deferred
@@ -86,15 +87,23 @@ image boots into the app after the `succRom` handshake.
 
 - **App image**: `0x08005000..0x080200FF` (code+data up to `0x1B100` bytes; info page at
   `0x1B000` offset; flag chunk at `0x1B100` offset).
-- **Settings blob**: `0x08028000`, length `0x1000` (16 pages), magic `J75S`, versioned (v7:
-  thresholds, keymap, lighting, per-key RT, advanced keys incl. DKS thresholds/actions and
-  Tap-Dance tap2/tap3 actions, 16 combo slots × 8 bytes; struct size 4072 bytes), CRC32,
-  defaults written on first boot or invalid blob; older blobs (v2..v6) migrate automatically. Deferred lighting saves and
-  explicit SAVE/RESET commands commit RAM → flash.
+- **Settings blob (profile slot 0)**: `0x08028000`, length `0x1000` (16 pages), magic `J75S`,
+  versioned (v7: thresholds, keymap, lighting, per-key RT, advanced keys incl. DKS
+  thresholds/actions and Tap-Dance tap2/tap3 actions, 16 combo slots × 8 bytes; struct size
+  4072 bytes), CRC32, defaults written on first boot or invalid blob; older blobs (v2..v6)
+  migrate automatically. Deferred lighting saves and explicit SAVE/RESET commands commit
+  RAM → the active profile slot.
+- **Profile slots**: 8 independent settings profiles. Slots 1..7 live at
+  `0x0802C000 + (slot - 1) * 0x1000` (full v7 settings blobs); one metadata page at
+  `0x0802B000` (`J75P` v1, CRC32) stores the active slot and 8 × 16-byte names. `profiles.c`
+  handles info/switch/store/clear/rename; boot loads the active slot, keymap action `0x70`
+  requests a deferred switch after keys are released, and switching reloads RAM settings,
+  invalidates lighting (full frame re-send), resets key/macro state and persists the slot.
 - **Macro blob**: `0x0802A000`, length `0x1000` (16 pages), magic `J75M` version 1, CRC32;
   8 slots × 276-byte `macro_def_t` (count, 16-byte name, 32 × 8-byte steps). Loaded at boot
   by `macros_init()`; RAM slots are written by chunked `0x57` commands and committed by `0x58`.
-  Separate from the settings blob, so resetting keymap/settings does not erase macros.
+  Shared by all profile slots and separate from settings, so resetting keymap/settings or
+  switching profiles does not erase macros.
 - **Boot flag page**: `0x08020100`, 256 bytes RMW; only byte0 bit0 is used.
 
 ## Host side (`cfgd`)
@@ -109,10 +118,11 @@ image boots into the app after the `succRom` handshake.
 - Device profile JSON (`cfgd/profiles/jet75ii.json`) describes VID/PID, command map, UI pages
   and Chinese/Russian labels; `cfgd/src/proto.c` speaks the 64-byte vendor protocol via
   `hid_win.c` / `hid_linux.c`.
-- The panel exposes keys/calibration/RT/advanced keys, keymap 4 layers, combos/chords (clickable
-  physical layout member picker + action/window editor), onboard macro slots (step editor +
-  keymap binding), lighting per-key + effects, Lua 5.4 scripts (25 fps live frames), HID
-  injection, RAW console and (for a second supported device) the MCHOSE A7 Ultra mouse page. See `cfgd/README.md` and [PROTOCOL.md](PROTOCOL.md).
+- The panel exposes keys/calibration/RT/advanced keys, keymap 4 layers, profile slots
+  (switch/store/clear/rename, keymap action «Профиль»), combos/chords (clickable physical layout
+  member picker + action/window editor), onboard macro slots (step editor + keymap binding),
+  lighting per-key + effects, Lua 5.4 scripts (25 fps live frames), HID injection, RAW console
+  and (for a second supported device) the MCHOSE A7 Ultra mouse page. See `cfgd/README.md` and [PROTOCOL.md](PROTOCOL.md).
 
 ## Repository / module boundaries
 

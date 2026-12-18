@@ -34,8 +34,10 @@ and [`Link.ld`](../firmware/boards/jet75ii/Link.ld). Add a new board by creating
 | Image info page | `0x08020000` (`0x100` bytes) | board identity/version page copied from stock image by `mkimage.py` |
 | Boot flag page | `0x08020100` | byte0 bit0 = trial/force-Upgrader flag; stock bootloader checks it |
 | OTA image flag chunk | offset `0x1B100` | 32-byte chunk in `jet75_fw.bin`, byte0 = `0x50` (bit0 = 0) |
-| Settings blob | `0x08028000` (`0x1000` bytes = 16 pages) | magic `J75S`, v7 (v2..v6 auto-migrate), CRC32; thresholds, keymaps, lighting, RT, advanced keys (Toggle/Mod-Tap/SOCD/RS/LT/DKS/Auto-Shift/One-Shot/Tap-Dance), combos/chords, 4072 B used |
-| Macro blob | `0x0802A000` (`0x1000` bytes = 16 pages) | magic `J75M` v1, CRC32; 8 slots × 276-byte onboard macro definitions |
+| Settings blob (profile slot 0) | `0x08028000` (`0x1000` bytes = 16 pages) | magic `J75S`, v7 (v2..v6 auto-migrate), CRC32; thresholds, keymaps, lighting, RT, advanced keys (Toggle/Mod-Tap/SOCD/RS/LT/DKS/Auto-Shift/One-Shot/Tap-Dance), combos/chords, 4072 B used |
+| Macro blob | `0x0802A000` (`0x1000` bytes = 16 pages) | magic `J75M` v1, CRC32; 8 slots × 276-byte onboard macro definitions (shared by all profiles) |
+| Profile metadata | `0x0802B000` (`0x100` bytes used, 1 page) | magic `J75P` v1, CRC32; active profile slot + 8 × 16-byte names |
+| Profile slots 1..7 | `0x0802C000` + (slot−1)×`0x1000` (7 × `0x1000` bytes) | full v7 settings blobs; slot 0 is the legacy settings region above |
 
 Total OTA image length: `0x1B120` bytes (`110,880`).
 

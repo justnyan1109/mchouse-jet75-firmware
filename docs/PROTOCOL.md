@@ -55,9 +55,14 @@ protocol — see “CDC ACM host channel” below; it does not use HID report tr
 | `0x59` | MACRO_PLAY_ONCE | slot u8 | preview a non-empty slot once (stops at end) |
 | `0x5A` | MACRO_STOP | — | stop all macro playback and clear outputs |
 | `0x5B` | MACRO_CAPS | — | [2] slots (8), [3] max steps (32), [4..5] `def_size` u16 (276), [6] name bytes (16) |
+| `0x5C` | GET_PROFILE | slot u8 (0..7) | [2] active slot, [3] valid (0/1), [4..19] name (16 B, zero-padded UTF-8) |
+| `0x5D` | PROFILE_SWITCH | slot u8 | [2] new active slot; status 4 bad slot, 5 slot empty/invalid blob, 6 flash/meta error |
+| `0x5E` | PROFILE_STORE | slot u8 | snapshot current RAM settings into slot; [2] slot; status 6 flash error |
+| `0x5F` | PROFILE_RENAME | slot u8, name 16 B | [2] slot; status 6 flash/meta error |
 | `0x60` | INJECT_KBD | mods u8, 16-byte usage bitmap | merge host-injected keys into keyboard report |
 | `0x61` | INJECT_CONSUMER | consumer u16, system u16 | injected consumer/system usages |
 | `0x62` | INJECT_MOUSE | buttons u8, dx i8, dy i8, wheel i8 | injected relative mouse report |
+| `0x63` | PROFILE_CLEAR | slot u8 (non-active) | invalidate slot blob (erase first page); [2] slot; status 4 bad/active slot, 6 flash error |
 | `0xFD` | REBOOT | — | reset without setting trial flag |
 | `0xFE` | ENTER_BOOT | — | set trial flag + reset → native Upgrader (`0x41E4:0x211B`) |
 
@@ -65,7 +70,8 @@ Keymap action types: `0x10` mod/usage (`a`=mods, `b`=HID usage; `a=0,b=0` empty)
 `0x30` consumer usage (`a|b<<8`), `0x40` system usage (`a|b<<8`), `0xF0` Fn/special
 (`a=0xFF,b=layer` selects layer while held; other values are Fn lighting/Win/Mac shortcuts),
 `0x60` onboard macro (`a`=slot 0..7, `b`=mode: 0 hold-loop while key is down, 1 toggle on
-press, 2 play once), `0x00:0:0` empty. See `firmware/src/keys.c` for the exact dispatcher.
+press, 2 play once), `0x70` profile switch (`a`=slot 0..7, `b` unused; switch is deferred until
+all keys are released), `0x00:0:0` empty. See `firmware/src/keys.c` for the exact dispatcher.
 
 ## Onboard macros (`0x56`..`0x5B`)
 
@@ -168,6 +174,29 @@ functions / macros / SOCD on member keys are not composed with chords.
 The settings blob at `0x08028000` is version 7 (`0x1000` bytes = 16 pages, struct size 4072);
 v6 and older blobs are migrated automatically at boot with all previous settings preserved. The
 macro blob at `0x0802A000` stays separate and unaffected.
+
+## Profiles (`0x5C`..`0x5F`, `0x63`)
+
+8 independent settings profile slots are full v7 settings blobs. **Slot 0** is the legacy
+settings region at `0x08028000`; **slots 1..7** are stored at
+`0x0802C000 + (slot - 1) * 0x1000` (each `0x1000` bytes). A one-page metadata record at
+`0x0802B000` (magic `'J75P'` v1, CRC32, 8 × 16-byte names + active slot) persists the active
+slot. On boot the active slot is loaded; `SAVE_SETTINGS` (`0x35`), deferred lighting saves and
+all settings edits write to the active slot. **Macros at `0x0802A000` are shared by all
+profiles** and are not part of profile snapshots.
+
+- `GET_PROFILE(slot)` → `[2]` active slot, `[3]` valid blob flag, `[4..19]` zero-padded name.
+- `PROFILE_SWITCH(slot)` validates the target blob (magic/size/CRC), reloads RAM settings from
+  it, invalidates lighting (forces full LED frame re-send), resets key/macro runtime state and
+  persists the active slot in metadata. Status `5` means the target slot is empty/invalid; `4`
+  bad slot; `6` flash or metadata write failure.
+- `PROFILE_STORE(slot)` serializes the current RAM settings into any slot (does not change the
+  active slot unless storing to it; current edits are included even if a deferred lighting save
+  has not hit flash yet).
+- `PROFILE_CLEAR(slot)` erases the first page of a non-active slot so it becomes empty.
+- `PROFILE_RENAME(slot, name16)` writes the 16-byte zero-padded UTF-8 name into metadata.
+- Keymap action `0x70` requests a switch on the key press edge; `profiles_tick()` applies it
+  once all keys are released (ignored if the target slot is empty).
 
 ## CDC ACM host channel (virtual COM port)
 

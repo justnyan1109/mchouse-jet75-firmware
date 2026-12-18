@@ -88,6 +88,19 @@ All notable changes to this project are documented here. The format follows
   80-action array, validates each `[type,a,b]` as 0..255, writes the layer to keyboard flash via
   `/api/keymap` and refreshes the grid/editor/key cards.
 
+- Profile slots (settings blob v7, 8 independent profiles): slot 0 = legacy settings region
+  `0x08028000`, slots 1..7 at `0x0802C000 + (slot-1)*0x1000` (full v7 blobs), one metadata page
+  at `0x0802B000` (`J75P` v1, CRC32: active slot + 8 × 16-byte names). Boot loads the active
+  slot; protocol `0x5C GET_PROFILE`, `0x5D PROFILE_SWITCH`, `0x5E PROFILE_STORE`,
+  `0x5F PROFILE_RENAME`, `0x63 PROFILE_CLEAR` (statuses 4 bad slot, 5 empty/invalid slot,
+  6 flash/meta error); keymap action `0x70` (`a`=slot) requests a switch applied after all keys
+  are released; switching reloads RAM settings, invalidates lighting for a full LED frame
+  re-send and resets key/macro runtime state; macros stay shared. cfgd «Профили» page
+  (names/store/switch/clear, active/saved/empty badges) + API `GET /api/profiles`,
+  `POST /api/profile/{switch,store,name,clear}`, keymap editor action «Профиль» with slot
+  selector. Verified on device: rename/store/switch, per-profile lighting isolation, reboot
+  persistence, clear/restore; firmware RAM +16 B (bss 29856).
+
 ### Fixed
 - **Dark LED backlight root cause**: the `api_gpio` helpers now enable the target GPIO port's
   APB2 clock gate (`RCC_APB2PeriphClockCmd`) before configuring pins. The HAL refactor had

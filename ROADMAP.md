@@ -51,7 +51,18 @@ and cfgd changes go into `CHANGELOG.md`.
   release gap and resumed held output (fresh press at host); releasing both together does nothing.
   cfgd shares the auto-paired partner selector with SOCD/RS, adds LT description and `LT` badge;
   uses existing `adv_partner` (blob v7 accepts types 0..9), no new RAM arrays/protocol commands.
-- Remaining for 0.2: profile slots (per-key profile switching) with cfgd UI.
+- **Profile slots** (implemented on `main`, unreleased): 8 independent settings profiles —
+  slot 0 = legacy settings region `0x08028000`, slots 1..7 in free flash
+  (`0x0802C000 + (slot-1)*0x1000`), metadata page `0x0802B000` (`J75P` v1, CRC32) with active
+  slot + 8 × 16-byte names; macros shared. Protocol `0x5C GET_PROFILE`, `0x5D PROFILE_SWITCH`,
+  `0x5E PROFILE_STORE`, `0x5F PROFILE_RENAME`, `0x63 PROFILE_CLEAR`; keymap action `0x70`
+  switches profile after all keys are released (`profiles_tick`); switching reloads settings,
+  re-sends a full lighting frame and resets key/macro state. cfgd «Профили» page: rename,
+  store current settings, switch, clear, active/saved/empty badges; keymap editor action
+  «Профиль» with slot picker. Verified on device (store/switch/reboot persistence/clear,
+  per-profile lighting isolation, macros intact); key-bound switch awaits physical press.
+- Remaining for 0.2: physical feel checks (advanced keys, combos, RS/LT pairs, key-bound
+  profile switch), release polish/tag.
 
 ### 0.3 — Analog & lighting extras
 - Custom depth curves per switch, virtual analog axis (HID gamepad/mouse from key depth).

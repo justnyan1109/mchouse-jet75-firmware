@@ -115,7 +115,11 @@ Start `cfgd` (`cfgd.exe` or `./cfgd`). The panel tabs:
   advanced keys (Toggle, Mod-Tap, SOCD, RS rapid-strike pairs, LT lift-tap pairs, DKS depth
   stages, Auto-Shift, One-Shot modifiers/layers, Tap-Dance 1/2/3 taps + hold), recalibration/reset;
 - **Раскладка / Keymap** — 4 layers, physical layout editor, action types (HID key/mod,
-  consumer/system, Fn, onboard macro `0x60` with slot + hold/toggle/once mode), key capture;
+  consumer/system, Fn, onboard macro `0x60` with slot + hold/toggle/once mode, profile switch
+  `0x70` slot 0..7), key capture; JSON export/import per layer;
+- **Профили / Profiles** — 8 profile slots (slot 0 = legacy settings region, 1..7 extra flash):
+  rename up to 16 UTF-8 bytes, «Сохранить текущие» snapshot, «Переключить» (reload settings,
+  full LED frame, reset key state), «Очистить» non-active slot; macros shared across profiles;
 - **Комбо / Combos** — 16 chord slots: clickable physical layout to pick 2–4 keys, window
   10–250 ms, keyboard/media/system action, preview, save to keyboard flash;
 - **Макросы / Macros** — 8 onboard macro slots × 32 steps: step editor (key + modifiers,

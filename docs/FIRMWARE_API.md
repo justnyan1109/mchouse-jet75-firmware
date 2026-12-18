@@ -12,7 +12,8 @@ firmware/src/
   sensor.c/.h              Hall matrix acquisition (uses api_gpio + api_adc)
   keys.c/.h                key engine, layers/keymap, RT + advanced keys (Toggle/Mod-Tap/SOCD/DKS/Auto-Shift/One-Shot/Tap-Dance), HID reports, injection
   macros.c/.h              onboard macro slots + non-blocking player (uses api_flash/api_time)
-  settings.c/.h            persistent settings blob (uses api_flash) + defaults
+  settings.c/.h            persistent settings blob (uses api_flash) + defaults + per-address snapshot/reload
+  profiles.c/.h            8 profile slots: metadata page, active slot, switch/store/clear/rename (uses api_flash)
   bootflag.c/.h            trial-boot/force-Upgrader flag RMW (uses api_flash)
   leds.c/.h                two I2C LED controllers (uses api_i2c)
   lighting.c/.h            lighting effects engine, live colours, deferred save
@@ -137,6 +138,7 @@ Keeps `mstatus` M-mode assumptions documented in one place.
 | `sensor.h` | `sensor_init`, `sensor_task`, `sensor_ready`, `sensor_debug`; globals `sensor_val[]`, `sensor_raw[]`, `sensor_scans`, `sensor_errors` | Hall matrix sampling, 4-sample filter, DMA bank sequencing |
 | `keys.h` | `keys_init`, `keys_poll`, `keys_recalibrate`, `keys_reset_state`, `keys_calibrated`, `keys_any_down`; full-cal (`keys_full_cal_*`); injection (`keys_inject_kbd/consumer/mouse`); `keys_get_depth/_base` | Depth→trigger→keymap→layers; combos/chords pending suppression + actions, RT, Toggle/Mod-Tap/SOCD, RS rapid-strike depth pairs, LT lift-tap pairs, DKS depth stages, Auto-Shift, One-Shot mods/layers, Tap-Dance; idle resting-baseline auto-trim; HID reports; host injection |
 | `macros.h` | `macros_init`, `macros_chunk_write`, `macros_validate_all`, `macros_save`, `macros_slot_raw`; playback `macros_hold/toggle/once/stop_all/tick/running`; merge `macros_merge_kbd`, `macros_get_mouse` | Persistent macro blob v1 (8 slots × 276 B at `0x0802A000`), non-blocking per-slot player, hold/toggle/once modes, keyboard/media/system/mouse outputs |
+| `profiles.h` | `profiles_init`, `profiles_active_slot`, `profiles_slot_addr`, `profiles_request_switch`, `profiles_tick`, `profiles_switch`, `profiles_store`, `profiles_clear`, `profiles_rename`, `profiles_info` | 8 profile slots (slot 0 = legacy settings region); CRCs/names metadata page `J75P`; deferred keymap `0x70` switch; switch reloads settings, invalidates lighting and resets key state |
 | `settings.h` | RAM arrays `settings_act/rel/range/keymap/...`, advanced keys (`settings_adv_*`, `settings_adv_dks_thr/key`, `settings_adv_tap2/tap3`), combos (`settings_combos`, 16 × 8 B); `settings_defaults`, `settings_init`, `settings_save`, `settings_loaded_ok` | Persistent blob v7 (`0x1000` bytes at `0x08028000`, 4072 B used, v2..v6 auto-migrate): thresholds, keymap, lighting, RT, advanced keys incl. DKS/Tap-Dance extras, combo/chord table |
 | `lighting.h` | `lighting_init`, `lighting_tick`, `lighting_notify_changed`, `lighting_live_set`, `lighting_live_active`; Fn helpers `lighting_effect_step/...` | Effect renderer + deferred save + live colour stream |
 | `cdc.h` | `cdc_init`, `cdc_tick`, `cdc_send_frame` | CDC ACM host channel: framed binary requests/responses, debug snapshots/status, high-rate depth telemetry, PC-driven RGB frames (`HOST_FRAME`) |
