@@ -128,7 +128,8 @@ Start `cfgd` (`cfgd.exe` or `./cfgd`). The panel tabs:
   validated), save to keyboard flash, save + preview once, stop; macros keep working without cfgd;
 - **Подсветка / Lighting** — 7 effects (incl. typing trail «Шлейф нажатий»), brightness/speed/
   colours, per-key static colours, presets, Caps Lock / Fn status indicator checkboxes
-  (flags in `/api/lighting`), LIVE colour API;
+  (flags in `/api/lighting`), automatic backlight off while the host USB bus is suspended
+  (PC sleep/hibernate) and full restore on resume, LIVE colour API;
 - **Lua-скрипты** — edit/run scripts from `cfgd/scripts/*.lua`, parameters, fps/status;
 - **Мышь / Mouse** — MCHOSE A7 Ultra configuration (optional second device, HID vendor
   protocol; macros/autoclicker presets, buttons, DPI etc.);

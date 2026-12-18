@@ -88,8 +88,9 @@ changes go into `CHANGELOG.md`.
 - **Lighting extras (started, on `main`)**: typing-trail effect `6` (depth-reactive flash
   decaying back to base colour over ~0.6 s), status indicator overlay flags (Caps Lock key lit
   from host LED report; Fn key lit while held/one-shot layer active), protocol
-  `0x49 SET_LIGHT_FLAGS` + `GET_LIGHTING[12]`, cfgd checkboxes + `/api/lighting` `flags`.
-  Still to do: more effects/zones, optional profile-switch flash, additional statuses.
+  `0x49 SET_LIGHT_FLAGS` + `GET_LIGHTING[12]`, cfgd checkboxes + `/api/lighting` `flags`;
+  automatic blackout on USB bus suspend (PC sleep/hibernate/shutdown) with full redraw on
+  resume. Still to do: more effects/zones, optional profile-switch flash, additional statuses.
 - **Custom depth curves per key**: presets (linear/soft/hard/S-curve) + optional per-key curve
   selector affecting actuation/RT/DKS/trail, cfgd graph preview, settings blob v8 migration.
 - **Virtual analog axis**: map key depth to HID gamepad axis / mouse delta (source key,

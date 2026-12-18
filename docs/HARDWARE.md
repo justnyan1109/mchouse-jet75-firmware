@@ -64,9 +64,14 @@ Total OTA image length: `0x1B120` bytes (`110,880`).
 - 82 mapped LEDs (80 keys + 2 extras), on-mask and frame layout ported from stock init
   sequence; generated map lives in `boards/jet75ii/leds_map.inc` (via
   `tools/gen_leds_inc.py`).
-- Frame transfer is chunked in `leds_service()` (one ~0.7 ms chunk per main-loop call) so
+- Frame transfer is chunked in `leds_service()` (one ~0.6–0.7 ms chunk per main-loop call) so
   Hall polling is not blocked; each bank frame is prefixed with the stock `C5FF`/`00FE` pair,
   sent as 18 chunks (14× `00FE` + 4× `01FE`) and committed with `0x00FD`.
+- While the host USB bus is suspended (PC sleep/hibernate/shutdown with +5V standby keeping
+  the MCU alive), `api_usb_suspended()` reports the USBHS suspend interrupt state; the
+  lighting engine stops rendering and `leds_off()` sends one all-black frame to both
+  controllers so the backlight goes dark. On resume every LED is invalidated and the active
+  effect is re-sent. With VBUS cut the board simply powers off, so both cases end dark.
 
 ### USB composite device (custom firmware)
 

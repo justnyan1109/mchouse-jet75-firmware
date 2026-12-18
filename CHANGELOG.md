@@ -110,6 +110,14 @@ All notable changes to this project are documented here. The format follows
   «Шлейф нажатий» and checkboxes «Caps Lock» / «Fn», `/api/lighting` gains `"flags"` (0..3);
   Fn+D effect cycling now walks 0..4,6 skipping 5 (off). Build: firmware Makefile uses
   `-MMD -MP` header dependency files so header edits trigger correct rebuilds.
+- Automatic backlight shutoff while the host USB bus is suspended (PC sleep, hibernate or
+  shutdown with +5V standby power, no host daemon): `api_usb_suspended()` exposes the USBHS
+  suspend/wakeup interrupt state (`USBHS_DevSleepStatus` bit1); on suspend `lighting_tick()`
+  freezes animation and `leds_off()` aborts any partial transfer, zeroes both banks and lets
+  `leds_service()` push one all-black frame (both LED controllers off); on resume every LED is
+  invalidated and the current effect/status overlay is re-sent in full. If VBUS is actually
+  cut the MCU resets normally; verified the suspend/resume render path with a timed simulated
+  suspend window (frames pause, zero I2C errors, effects resume) and final build on hardware.
 - 0.3 roadmap planning section updated with concrete prioritized work items and status.
 
 ### Fixed

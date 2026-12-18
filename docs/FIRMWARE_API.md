@@ -111,6 +111,7 @@ saves after release, settings save via protocol command).
 ```c
 int  api_usb_init(void);       // board string descriptors + USBHS_RCC_Init + Device_Init(ENABLE)
 int  api_usb_enumerated(void); // 1 once host has configured the device
+int  api_usb_suspended(void);  // 1 while host bus is suspended (USBHS_DevSleepStatus bit1)
 /* CDC ACM virtual COM port transport (EP5 notify IN, EP6 bulk IN, EP7 bulk OUT) */
 int      api_usb_cdc_ready(void);           // 1 when enumerated + configured
 uint16_t api_usb_cdc_packet_size(void);     // 512 in HS, 64 in FS
@@ -140,9 +141,9 @@ Keeps `mstatus` M-mode assumptions documented in one place.
 | `macros.h` | `macros_init`, `macros_chunk_write`, `macros_validate_all`, `macros_save`, `macros_slot_raw`; playback `macros_hold/toggle/once/stop_all/tick/running`; merge `macros_merge_kbd`, `macros_get_mouse` | Persistent macro blob v1 (8 slots × 276 B at `0x0802A000`), non-blocking per-slot player, hold/toggle/once modes, keyboard/media/system/mouse outputs |
 | `profiles.h` | `profiles_init`, `profiles_active_slot`, `profiles_slot_addr`, `profiles_request_switch`, `profiles_tick`, `profiles_switch`, `profiles_store`, `profiles_clear`, `profiles_rename`, `profiles_info` | 8 profile slots (slot 0 = legacy settings region); CRCs/names metadata page `J75P`; deferred keymap `0x70` switch; switch reloads settings, invalidates lighting and resets key state |
 | `settings.h` | RAM arrays `settings_act/rel/range/keymap/...`, advanced keys (`settings_adv_*`, `settings_adv_dks_thr/key`, `settings_adv_tap2/tap3`), combos (`settings_combos`, 16 × 8 B), lighting incl. `settings_light_flags`; `settings_defaults`, `settings_init`, `settings_save`, `settings_loaded_ok` | Persistent blob v7 (`0x1000` bytes at `0x08028000`, 4072 B used, v2..v6 auto-migrate): thresholds, keymap, lighting, RT, advanced keys incl. DKS/Tap-Dance extras, combo/chord table |
-| `lighting.h` | `lighting_init`, `lighting_invalidate`, `lighting_tick`, `lighting_notify_changed`, `lighting_live_set`, `lighting_live_active`; Fn helpers `lighting_effect_step/...` | 7 effects incl. typing trail (6), Caps/Fn status overlay via `settings_light_flags`, deferred save + live colour stream |
+| `lighting.h` | `lighting_init`, `lighting_invalidate`, `lighting_tick`, `lighting_notify_changed`, `lighting_live_set`, `lighting_live_active`; Fn helpers `lighting_effect_step/...` | 7 effects incl. typing trail (6), Caps/Fn status overlay via `settings_light_flags`, deferred save + live colour stream; freezes and blacks out via `leds_off` while USB is suspended, redraws on resume |
 | `cdc.h` | `cdc_init`, `cdc_tick`, `cdc_send_frame` | CDC ACM host channel: framed binary requests/responses, debug snapshots/status, high-rate depth telemetry, PC-driven RGB frames (`HOST_FRAME`) |
-| `leds.h` | `leds_init`, `leds_set`, `leds_set_all`, `leds_service`, `leds_busy`, `leds_error_count`, `leds_frames_sent` | LED frame transport to two I2C controllers |
+| `leds.h` | `leds_init`, `leds_off`, `leds_set`, `leds_set_all`, `leds_service`, `leds_busy`, `leds_error_count`, `leds_frames_sent` | LED frame transport to two I2C controllers; `leds_off` aborts a partial frame, zeroes both banks and marks them for black transmission (USB suspend) |
 | `bootflag.h` | `bootflag_get`, `bootflag_write_bit0` | Trial-boot / Upgrader flag RMW |
 | `hid.h` | `hid_send` (config EP2), `hid_kbd_send` (EP3), `hid_ext_send` (EP4) | USB HID endpoint send wrappers |
 | `proto.h` | `proto_poll` | Vendor HID command dispatcher (see `proto.c` header comment) |

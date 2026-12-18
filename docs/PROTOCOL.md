@@ -203,6 +203,11 @@ Status indicator overlay flags (`GET_LIGHTING[12]` / `SET_LIGHT_FLAGS` `0x49`):
   and is stored in `settings_light_flags` (deferred save). `0x49` rejects bits outside `0x03` with
   status 4. cfgd exposes both bits as checkboxes on the lighting page and `"flags"` in
   `GET/POST /api/lighting`.
+- Independently of protocol commands, while the host USB bus is suspended (PC sleep,
+  hibernate or shutdown with +5V standby) the firmware stops rendering and sends one
+  all-black frame to both LED controllers, then re-sends the active effect/overlay on resume.
+  The lighting therefore turns off automatically without any host software; protocol state
+  (settings, flags, active profile) is preserved.
 
 ## Profiles (`0x5C`..`0x5F`, `0x63`)
 
