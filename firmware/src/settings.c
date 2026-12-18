@@ -38,10 +38,47 @@ typedef struct
     uint8_t  adv_dks_key[ SETTINGS_KEYS ][ SETTINGS_DKS_STAGES ][ 2 ];
     uint8_t  adv_tap2[ SETTINGS_KEYS ][ 2 ];
     uint8_t  adv_tap3[ SETTINGS_KEYS ][ 2 ];
+    settings_combo_t combos[ SETTINGS_COMBOS ];
     uint32_t crc32;
 } __attribute__((packed)) settings_blob_t;
 
 typedef char settings_blob_size_check[ ( sizeof( settings_blob_t ) <= BOARD_SETTINGS_FLASH_LEN ) ? 1 : -1 ];
+typedef char settings_combo_size_check[ ( sizeof( settings_combo_t ) == 8 ) ? 1 : -1 ];
+
+/* version 6 layout (advanced keys incl. DKS / tap-dance extras, no combos) for migration */
+typedef struct
+{
+    uint32_t magic;
+    uint16_t version;
+    uint16_t size;
+    uint16_t act[ SETTINGS_KEYS ];
+    uint16_t rel[ SETTINGS_KEYS ];
+    uint16_t range[ SETTINGS_KEYS ];
+    uint8_t  keymap[ SETTINGS_LAYERS ][ SETTINGS_KEYS ][ 3 ];
+    uint8_t  sensor_mode;
+    uint8_t  light_effect;
+    uint8_t  light_brightness;
+    uint8_t  light_speed;
+    uint8_t  light_c1[ 3 ];
+    uint8_t  light_c2[ 3 ];
+    uint8_t  light_pad[ 2 ];
+    uint8_t  light_perkey[ SETTINGS_KEYS ][ 3 ];
+    uint8_t  key_mode[ SETTINGS_KEYS ];
+    uint8_t  rt_down[ SETTINGS_KEYS ];
+    uint8_t  rt_up[ SETTINGS_KEYS ];
+    uint8_t  dz_top[ SETTINGS_KEYS ];
+    uint8_t  dz_bottom[ SETTINGS_KEYS ];
+    uint8_t  adv_type[ SETTINGS_KEYS ];
+    uint8_t  adv_partner[ SETTINGS_KEYS ];
+    uint8_t  adv_mode[ SETTINGS_KEYS ];
+    uint8_t  adv_hold[ SETTINGS_KEYS ][ 3 ];
+    uint8_t  adv_time[ SETTINGS_KEYS ];
+    uint8_t  adv_dks_thr[ SETTINGS_KEYS ][ SETTINGS_DKS_STAGES ];
+    uint8_t  adv_dks_key[ SETTINGS_KEYS ][ SETTINGS_DKS_STAGES ][ 2 ];
+    uint8_t  adv_tap2[ SETTINGS_KEYS ][ 2 ];
+    uint8_t  adv_tap3[ SETTINGS_KEYS ][ 2 ];
+    uint32_t crc32;
+} __attribute__((packed)) settings_blob_v6_t;
 
 /* version 5 layout (advanced keys without DKS / tap-dance extras) for migration */
 typedef struct
@@ -137,7 +174,7 @@ typedef struct
 } __attribute__((packed)) settings_blob_v2_t;
 
 #define SETTINGS_MAGIC   0x5335374Au             /* "J75S" (LE bytes 'J','7','5','S') */
-#define SETTINGS_VERSION 6u
+#define SETTINGS_VERSION 7u
 
 #include "keys_map.inc"
 #include "leds.h"
@@ -167,6 +204,7 @@ uint8_t  settings_adv_dks_thr[ SETTINGS_KEYS ][ SETTINGS_DKS_STAGES ];
 uint8_t  settings_adv_dks_key[ SETTINGS_KEYS ][ SETTINGS_DKS_STAGES ][ 2 ];
 uint8_t  settings_adv_tap2[ SETTINGS_KEYS ][ 2 ];
 uint8_t  settings_adv_tap3[ SETTINGS_KEYS ][ 2 ];
+settings_combo_t settings_combos[ SETTINGS_COMBOS ];
 
 static uint8_t blob_buf[ BOARD_SETTINGS_FLASH_LEN ] __attribute__((aligned(4)));
 static uint8_t blob_loaded_ok;
@@ -235,6 +273,14 @@ void settings_defaults( void )
         settings_adv_tap3[ i ][ 0 ] = 0;
         settings_adv_tap3[ i ][ 1 ] = 0;
     }
+    for( int c = 0; c < SETTINGS_COMBOS; c++ )
+    {
+        for( int s = 0; s < SETTINGS_COMBO_KEYS; s++ ) settings_combos[ c ].keys[ s ] = 0xFF;
+        settings_combos[ c ].action[ 0 ] = 0x10;
+        settings_combos[ c ].action[ 1 ] = 0;
+        settings_combos[ c ].action[ 2 ] = 0;
+        settings_combos[ c ].window = 0;
+    }
     for( l = 0; l < SETTINGS_LAYERS; l++ )
     {
         for( i = 0; i < (int)SETTINGS_KEYS; i++ )
@@ -285,6 +331,7 @@ void settings_init( void )
         memcpy( settings_adv_dks_key, b->adv_dks_key, sizeof( settings_adv_dks_key ) );
         memcpy( settings_adv_tap2, b->adv_tap2, sizeof( settings_adv_tap2 ) );
         memcpy( settings_adv_tap3, b->adv_tap3, sizeof( settings_adv_tap3 ) );
+        memcpy( settings_combos, b->combos, sizeof( settings_combos ) );
         for( i = 0; i < (int)SETTINGS_KEYS; i++ )
         {
             if( settings_key_mode[ i ] > 2u ) settings_key_mode[ i ] = 0;
@@ -298,8 +345,80 @@ void settings_init( void )
                     settings_adv_dks_thr[ i ][ s ] = SETTINGS_DKS_THR_MAX;
             }
         }
+        for( int c = 0; c < SETTINGS_COMBOS; c++ )
+        {
+            settings_combo_t *cm = &settings_combos[ c ];
+            int valid = 0, dup = 0, p, s;
+            if( cm->window > SETTINGS_COMBO_WINDOW_MAX ) cm->window = SETTINGS_COMBO_WINDOW_MAX;
+            for( s = 0; s < SETTINGS_COMBO_KEYS; s++ )
+            {
+                if( cm->keys[ s ] >= (uint8_t)SETTINGS_KEYS ) { cm->keys[ s ] = 0xFF; continue; }
+                for( p = 0; p < s; p++ )
+                {
+                    if( cm->keys[ p ] == cm->keys[ s ] ) dup = 1;
+                }
+                valid++;
+            }
+            if( dup || valid < 2 ) cm->window = 0;
+            if( !( ( cm->action[ 0 ] == 0x10 && ( cm->action[ 1 ] || cm->action[ 2 ] ) ) ||
+                    ( cm->action[ 0 ] == 0x30 && ( cm->action[ 1 ] || cm->action[ 2 ] ) ) ||
+                    ( cm->action[ 0 ] == 0x40 && ( cm->action[ 1 ] || cm->action[ 2 ] ) ) ) )
+            {
+                cm->window = 0;
+            }
+        }
         blob_loaded_ok = 1;
         return;
+    }
+    /* migrate v6 blob (advanced keys 2.0, no combos) */
+    if( b->magic == SETTINGS_MAGIC && b->version == 6u &&
+        b->size == (uint16_t)sizeof( settings_blob_v6_t ) )
+    {
+        const settings_blob_v6_t *o = (const settings_blob_v6_t *)blob_buf;
+        if( o->crc32 == crc32_calc( blob_buf, (uint32_t)sizeof( settings_blob_v6_t ) - 4u ) )
+        {
+            settings_defaults( );
+            memcpy( settings_act, o->act, sizeof( settings_act ) );
+            memcpy( settings_rel, o->rel, sizeof( settings_rel ) );
+            memcpy( settings_range, o->range, sizeof( settings_range ) );
+            memcpy( settings_keymap, o->keymap, sizeof( settings_keymap ) );
+            settings_sensor_mode = ( o->sensor_mode <= 2 ) ? o->sensor_mode : 0;
+            settings_light_effect = ( o->light_effect < SETTINGS_LIGHT_EFFECTS ) ? o->light_effect : 1;
+            settings_light_brightness = ( o->light_brightness <= 100 ) ? o->light_brightness : 100;
+            settings_light_speed = ( o->light_speed <= 100 ) ? o->light_speed : 50;
+            memcpy( settings_light_c1, o->light_c1, 3 );
+            memcpy( settings_light_c2, o->light_c2, 3 );
+            memcpy( settings_light_perkey, o->light_perkey, sizeof( settings_light_perkey ) );
+            memcpy( settings_key_mode, o->key_mode, sizeof( settings_key_mode ) );
+            memcpy( settings_rt_down, o->rt_down, sizeof( settings_rt_down ) );
+            memcpy( settings_rt_up, o->rt_up, sizeof( settings_rt_up ) );
+            memcpy( settings_dz_top, o->dz_top, sizeof( settings_dz_top ) );
+            memcpy( settings_dz_bottom, o->dz_bottom, sizeof( settings_dz_bottom ) );
+            memcpy( settings_adv_type, o->adv_type, sizeof( settings_adv_type ) );
+            memcpy( settings_adv_partner, o->adv_partner, sizeof( settings_adv_partner ) );
+            memcpy( settings_adv_mode, o->adv_mode, sizeof( settings_adv_mode ) );
+            memcpy( settings_adv_hold, o->adv_hold, sizeof( settings_adv_hold ) );
+            memcpy( settings_adv_time, o->adv_time, sizeof( settings_adv_time ) );
+            memcpy( settings_adv_dks_thr, o->adv_dks_thr, sizeof( settings_adv_dks_thr ) );
+            memcpy( settings_adv_dks_key, o->adv_dks_key, sizeof( settings_adv_dks_key ) );
+            memcpy( settings_adv_tap2, o->adv_tap2, sizeof( settings_adv_tap2 ) );
+            memcpy( settings_adv_tap3, o->adv_tap3, sizeof( settings_adv_tap3 ) );
+            for( i = 0; i < (int)SETTINGS_KEYS; i++ )
+            {
+                if( settings_key_mode[ i ] > 2u ) settings_key_mode[ i ] = 0;
+                if( settings_adv_type[ i ] >= SETTINGS_ADV_COUNT ) settings_adv_type[ i ] = 0;
+                if( settings_adv_partner[ i ] >= SETTINGS_KEYS ) settings_adv_partner[ i ] = 0xFF;
+                if( settings_adv_mode[ i ] > 2u ) settings_adv_mode[ i ] = 0;
+                if( settings_adv_time[ i ] == 0 ) settings_adv_time[ i ] = 20;
+                for( int s = 0; s < SETTINGS_DKS_STAGES; s++ )
+                {
+                    if( settings_adv_dks_thr[ i ][ s ] > SETTINGS_DKS_THR_MAX )
+                        settings_adv_dks_thr[ i ][ s ] = SETTINGS_DKS_THR_MAX;
+                }
+            }
+            settings_save( );
+            return;
+        }
     }
     /* migrate v5 blob (advanced keys without DKS / tap-dance extras) */
     if( b->magic == SETTINGS_MAGIC && b->version == 5u &&
@@ -493,6 +612,7 @@ int settings_save( void )
     memcpy( b->adv_dks_key, settings_adv_dks_key, sizeof( settings_adv_dks_key ) );
     memcpy( b->adv_tap2, settings_adv_tap2, sizeof( settings_adv_tap2 ) );
     memcpy( b->adv_tap3, settings_adv_tap3, sizeof( settings_adv_tap3 ) );
+    memcpy( b->combos, settings_combos, sizeof( settings_combos ) );
     crc = crc32_calc( blob_buf, (uint32_t)sizeof( settings_blob_t ) - 4u );
     b->crc32 = crc;
     if( api_flash_write( BOARD_SETTINGS_FLASH_ADDR, blob_buf, BOARD_SETTINGS_FLASH_LEN ) != 0 )

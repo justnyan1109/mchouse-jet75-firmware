@@ -65,6 +65,21 @@ extern uint8_t  settings_adv_dks_key[ SETTINGS_KEYS ][ SETTINGS_DKS_STAGES ][ 2 
 extern uint8_t  settings_adv_tap2[ SETTINGS_KEYS ][ 2 ]; /* double-tap action [mods, usage] */
 extern uint8_t  settings_adv_tap3[ SETTINGS_KEYS ][ 2 ]; /* triple-tap action [mods, usage] */
 
+/* ---- combos / chords (up to 16 combos, 2..4 physical scan keys each) ----
+ * keys[s] = physical scan index 0..79 or 0xFF (unused); action[3] is a keymap action
+ * (0x10 keyboard key/mods, 0x30 consumer, 0x40 system); window is the chord press window
+ * in 10 ms units (1..25 = 10..250 ms, 0 = combo disabled). */
+#define SETTINGS_COMBOS           16
+#define SETTINGS_COMBO_KEYS       4
+#define SETTINGS_COMBO_WINDOW_MAX 25
+typedef struct __attribute__((packed))
+{
+    uint8_t keys[ SETTINGS_COMBO_KEYS ];
+    uint8_t action[ 3 ];
+    uint8_t window;
+} settings_combo_t;
+extern settings_combo_t settings_combos[ SETTINGS_COMBOS ];
+
 void settings_defaults( void );       /* fill RAM with stock defaults (does not save) */
 void settings_init( void );           /* load from flash or defaults + save if needed */
 int  settings_save( void );           /* write RAM settings to flash, 0 on success */

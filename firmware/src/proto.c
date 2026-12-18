@@ -31,6 +31,8 @@
  *   0x4A GET_ADV2 -> req[1]=first scan idx, req[2]=count (<=3) -> count x 16 bytes
  *                    {dks_thr[4], dks_key[4][mods,usage], tap2[mods,usage], tap3[mods,usage]}
  *   0x4B SET_ADV2 -> req[1]=first, req[2]=count (<=3), req[3]=pad, req[4..]=count x 16 bytes (RAM only; 0x35 saves)
+ *   0x4C GET_COMBO -> req[1]=first, req[2]=count (<=7) -> count x 8 bytes {keys[4], action[3], window10ms}
+ *   0x4D SET_COMBO -> req[1]=first, req[2]=count (<=7), req[3]=pad, req[4..]=count x 8 bytes (RAM only; 0x35 saves)
  *   0x50 LIVE_SET -> req[1]=first matrix idx, req[2]=count (<=20), req[3..]=count x RGB; RAM live frame (~1 s timeout)
  *   0x54 GET_ADV -> req[1]=first scan idx, req[2]=count (<=8) -> count x 7 bytes {type,partner,mode,hold[3],time10ms}
  *   0x55 SET_ADV -> req[1]=first, req[2]=count (<=8), req[3]=pad, req[4..]=count x 7 bytes (RAM only; 0x35 saves)
@@ -522,6 +524,45 @@ void proto_poll( void )
                 settings_adv_tap2[ k ][ 1 ] = p[ 13 ];
                 settings_adv_tap3[ k ][ 0 ] = p[ 14 ];
                 settings_adv_tap3[ k ][ 1 ] = p[ 15 ];
+            }
+            break;
+        }
+        case 0x4C:                                  /* GET_COMBO: chord table chunk */
+        {
+            uint8_t first = req[ 1 ];
+            uint8_t count = req[ 2 ];
+            uint8_t i;
+            if( first >= (uint8_t)SETTINGS_COMBOS ) { resp[ 1 ] = 4; break; }
+            if( count > 7u ) count = 7u;
+            if( (uint16_t)first + count > SETTINGS_COMBOS ) count = (uint8_t)( SETTINGS_COMBOS - first );
+            for( i = 0; i < count; i++ )
+            {
+                memcpy( resp + 2 + 8u * i, &settings_combos[ first + i ], 8u );
+            }
+            break;
+        }
+        case 0x4D:                                  /* SET_COMBO: chord table chunk */
+        {
+            uint8_t first = req[ 1 ];
+            uint8_t count = req[ 2 ];
+            uint8_t i, s;
+            if( first >= (uint8_t)SETTINGS_COMBOS ) { resp[ 1 ] = 4; break; }
+            if( count < 1u || count > 7u ) { resp[ 1 ] = 4; break; }
+            if( (uint16_t)first + count > SETTINGS_COMBOS ) { resp[ 1 ] = 4; break; }
+            for( i = 0; i < count; i++ )
+            {
+                const uint8_t *p = req + 4 + 8u * i;
+                for( s = 0; s < SETTINGS_COMBO_KEYS; s++ )
+                {
+                    if( p[ s ] >= (uint8_t)SETTINGS_KEYS && p[ s ] != 0xFFu ) { resp[ 1 ] = 4; break; }
+                }
+                if( p[ 7 ] > SETTINGS_COMBO_WINDOW_MAX ) { resp[ 1 ] = 4; break; }
+                if( resp[ 1 ] != 0 ) break;
+            }
+            if( resp[ 1 ] != 0 ) break;
+            for( i = 0; i < count; i++ )
+            {
+                memcpy( &settings_combos[ first + i ], req + 4 + 8u * i, 8u );
             }
             break;
         }
