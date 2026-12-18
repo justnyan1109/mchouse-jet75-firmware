@@ -89,12 +89,18 @@ All notable changes to this project are documented here. The format follows
   `/api/keymap` and refreshes the grid/editor/key cards.
 
 ### Fixed
-- LED transport / dark backlight: `api_i2c_write` now waits for
-  `I2C_EVENT_MASTER_BYTE_TRANSMITTED` (BTF, as stock `0xb384` does) after each byte instead of
-  TXE-only. Generating STOP while the last byte was still in flight truncated/misaligned every
-  LED config, on-mask and frame write, leaving the controllers' on-mask zeroed and the LEDs
-  dark even though frames/ACKs counted cleanly. `leds_service` also adds the stock 10 ms latch
-  cooldown after each bank's `0xFD` commit.
+- **Dark LED backlight root cause**: the `api_gpio` helpers now enable the target GPIO port's
+  APB2 clock gate (`RCC_APB2PeriphClockCmd`) before configuring pins. The HAL refactor had
+  dropped the explicit GPIOA/GPIOB/GPIOC clock enable, so GPIOA register writes were silently
+  ignored: PA11/PA12 (board control outputs that stock init drives high, required by the LED
+  controllers) stayed floating inputs while the controllers still ACKed I2C frames — frames and
+  error counters looked healthy but the LEDs never lit. Restores PA11/PA12 outputs high,
+  PA13/PA14 low, PA0..7 analog inputs, PB0 AIN and PC0..PC3 outputs.
+- LED I2C transport aligned with stock V1.16: `api_i2c_write` waits for BTF
+  (`I2C_EVENT_MASTER_BYTE_TRANSMITTED`, as stock `0xb384` does) after every byte before the
+  next byte/STOP; `api_i2c_init` uses the stock 16:9 fast-mode duty cycle; `leds_service` sends
+  the extra `C5FF`/`00FE` prefix before each bank frame (stock `0xb1d2` wrapper), keeps the exact
+  18-chunk + `0x00FD` commit sequence and drops the non-stock 10 ms per-frame cooldown.
 
 ## [0.1.0] - 2026-12-18
 

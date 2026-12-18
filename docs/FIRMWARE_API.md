@@ -61,6 +61,9 @@ void     api_gpio_config_af_od(GPIO_TypeDef *port, uint32_t pins, int fast);
 void     api_gpio_write_masked(GPIO_TypeDef *port, uint32_t mask, uint32_t value);
 uint32_t api_gpio_read(GPIO_TypeDef *port, uint32_t mask);
 ```
+The config helpers enable the target port's APB2 clock gate automatically before writing
+GPIO registers; skipping that gate makes configuration writes silently no-op (on this board
+PA11/PA12 board control outputs would stay floating and the LED controllers would not power up).
 
 ### `api_adc.h` — dual ADC regular-simultaneous scanner
 ```c

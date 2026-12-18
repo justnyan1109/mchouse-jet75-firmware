@@ -53,13 +53,18 @@ Total OTA image length: `0x1B120` bytes (`110,880`).
 
 ### LEDs
 
-- Two I2C LED controllers on **I2C2** (PB10 = SCL, PB11 = SDA, 400 kHz): 7-bit addresses
-  `0x6C` and `0x63`.
+- Two I2C LED controllers on **I2C2** (PB10 = SCL, PB11 = SDA, fast mode with stock 16:9 duty
+  cycle): 7-bit addresses `0x6C` and `0x63`.
+- Board control outputs from the stock init table: **PA11/PA12 high** (required for the LED
+  controllers to power up), PA13/PA14 low, PC0..PC3 low, PA0..7 analog inputs, PB0 AIN.
+  `api_gpio` enables each port's APB2 clock before touching its registers — without that the
+  writes are ignored and the LED controllers stay dark even though I2C ACKs.
 - 82 mapped LEDs (80 keys + 2 extras), on-mask and frame layout ported from stock init
   sequence; generated map lives in `boards/jet75ii/leds_map.inc` (via
   `tools/gen_leds_inc.py`).
 - Frame transfer is chunked in `leds_service()` (one ~0.7 ms chunk per main-loop call) so
-  Hall polling is not blocked.
+  Hall polling is not blocked; each bank frame is prefixed with the stock `C5FF`/`00FE` pair,
+  sent as 18 chunks (14× `00FE` + 4× `01FE`) and committed with `0x00FD`.
 
 ### USB composite device (custom firmware)
 
