@@ -152,6 +152,10 @@
       const mn = y === 1 ? 'вкл/выкл' : (y === 2 ? '1 раз' : 'удерж.');
       return 'Макрос ' + x + (nm ? ' «' + nm + '»' : '') + ' · ' + mn;
     }
+    if (t === 0x70) {
+      const nm = (typeof profileSlotName === 'function') ? profileSlotName(x) : '';
+      return 'Профиль ' + x + (nm ? ' «' + nm + '»' : '');
+    }
     if (t === 0 && x === 0 && y === 0) return '—';
     return '0x' + t.toString(16).toUpperCase().padStart(2, '0') + ':' + x + ':' + y;
   }
@@ -171,11 +175,12 @@
     scripts: [], scParams: [], scCurrent: '', scriptsTimer: null, scRunning: false,
     mouse: null, mbtnKey: {}, mouseKeyCapture: -1,
     macros: {}, macroEditBtn: 3, macroEdit: null, macroKeyCapture: false, combo: null,
+    profiles: null,
     combos: [], comboSlot: 0, comboEdit: null,
     kmacRecording: false, kmacRecLast: 0, kmacRecMod: 0, kmacRecMap: {},
     kmac: null, kmacSlot: 0, kmacSlots: [], kmacCaps: { slots: 8, max_steps: 32, name_len: 16 },
     selKey: -1, selLayer: 0, selMapKey: -1,
-    editor: { type: 0x10, mods: 0, usage: 0, media: 0xCD, fnLayer: 1, macroSlot: 0, macroMode: 0 },
+    editor: { type: 0x10, mods: 0, usage: 0, media: 0xCD, fnLayer: 1, macroSlot: 0, macroMode: 0, profileSlot: 0 },
     captureArmed: false, pollTimer: null, keysTimer: null, activePage: 'overview',
     statusTimer: null,
   };
@@ -290,7 +295,7 @@
   /* ---------- tabs ---------- */
   function setupPages(profile) {
     const pages = (profile.ui && Array.isArray(profile.ui.pages) && profile.ui.pages.length) ? profile.ui.pages : ['overview', 'console'];
-    const titles = { overview: 'Обзор', keys: 'Клавиши', keymap: 'Раскладка', combos: 'Комбо', macros: 'Макросы', lighting: 'Подсветка', mouse: 'Мышь', scripts: 'Lua-скрипты', console: 'Консоль' };
+    const titles = { overview: 'Обзор', keys: 'Клавиши', keymap: 'Раскладка', profiles: 'Профили', combos: 'Комбо', macros: 'Макросы', lighting: 'Подсветка', mouse: 'Мышь', scripts: 'Lua-скрипты', console: 'Консоль' };
     const tabs = $('tabs'); tabs.innerHTML = '';
     let first = null;
     pages.forEach((id) => {
@@ -314,6 +319,7 @@
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.page === id));
     if (id === 'keys') { loadKeysPage(); startKeysPolling(); }
     if (id === 'keymap') { loadKeymapPage(); startKeysPolling(); }
+    if (id === 'profiles') { loadProfilesPage(); }
     if (id === 'combos') { loadCombosPage(); }
     if (id === 'macros') { loadMacrosPage(); }
     if (id === 'lighting') { loadLightingPage(); startKeysPolling(); }
@@ -861,6 +867,7 @@
     }
   }
   async function loadKeymapPage() {
+    await refreshProfilesCache();
     await refreshMacroSlotsCache();
     await ensureLayer(0);
     buildLayerTabs();
@@ -939,16 +946,34 @@
     app.editor.macroSlot = slot; app.editor.macroMode = mode;
     $('km-macro-preview').textContent = actionLabel([0x60, slot, mode]);
   }
+  function fillKmProfileSlotOptions(selected) {
+    const sel = $('km-profile-slot'); if (!sel) return;
+    sel.innerHTML = '';
+    const slots = (app.profiles && app.profiles.slots) || [];
+    for (let s = 0; s < 8; s++) {
+      const info = slots.find((x) => x.slot === s);
+      const o = document.createElement('option'); o.value = String(s);
+      o.textContent = 'Профиль ' + s + (info && info.name ? ' — «' + info.name + '»' : '');
+      sel.appendChild(o);
+    }
+    sel.value = String(Math.max(0, Math.min(7, Number(selected) || 0)));
+  }
+  function updateKmProfilePreview() {
+    const slot = Math.max(0, Math.min(7, Number($('km-profile-slot').value) || 0));
+    app.editor.profileSlot = slot;
+    $('km-profile-preview').textContent = actionLabel([0x70, slot, 0]);
+  }
   function readEditorToUi() {
     const e = app.editor;
     $('km-type').value = (e.type === 0x10 && e.mods === 0 && e.usage === 0) ? 'none'
       : (e.type === 0x10 ? '10' : (e.type === 0x30 ? '30' : (e.type === 0x40 ? '40' :
-        (e.type === 0xF0 ? 'f0' : (e.type === 0x60 ? '60' : '10')))));
+        (e.type === 0xF0 ? 'f0' : (e.type === 0x60 ? '60' : (e.type === 0x70 ? '70' : '10'))))));
     $('km-kbd-box').hidden = !(e.type === 0x10 && !(e.mods === 0 && e.usage === 0));
     $('km-media-box').hidden = e.type !== 0x30;
     $('km-sys-box').hidden = e.type !== 0x40;
     $('km-fn-box').hidden = e.type !== 0xF0;
     $('km-macro-box').hidden = e.type !== 0x60;
+    $('km-profile-box').hidden = e.type !== 0x70;
     if (e.type === 0x10) {
       MODBITS.forEach(([bit]) => { const cb = $('km-mod-' + bit); if (cb) cb.checked = !!(e.mods & bit); });
       $('km-usage').value = String(e.usage || 0);
@@ -969,6 +994,11 @@
       $('km-macro-mode').value = String(e.macroMode || 0);
       $('km-macro-preview').textContent = actionLabel([0x60, e.macroSlot || 0, e.macroMode || 0]);
     }
+    if (e.type === 0x70) {
+      fillKmProfileSlotOptions(e.profileSlot || 0);
+      $('km-profile-slot').value = String(Math.max(0, Math.min(7, e.profileSlot || 0)));
+      $('km-profile-preview').textContent = actionLabel([0x70, e.profileSlot || 0, 0]);
+    }
   }
   function editAction(a) {
     const e = app.editor;
@@ -977,6 +1007,7 @@
     if (a[0] === 0x40) e.system = (a[1] | (a[2] << 8)) || 0x81;
     if (a[0] === 0xF0 && a[1] === 0xFF) e.fnLayer = a[2] || 1;
     if (a[0] === 0x60) { e.macroSlot = a[1] & 0xFF; e.macroMode = a[2] & 0xFF; }
+    if (a[0] === 0x70) e.profileSlot = a[1] & 0xFF;
     readEditorToUi();
   }
   function uiToAction() {
@@ -998,13 +1029,14 @@
     }
     if (t === 'f0') return [0xF0, 0xFF, Number($('km-fn-layer').value) || 1];
     if (t === '60') return [0x60, Number($('km-macro-slot').value) || 0, Number($('km-macro-mode').value) || 0];
+    if (t === '70') return [0x70, Math.max(0, Math.min(7, Number($('km-profile-slot').value) || 0)), 0];
     return [0x10, 0, 0];
   }
   function onEditorTypeChange() {
     const t = $('km-type').value;
     const p = app.editor || {};
     const base = { media: p.media || 0xCD, fnLayer: p.fnLayer || 1, system: p.system || 0x81,
-                   macroSlot: p.macroSlot || 0, macroMode: p.macroMode || 0 };
+                   macroSlot: p.macroSlot || 0, macroMode: p.macroMode || 0, profileSlot: p.profileSlot || 0 };
     if (t === 'none') app.editor = Object.assign({ type: 0x10, mods: 0, usage: 0 }, base);
     else if (t === '10') {
       const keepPrev = (p.type === 0x10 && (p.mods || p.usage));
@@ -1014,6 +1046,7 @@
     else if (t === '40') app.editor = Object.assign({ type: 0x40, mods: 0, usage: 0 }, base);
     else if (t === 'f0') app.editor = Object.assign({ type: 0xF0, mods: 0, usage: 0xFF }, base);
     else if (t === '60') app.editor = Object.assign({ type: 0x60, mods: 0, usage: 0 }, base);
+    else if (t === '70') app.editor = Object.assign({ type: 0x70, mods: 0, usage: 0 }, base);
     readEditorToUi();
   }
   async function applyKeymap() {
@@ -1060,6 +1093,97 @@
     if (app.selMapKey >= 0) selectMapKey(app.selMapKey);
     updateKeysCards();
     toast('Слой ' + app.selLayer + ' импортирован (80 действий) и сохранён');
+  }
+
+  /* ---------- profile slots page ---------- */
+  function profileSlotName(slot) {
+    const p = app.profiles;
+    if (p && Array.isArray(p.slots)) {
+      const s = p.slots.find((x) => x.slot === slot);
+      if (s) return s.name || '';
+    }
+    return '';
+  }
+  function profileEscAttr(s) {
+    return String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  async function refreshProfilesCache() {
+    const r = await api('/api/profiles');
+    if (r && r.ok) { app.profiles = r; return true; }
+    return false;
+  }
+  function renderProfiles() {
+    const box = $('profiles-list'); if (!box) return;
+    const data = app.profiles; if (!data) return;
+    let h = '';
+    (data.slots || []).forEach((s) => {
+      const slot = s.slot;
+      const st = s.active ? 'активен' : (s.valid ? 'сохранён' : 'пуст');
+      const cls = s.active ? 'profile-card active' : 'profile-card';
+      const badge = s.active ? 'badge-ok' : (s.valid ? 'badge-custom' : 'badge-unknown');
+      h += '<div class="' + cls + '" data-slot="' + slot + '">' +
+        '<div class="profile-head"><h2>Профиль ' + slot + '</h2><span class="badge ' + badge + '">' + st + '</span></div>' +
+        '<label class="field" style="margin-top:0">Название (до 16 байт UTF-8)' +
+        '<input id="profile-name-' + slot + '" type="text" maxlength="16" value="' + profileEscAttr(s.name || '') + '" placeholder="Профиль ' + slot + '"></label>' +
+        '<div class="row wrap">' +
+        '<button type="button" class="small" data-action="rename">Сохранить имя</button>' +
+        '<button type="button" class="small primary" data-action="switch"' + (!s.valid || s.active ? ' disabled' : '') + '>Переключить</button>' +
+        '<button type="button" class="small" data-action="store">Сохранить текущие</button>' +
+        '<button type="button" class="small danger" data-action="clear"' + (!s.valid || s.active ? ' disabled' : '') + '>Очистить</button>' +
+        '</div></div>';
+    });
+    box.innerHTML = h;
+  }
+  async function loadProfilesPage() {
+    $('profiles-info').textContent = 'Чтение профилей…';
+    const r = await api('/api/profiles');
+    if (!r || !r.ok) {
+      $('profiles-info').textContent = 'Ошибка: ' + ((r && r.error) || 'нет связи');
+      $('profiles-list').innerHTML = '';
+      return false;
+    }
+    app.profiles = r;
+    renderProfiles();
+    $('profiles-info').textContent = 'Активен профиль ' + r.active + ' · слотов: ' + (r.slots || []).length;
+    return true;
+  }
+  async function onProfilesListClick(e) {
+    const btn = e.target.closest('button[data-action]'); if (!btn) return;
+    const card = btn.closest('.profile-card'); if (!card) return;
+    const slot = Number(card.dataset.slot);
+    const act = btn.dataset.action;
+    const data = app.profiles;
+    const info = data && data.slots ? data.slots.find((x) => x.slot === slot) : null;
+    if (act === 'rename') {
+      const inp = $('profile-name-' + slot);
+      const name = inp ? inp.value.trim() : '';
+      if (new TextEncoder().encode(name).length > 16) { toast('Название длиннее 16 байт UTF-8', true); return; }
+      const r = await post('/api/profile/name', { slot, name });
+      if (!r || !r.ok) { toast('Ошибка: ' + ((r && r.error) || 'нет связи'), true); return; }
+      toast('Имя профиля ' + slot + ' сохранено');
+      await loadProfilesPage();
+    } else if (act === 'store') {
+      if (info && info.valid && !confirm('Перезаписать профиль ' + slot + ' текущими настройками?')) return;
+      const r = await post('/api/profile/store', { slot });
+      if (!r || !r.ok) { toast('Ошибка: ' + ((r && r.error) || 'нет связи'), true); return; }
+      toast('Текущие настройки сохранены в профиль ' + slot);
+      await loadProfilesPage();
+    } else if (act === 'switch') {
+      if (!confirm('Переключить клавиатуру на профиль ' + slot + '?')) return;
+      const r = await post('/api/profile/switch', { slot });
+      if (!r || !r.ok) { toast('Ошибка: ' + ((r && r.error) || 'нет связи'), true); return; }
+      app.keymap = {}; app.keycfg = []; app.lt = null; app.ltColors = []; app.ltSelKey = -1;
+      app.combos = []; app.kmacSlots = [];
+      app.editor = { type: 0x10, mods: 0, usage: 0, media: 0xCD, fnLayer: 1, macroSlot: 0, macroMode: 0, profileSlot: 0 };
+      toast('Активен профиль ' + slot);
+      await loadProfilesPage();
+    } else if (act === 'clear') {
+      if (!confirm('Очистить профиль ' + slot + '? Слот станет пустым.')) return;
+      const r = await post('/api/profile/clear', { slot });
+      if (!r || !r.ok) { toast('Ошибка: ' + ((r && r.error) || 'нет связи'), true); return; }
+      toast('Профиль ' + slot + ' очищен');
+      await loadProfilesPage();
+    }
   }
 
   /* ---------- keyboard combos / chords page ---------- */
@@ -2823,10 +2947,15 @@
     window.addEventListener('blur', () => { if (app.comboCapture) cancelComboCapture(true); });
     $('km-macro-slot').addEventListener('change', updateKmMacroPreview);
     $('km-macro-mode').addEventListener('change', updateKmMacroPreview);
+    $('km-profile-slot').addEventListener('change', updateKmProfilePreview);
     $('btn-keymap-refresh').addEventListener('click', async () => { app.keymap = {}; await loadKeymapPage(); toast('Раскладка перечитана'); });
     $('btn-keymap-reset').addEventListener('click', doResetSettings);
     $('km-json-export').addEventListener('click', kmJsonExport);
     $('km-json-import').addEventListener('click', kmJsonImport);
+
+    /* profile slots page */
+    $('profiles-refresh').addEventListener('click', loadProfilesPage);
+    $('profiles-list').addEventListener('click', onProfilesListClick);
 
     /* keyboard macros page */
     $('kmac-slot').addEventListener('change', () => selectKmacSlot(Number($('kmac-slot').value)));

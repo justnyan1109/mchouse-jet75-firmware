@@ -327,6 +327,7 @@
                 <option value="40">Системная (System: Power/Sleep/Wake)</option>
                 <option value="f0">Fn (удерживать слой)</option>
                 <option value="60">Макрос (встроенный, слот 0..7)</option>
+                <option value="70">Профиль (переключить слот профиля)</option>
                 <option value="none">Нет / прозрачная (0x10,0,0)</option>
               </select>
             </label>
@@ -382,6 +383,14 @@
               <div class="muted small">Сами шаги макроса редактируются на вкладке «Макросы».</div>
             </div>
 
+            <div id="km-profile-box" hidden>
+              <label class="field">Слот профиля
+                <select id="km-profile-slot"></select>
+              </label>
+              <div class="muted small mono" id="km-profile-preview">—</div>
+              <div class="muted small">Профиль переключится после отпускания всех клавиш. Макросы общие для всех профилей.</div>
+            </div>
+
             <div class="row wrap">
               <button id="km-apply" class="primary">Применить и сохранить</button>
               <button id="km-capture">Захватить с клавиатуры</button>
@@ -400,6 +409,24 @@
         <textarea id="km-json" rows="5" spellcheck="false" placeholder='{"layer":0,"actions":[[16,0,20], ... 80 действий [type,a,b]]}'></textarea>
         <p class="muted small">«Экспорт JSON» выгружает выбранный слой (80 действий `[type,a,b]`); «Импорт JSON» проверяет 80 действий и сразу записывает слой в клавиатуру (во flash).</p>
       </div>
+    </section>
+
+    <!-- ======================= PROFILES ======================= -->
+    <section id="page-profiles" class="page" hidden>
+      <div class="card">
+        <div class="row wrap">
+          <button id="profiles-refresh">Обновить</button>
+          <span id="profiles-info" class="muted small"></span>
+        </div>
+        <p class="muted small">
+          Профиль хранит пороги и режимы клавиш, все 4 слоя раскладки, подсветку (эффект и per-key цвета),
+          Rapid Trigger/мёртвые зоны, доп. функции клавиш и комбо. Макросы общие для всех профилей.
+          «Сохранить текущие» записывает текущие настройки в слот; «Переключить» загружает слот и делает его
+          активным (в том числе после перезагрузки). Клавишу для переключения можно назначить на вкладке
+          «Раскладка»: тип действия «Профиль».
+        </p>
+      </div>
+      <div id="profiles-list" class="profiles-grid"></div>
     </section>
 
     <!-- ======================= COMBOS ======================= -->

@@ -67,6 +67,11 @@ typedef struct
     uint8_t cmd_macro_play;
     uint8_t cmd_macro_stop;
     uint8_t cmd_macro_caps;
+    uint8_t cmd_get_profile;
+    uint8_t cmd_profile_switch;
+    uint8_t cmd_profile_store;
+    uint8_t cmd_profile_rename;
+    uint8_t cmd_profile_clear;
     int read_max;
     int ping_max;
 

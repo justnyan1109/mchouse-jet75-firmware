@@ -89,6 +89,13 @@ int proto_inject_kbd( const profile_t *pf, uint8_t mods, const uint8_t bitmap[ 1
 int proto_inject_consumer( const profile_t *pf, uint16_t consumer, uint16_t system );
 int proto_inject_mouse( const profile_t *pf, uint8_t buttons, int dx, int dy, int wheel );
 
+/* Profile slots (8 independent settings profiles; slot 0 = legacy settings region, macros shared) */
+int proto_get_profile( const profile_t *pf, int slot, int *active, int *valid, uint8_t name[ 16 ] );
+int proto_profile_switch( const profile_t *pf, int slot, int *active );
+int proto_profile_store( const profile_t *pf, int slot );
+int proto_profile_rename( const profile_t *pf, int slot, const uint8_t name[ 16 ] );
+int proto_profile_clear( const profile_t *pf, int slot );
+
 /* Onboard keyboard macros (chunked slot read/write + flash save + preview playback) */
 int proto_macro_caps( const profile_t *pf, int *slots, int *max_steps, int *def_size, int *name_len );
 int proto_macro_read_slot( const profile_t *pf, int slot, int def_size, uint8_t *out );

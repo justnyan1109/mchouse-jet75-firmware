@@ -115,7 +115,12 @@ int profile_load( const char *path, profile_t *pf, char *err, size_t err_sz )
     pf->cmd_macro_save = (uint8_t)j_u32( j_get( cmds, "macro_save" ), 0x58 );
     pf->cmd_macro_play = (uint8_t)j_u32( j_get( cmds, "macro_play" ), 0x59 );
     pf->cmd_macro_stop = (uint8_t)j_u32( j_get( cmds, "macro_stop" ), 0x5A );
-    pf->cmd_macro_caps = (uint8_t)j_u32( j_get( cmds, "macro_caps" ), 0x5B );            
+    pf->cmd_macro_caps = (uint8_t)j_u32( j_get( cmds, "macro_caps" ), 0x5B );
+    pf->cmd_get_profile = (uint8_t)j_u32( j_get( cmds, "get_profile" ), 0x5C );
+    pf->cmd_profile_switch = (uint8_t)j_u32( j_get( cmds, "profile_switch" ), 0x5D );
+    pf->cmd_profile_store = (uint8_t)j_u32( j_get( cmds, "profile_store" ), 0x5E );
+    pf->cmd_profile_rename = (uint8_t)j_u32( j_get( cmds, "profile_rename" ), 0x5F );
+    pf->cmd_profile_clear = (uint8_t)j_u32( j_get( cmds, "profile_clear" ), 0x63 );
     pf->read_max = (int)j_u32( j_get( pr, "read_max" ), (uint32_t)( pf->report_size - 16 ) );
     pf->ping_max = (int)j_u32( j_get( pr, "ping_max" ), (uint32_t)( pf->report_size - 8 ) );
     if( pf->read_max < 1 || pf->read_max > pf->report_size - 2 ) pf->read_max = pf->report_size - 2;

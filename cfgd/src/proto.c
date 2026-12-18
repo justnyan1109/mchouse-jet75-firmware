@@ -232,6 +232,68 @@ int proto_reboot( const profile_t *pf )
     return simple_cmd( pf, pf->cmd_reboot );
 }
 
+int proto_get_profile( const profile_t *pf, int slot, int *active, int *valid, uint8_t name[ 16 ] )
+{
+    if( slot < 0 || slot > 7 ) return -4;
+    uint8_t args[ 1 ];
+    args[ 0 ] = (uint8_t)slot;
+    uint8_t resp[ 512 ];
+    int rc = proto_xfer( pf, pf->cmd_get_profile, args, 1, resp, pf->report_size );
+    if( rc != 0 ) return rc;
+    if( resp[ 1 ] != 0 ) return -5;
+    if( active ) *active = (int)resp[ 2 ];
+    if( valid ) *valid = (int)resp[ 3 ];
+    if( name ) memcpy( name, resp + 4, 16 );
+    return 0;
+}
+
+int proto_profile_switch( const profile_t *pf, int slot, int *active )
+{
+    if( slot < 0 || slot > 7 ) return -4;
+    uint8_t args[ 1 ];
+    args[ 0 ] = (uint8_t)slot;
+    uint8_t resp[ 512 ];
+    int rc = proto_xfer( pf, pf->cmd_profile_switch, args, 1, resp, pf->report_size );
+    if( rc != 0 ) return rc;
+    if( resp[ 1 ] != 0 ) return -5;
+    if( active ) *active = (int)resp[ 2 ];
+    return 0;
+}
+
+int proto_profile_store( const profile_t *pf, int slot )
+{
+    if( slot < 0 || slot > 7 ) return -4;
+    uint8_t args[ 1 ];
+    args[ 0 ] = (uint8_t)slot;
+    uint8_t resp[ 512 ];
+    int rc = proto_xfer( pf, pf->cmd_profile_store, args, 1, resp, pf->report_size );
+    if( rc != 0 ) return rc;
+    return resp[ 1 ] == 0 ? 0 : -5;
+}
+
+int proto_profile_rename( const profile_t *pf, int slot, const uint8_t name[ 16 ] )
+{
+    if( slot < 0 || slot > 7 ) return -4;
+    uint8_t args[ 17 ];
+    args[ 0 ] = (uint8_t)slot;
+    memcpy( args + 1, name, 16 );
+    uint8_t resp[ 512 ];
+    int rc = proto_xfer( pf, pf->cmd_profile_rename, args, 17, resp, pf->report_size );
+    if( rc != 0 ) return rc;
+    return resp[ 1 ] == 0 ? 0 : -5;
+}
+
+int proto_profile_clear( const profile_t *pf, int slot )
+{
+    if( slot < 0 || slot > 7 ) return -4;
+    uint8_t args[ 1 ];
+    args[ 0 ] = (uint8_t)slot;
+    uint8_t resp[ 512 ];
+    int rc = proto_xfer( pf, pf->cmd_profile_clear, args, 1, resp, pf->report_size );
+    if( rc != 0 ) return rc;
+    return resp[ 1 ] == 0 ? 0 : -5;
+}
+
 int proto_cmd_save( const profile_t *pf )
 {
     return simple_cmd( pf, pf->cmd_save );

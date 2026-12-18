@@ -56,7 +56,12 @@
       "macro_save": 88,
       "macro_play": 89,
       "macro_stop": 90,
-      "macro_caps": 91
+      "macro_caps": 91,
+      "get_profile": 92,
+      "profile_switch": 93,
+      "profile_store": 94,
+      "profile_rename": 95,
+      "profile_clear": 99
     },
     "read_max": 48,
     "ping_max": 56
@@ -78,6 +83,7 @@
       "overview",
       "keys",
       "keymap",
+      "profiles",
       "combos",
       "macros",
       "lighting",

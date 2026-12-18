@@ -1965,6 +1965,132 @@ static void api_mouse_profile_rename( http_req_t *r )
     http_reply_json( r, 200, "{\"ok\":true}" );
 }
 
+/* ---------- profile slots API ---------- */
+
+static void profile_name_cstr( const uint8_t in[ 16 ], char out[ 17 ] )
+{
+    int n = 16;
+    while( n > 0 && in[ n - 1 ] == 0 ) n--;
+    memcpy( out, in, (size_t)n );
+    out[ n ] = '\0';
+}
+
+static void api_profiles_get( http_req_t *r )
+{
+    app_t *app = (app_t *)r->user;
+    const profile_t *pf = &app->profile;
+    sb_t j;
+    sb_init( &j );
+    sb_puts( &j, "{\"ok\":true,\"count\":8,\"slots\":[" );
+    int active = 0;
+    for( int slot = 0; slot < 8; slot++ )
+    {
+        int act = 0, valid = 0;
+        uint8_t raw[ 16 ];
+        int rc = proto_get_profile( pf, slot, &act, &valid, raw );
+        if( rc != 0 )
+        {
+            sb_free( &j );
+            reply_proto_fail( r, rc );
+            return;
+        }
+        char nm[ 17 ];
+        profile_name_cstr( raw, nm );
+        if( slot ) sb_puts( &j, "," );
+        sb_printf( &j, "{\"slot\":%d,\"active\":%s,\"valid\":%s,\"name\":",
+                   slot, act == slot ? "true" : "false", valid ? "true" : "false" );
+        sb_put_json_str( &j, nm );
+        sb_puts( &j, "}" );
+        if( act == slot ) active = slot;
+    }
+    sb_printf( &j, "],\"active\":%d}", active );
+    http_reply_json( r, 200, j.p );
+    sb_free( &j );
+}
+
+static void api_profile_switch_post( http_req_t *r )
+{
+    app_t *app = (app_t *)r->user;
+    const profile_t *pf = &app->profile;
+    const jval_t *j = body_json( r );
+    if( !j ) { http_reply_error( r, 400, "invalid JSON body" ); return; }
+    int slot = (int)j_int( j_get( j, "slot" ), -1 );
+    json_free( (jval_t *)j );
+    if( slot < 0 || slot > 7 ) { http_reply_error( r, 400, "bad 'slot' (0..7)" ); return; }
+    int active = slot;
+    int rc = proto_profile_switch( pf, slot, &active );
+    if( rc != 0 ) { reply_proto_fail( r, rc ); return; }
+    sb_t b;
+    sb_init( &b );
+    sb_printf( &b, "{\"ok\":true,\"active\":%d,\"saved\":true}", active );
+    http_reply_json( r, 200, b.p );
+    sb_free( &b );
+}
+
+static void api_profile_store_post( http_req_t *r )
+{
+    app_t *app = (app_t *)r->user;
+    const profile_t *pf = &app->profile;
+    const jval_t *j = body_json( r );
+    if( !j ) { http_reply_error( r, 400, "invalid JSON body" ); return; }
+    int slot = (int)j_int( j_get( j, "slot" ), -1 );
+    json_free( (jval_t *)j );
+    if( slot < 0 || slot > 7 ) { http_reply_error( r, 400, "bad 'slot' (0..7)" ); return; }
+    int rc = proto_profile_store( pf, slot );
+    if( rc != 0 ) { reply_proto_fail( r, rc ); return; }
+    sb_t b;
+    sb_init( &b );
+    sb_printf( &b, "{\"ok\":true,\"slot\":%d,\"saved\":true}", slot );
+    http_reply_json( r, 200, b.p );
+    sb_free( &b );
+}
+
+static void api_profile_rename_post( http_req_t *r )
+{
+    app_t *app = (app_t *)r->user;
+    const profile_t *pf = &app->profile;
+    const jval_t *j = body_json( r );
+    if( !j ) { http_reply_error( r, 400, "invalid JSON body" ); return; }
+    int slot = (int)j_int( j_get( j, "slot" ), -1 );
+    const char *name = j_str( j_get( j, "name" ), "" );
+    size_t len = strlen( name );
+    if( slot < 0 || slot > 7 || len > 16 )
+    {
+        json_free( (jval_t *)j );
+        http_reply_error( r, 400, "bad 'slot' (0..7) or 'name' (max 16 UTF-8 bytes)" );
+        return;
+    }
+    uint8_t nm[ 16 ];
+    memset( nm, 0, sizeof( nm ) );
+    memcpy( nm, name, len );
+    json_free( (jval_t *)j );
+    int rc = proto_profile_rename( pf, slot, nm );
+    if( rc != 0 ) { reply_proto_fail( r, rc ); return; }
+    sb_t b;
+    sb_init( &b );
+    sb_puts( &b, "{\"ok\":true,\"saved\":true}" );
+    http_reply_json( r, 200, b.p );
+    sb_free( &b );
+}
+
+static void api_profile_clear_post( http_req_t *r )
+{
+    app_t *app = (app_t *)r->user;
+    const profile_t *pf = &app->profile;
+    const jval_t *j = body_json( r );
+    if( !j ) { http_reply_error( r, 400, "invalid JSON body" ); return; }
+    int slot = (int)j_int( j_get( j, "slot" ), -1 );
+    json_free( (jval_t *)j );
+    if( slot < 0 || slot > 7 ) { http_reply_error( r, 400, "bad 'slot' (0..7)" ); return; }
+    int rc = proto_profile_clear( pf, slot );
+    if( rc != 0 ) { reply_proto_fail( r, rc ); return; }
+    sb_t b;
+    sb_init( &b );
+    sb_printf( &b, "{\"ok\":true,\"slot\":%d}", slot );
+    http_reply_json( r, 200, b.p );
+    sb_free( &b );
+}
+
 /* ---------- lighting API ---------- */
 
 static int parse_rgb_array( const jval_t *v, uint8_t out[ 3 ] )
@@ -2430,6 +2556,11 @@ int main( int argc, char **argv )
         { "POST", "/api/macro",             api_macro_post },
         { "POST", "/api/macro/play",        api_macro_play },
         { "POST", "/api/macro/stop",        api_macro_stop },
+        { "GET",  "/api/profiles",          api_profiles_get },
+        { "POST", "/api/profile/switch",    api_profile_switch_post },
+        { "POST", "/api/profile/store",     api_profile_store_post },
+        { "POST", "/api/profile/name",      api_profile_rename_post },
+        { "POST", "/api/profile/clear",     api_profile_clear_post },
         { "GET",  "/api/combos",            api_combos_get },
         { "POST", "/api/combo",             api_combo_post },
         { "GET",  "/api/mouse",             api_mouse_get },
