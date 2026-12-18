@@ -705,6 +705,36 @@ int proto_set_key_curve_chunk( const profile_t *pf, int first, const uint8_t *cu
     return resp[ 1 ] == 0 ? 0 : -5;
 }
 
+int proto_get_axes( const profile_t *pf, uint8_t *out40 )
+{
+    uint8_t resp[ 64 ];
+    int rc = proto_xfer( pf, pf->cmd_get_axes, NULL, 0, resp, pf->report_size );
+    if( rc != 0 ) return rc;
+    if( resp[ 1 ] != 0 ) return -5;
+    memcpy( out40, resp + 2, 40 );
+    return 0;
+}
+
+int proto_set_axis( const profile_t *pf, int index, const uint8_t cfg10[ 10 ] )
+{
+    if( index < 0 || index > 3 ) return -4;
+    uint8_t args[ 11 ];
+    args[ 0 ] = (uint8_t)index;
+    memcpy( args + 1, cfg10, 10 );
+    uint8_t resp[ 64 ];
+    int rc = proto_xfer( pf, pf->cmd_set_axis, args, 11, resp, pf->report_size );
+    if( rc != 0 ) return rc;
+    return resp[ 1 ] == 0 ? 0 : -5;
+}
+
+int proto_save_axes( const profile_t *pf )
+{
+    uint8_t resp[ 64 ];
+    int rc = proto_xfer( pf, pf->cmd_save_axes, NULL, 0, resp, pf->report_size );
+    if( rc != 0 ) return rc;
+    return resp[ 1 ] == 0 ? 0 : -5;
+}
+
 int proto_live_frame( const profile_t *pf, const uint8_t *rgb80x3 )
 {
     for( int first = 0; first < 80; first += 20 )

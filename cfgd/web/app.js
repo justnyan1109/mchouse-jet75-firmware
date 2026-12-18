@@ -176,6 +176,7 @@
     mouse: null, mbtnKey: {}, mouseKeyCapture: -1,
     macros: {}, macroEditBtn: 3, macroEdit: null, macroKeyCapture: false, combo: null,
     profiles: null,
+    axes: [],
     combos: [], comboSlot: 0, comboEdit: null,
     kmacRecording: false, kmacRecLast: 0, kmacRecMod: 0, kmacRecMap: {},
     kmac: null, kmacSlot: 0, kmacSlots: [], kmacCaps: { slots: 8, max_steps: 32, name_len: 16 },
@@ -295,7 +296,7 @@
   /* ---------- tabs ---------- */
   function setupPages(profile) {
     const pages = (profile.ui && Array.isArray(profile.ui.pages) && profile.ui.pages.length) ? profile.ui.pages : ['overview', 'console'];
-    const titles = { overview: 'Обзор', keys: 'Клавиши', keymap: 'Раскладка', profiles: 'Профили', combos: 'Комбо', macros: 'Макросы', lighting: 'Подсветка', mouse: 'Мышь', scripts: 'Lua-скрипты', console: 'Консоль' };
+    const titles = { overview: 'Обзор', keys: 'Клавиши', axes: 'Оси', keymap: 'Раскладка', profiles: 'Профили', combos: 'Комбо', macros: 'Макросы', lighting: 'Подсветка', mouse: 'Мышь', scripts: 'Lua-скрипты', console: 'Консоль' };
     const tabs = $('tabs'); tabs.innerHTML = '';
     let first = null;
     pages.forEach((id) => {
@@ -318,6 +319,7 @@
     document.querySelectorAll('.page').forEach((p) => { p.hidden = p.id !== 'page-' + id; });
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.page === id));
     if (id === 'keys') { loadKeysPage(); startKeysPolling(); }
+    if (id === 'axes') { loadAxesPage(); startKeysPolling(); }
     if (id === 'keymap') { loadKeymapPage(); startKeysPolling(); }
     if (id === 'profiles') { loadProfilesPage(); }
     if (id === 'combos') { loadCombosPage(); }
@@ -326,7 +328,7 @@
     if (id === 'mouse') { loadMousePage(false); }
     if (id === 'scripts') { loadScriptsPage(); }
     if (id !== 'scripts') stopScriptsPolling();
-    if (id !== 'keys' && id !== 'keymap' && id !== 'lighting') { stopKeysPolling(); }
+    if (id !== 'keys' && id !== 'keymap' && id !== 'lighting' && id !== 'axes') { stopKeysPolling(); }
   }
 
   /* ---------- keys page ---------- */
@@ -807,7 +809,7 @@
     if (app.pollTimer) { clearInterval(app.pollTimer); app.pollTimer = null; }
   }
   async function pollKeysOnce() {
-    if (app.activePage !== 'keys' && app.activePage !== 'keymap' && app.activePage !== 'lighting') return;
+    if (app.activePage !== 'keys' && app.activePage !== 'keymap' && app.activePage !== 'lighting' && app.activePage !== 'axes') return;
     const s = await api('/api/keys/state');
     if (!s || !s.ok) {
       if (s && s.error) $('keys-info').textContent = 'нет связи: ' + s.error;
@@ -858,6 +860,7 @@
       }
       refreshLightingState(false);
     }
+    if (app.activePage === 'axes') updateAxesLive(s);
     if (app.captureArmed && app.activePage === 'keymap') {
       for (let i = 0; i < app.keys; i++) {
         if ((s.depths[i] || 0) >= 350) { captureFromPhysicalKey(i); break; }
@@ -2089,6 +2092,123 @@
     $('lt-info').textContent = 'цвет по умолчанию · сохранение во flash…';
   }
 
+  /* ---------- virtual analog axes page ---------- */
+  const AXIS_TARGET_NAMES = ['Mouse X', 'Mouse Y', 'Mouse wheel', 'Gamepad X', 'Gamepad Y', 'Gamepad Z', 'Gamepad Rz'];
+  const AXIS_CURVE_NAMES = ['Линейная', 'Мягкая', 'Жёсткая', 'S-кривая'];
+  function axVal(slot, suffix) { return $('ax' + slot + '-' + suffix); }
+  function buildAxisCards() {
+    const box = $('axes-list'); if (!box || box.children.length) return;
+    const layout = (app.profile && app.profile.ui && app.profile.ui.layout) || [];
+    const keys = layout.flatMap((row) => row.filter((it) => !it.gap && it.i !== undefined));
+    box.innerHTML = '';
+    for (let slot = 0; slot < 4; slot++) {
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.innerHTML =
+        `<div class="row wrap" style="justify-content:space-between;align-items:center">
+           <b>Ось ${slot + 1}</b>
+           <label class="lt-inline"><input type="checkbox" id="ax${slot}-enabled"> включена</label>
+         </div>
+         <div class="ke-rt-grid">
+           <label class="field">Клавиша-источник <select id="ax${slot}-source"></select></label>
+           <label class="field">Назначение <select id="ax${slot}-target"></select></label>
+           <label class="field">Мёртвая зона, мм <input id="ax${slot}-dz" type="number" min="0" max="4" step="0.05"></label>
+           <label class="field">Диапазон насыщения, мм <input id="ax${slot}-range" type="number" min="0.05" max="4" step="0.05"></label>
+           <label class="field">Кривая <select id="ax${slot}-curve"></select></label>
+           <label class="field">Макс. выход (1..127) <input id="ax${slot}-max" type="number" min="1" max="127" step="1"></label>
+         </div>
+         <div class="row wrap">
+           <label class="lt-inline"><input type="checkbox" id="ax${slot}-invert"> инвертировать</label>
+           <button id="ax${slot}-save" class="primary small">Применить и сохранить</button>
+           <span id="ax${slot}-live" class="muted small mono">—</span>
+         </div>`;
+      box.appendChild(card);
+      const src = axVal(slot, 'source');
+      const optNone = document.createElement('option'); optNone.value = '255'; optNone.textContent = '— нет —'; src.appendChild(optNone);
+      keys.forEach((it) => {
+        const o = document.createElement('option'); o.value = String(it.i); o.textContent = `${it.label} (#${it.i})`; src.appendChild(o);
+      });
+      const tgt = axVal(slot, 'target');
+      AXIS_TARGET_NAMES.forEach((name, id) => {
+        const o = document.createElement('option'); o.value = String(id); o.textContent = name; tgt.appendChild(o);
+      });
+      const crv = axVal(slot, 'curve');
+      AXIS_CURVE_NAMES.forEach((name, id) => {
+        const o = document.createElement('option'); o.value = String(id); o.textContent = name; crv.appendChild(o);
+      });
+      axVal(slot, 'save').addEventListener('click', () => saveAxis(slot));
+    }
+  }
+  function fillAxisCard(slot, c) {
+    c = c || { enabled: 0, source: 255, target: 0, deadzone: 100, range: 1200, curve: 0, invert: 0, max_output: 16 };
+    axVal(slot, 'enabled').checked = !!c.enabled;
+    axVal(slot, 'source').value = String(c.source);
+    axVal(slot, 'target').value = String(c.target);
+    axVal(slot, 'dz').value = (Number(c.deadzone) / 400).toFixed(2);
+    axVal(slot, 'range').value = (Number(c.range) / 400).toFixed(2);
+    axVal(slot, 'curve').value = String(c.curve);
+    axVal(slot, 'invert').checked = !!c.invert;
+    axVal(slot, 'max').value = String(c.max_output);
+    axVal(slot, 'live').textContent = '—';
+  }
+  function readAxisForm(slot) {
+    const dz = Math.max(0, Math.min(4, Number(axVal(slot, 'dz').value) || 0));
+    const rng = Math.max(0.05, Math.min(4, Number(axVal(slot, 'range').value) || 0));
+    return {
+      index: slot,
+      enabled: axVal(slot, 'enabled').checked ? 1 : 0,
+      source: Number(axVal(slot, 'source').value),
+      target: Number(axVal(slot, 'target').value),
+      deadzone: Math.round(dz * 400),
+      range: Math.round(rng * 400),
+      curve: Number(axVal(slot, 'curve').value),
+      invert: axVal(slot, 'invert').checked ? 1 : 0,
+      max_output: Math.max(1, Math.min(127, Math.round(Number(axVal(slot, 'max').value) || 1))),
+    };
+  }
+  async function loadAxesPage() {
+    buildAxisCards();
+    const r = await api('/api/axes');
+    if (r && r.ok) {
+      app.axes = r.axes || [];
+      for (let s = 0; s < 4; s++) fillAxisCard(s, app.axes[s]);
+      $('axes-info').textContent = '4 оси · общие для профилей';
+    } else if (r) toast('Оси: ' + (r.error || 'ошибка'), true);
+    await pollKeysOnce();
+  }
+  function updateAxesLive(s) {
+    for (let slot = 0; slot < 4; slot++) {
+      const cfg = readAxisForm(slot), el = axVal(slot, 'live'); if (!el) continue;
+      if (!cfg.enabled) { el.textContent = 'выключена'; continue; }
+      if (cfg.source >= 80) { el.textContent = 'источник не выбран'; continue; }
+      const depth = (s.depths && s.depths[cfg.source]) || 0;
+      const tname = AXIS_TARGET_NAMES[cfg.target] || '?';
+      if (depth <= cfg.deadzone || cfg.range <= cfg.deadzone) {
+        el.textContent = `глубина ${depth} · в мёртвой зоне`;
+        continue;
+      }
+      let x = (depth - cfg.deadzone) * 1600 / (cfg.range - cfg.deadzone);
+      x = Math.max(0, Math.min(1600, x));
+      const lev = curveEffective(x, cfg.curve);
+      const out = Math.round(lev * cfg.max_output / 1600);
+      const signed = cfg.invert ? -out : out;
+      el.textContent = cfg.target <= 2
+        ? `глубина ${depth} → ${tname}: ${signed} ед/тик`
+        : `глубина ${depth} → ${tname}: ${signed}`;
+    }
+  }
+  async function saveAxis(slot) {
+    const cfg = readAxisForm(slot);
+    const r = await post('/api/axis', cfg);
+    if (r && r.ok) {
+      app.axes[slot] = r.axis;
+      fillAxisCard(slot, r.axis);
+      toast(`Ось ${slot + 1} сохранена во flash`);
+    } else {
+      toast('Ось: ' + ((r && r.error) || 'ошибка'), true);
+    }
+  }
+
   /* ---------- overview actions ---------- */
   async function doPing() {
     const bytes = [0, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77];
@@ -3020,6 +3140,7 @@
     $('btn-fullcal-finish').addEventListener('click', finishFullCal);
     $('btn-reset-settings').addEventListener('click', doResetSettings);
     $('btn-keys-refresh').addEventListener('click', loadKeysPage);
+    $('btn-axes-refresh').addEventListener('click', async () => { await loadAxesPage(); toast('Оси перечитаны'); });
 
     /* keymap page */
     setupUsageSelect(); setupModCheckboxes(); setupMediaSelect();

@@ -48,6 +48,9 @@
       "set_combo": 77,
       "get_key_curve": 78,
       "set_key_curve": 79,
+      "get_axes": 81,
+      "set_axis": 82,
+      "save_axes": 83,
       "live_set": 80,
       "get_adv": 84,
       "set_adv": 85,
@@ -85,6 +88,7 @@
     "pages": [
       "overview",
       "keys",
+      "axes",
       "keymap",
       "profiles",
       "combos",

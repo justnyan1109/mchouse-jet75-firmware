@@ -86,6 +86,12 @@ int proto_set_combo_chunk( const profile_t *pf, int first, const uint8_t *recs8,
 int proto_get_key_curves( const profile_t *pf, uint8_t *out80 );
 int proto_set_key_curve_chunk( const profile_t *pf, int first, const uint8_t *curves, int count );
 
+/* Virtual analog axes: 4 x 10-byte configs
+ * {enabled, source, target, curve, invert, max_output, deadzone u16, range u16} */
+int proto_get_axes( const profile_t *pf, uint8_t *out40 );
+int proto_set_axis( const profile_t *pf, int index, const uint8_t cfg10[ 10 ] );
+int proto_save_axes( const profile_t *pf );
+
 /* Live colours: set all 80 matrix LEDs (RGB triplets) on the keyboard (RAM, ~1 s timeout) */
 int proto_live_frame( const profile_t *pf, const uint8_t *rgb80x3 );
 

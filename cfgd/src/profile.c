@@ -110,6 +110,9 @@ int profile_load( const char *path, profile_t *pf, char *err, size_t err_sz )
     pf->cmd_set_combo = (uint8_t)j_u32( j_get( cmds, "set_combo" ), 0x4D );
     pf->cmd_get_key_curve = (uint8_t)j_u32( j_get( cmds, "get_key_curve" ), 0x4E );
     pf->cmd_set_key_curve = (uint8_t)j_u32( j_get( cmds, "set_key_curve" ), 0x4F );
+    pf->cmd_get_axes = (uint8_t)j_u32( j_get( cmds, "get_axes" ), 0x51 );
+    pf->cmd_set_axis = (uint8_t)j_u32( j_get( cmds, "set_axis" ), 0x52 );
+    pf->cmd_save_axes = (uint8_t)j_u32( j_get( cmds, "save_axes" ), 0x53 );
     pf->cmd_inject_kbd = (uint8_t)j_u32( j_get( cmds, "inject_kbd" ), 0x60 );
     pf->cmd_inject_consumer = (uint8_t)j_u32( j_get( cmds, "inject_consumer" ), 0x61 );
     pf->cmd_inject_mouse = (uint8_t)j_u32( j_get( cmds, "inject_mouse" ), 0x62 );

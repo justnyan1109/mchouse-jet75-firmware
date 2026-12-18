@@ -61,6 +61,9 @@ typedef struct
     uint8_t cmd_set_combo;
     uint8_t cmd_get_key_curve;
     uint8_t cmd_set_key_curve;
+    uint8_t cmd_get_axes;
+    uint8_t cmd_set_axis;
+    uint8_t cmd_save_axes;
     uint8_t cmd_inject_kbd;
     uint8_t cmd_inject_consumer;
     uint8_t cmd_inject_mouse;

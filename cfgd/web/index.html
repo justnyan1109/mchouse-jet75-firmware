@@ -303,6 +303,25 @@
       </div>
     </section>
 
+    <!-- ======================= VIRTUAL AXES ======================= -->
+    <section id="page-axes" class="page" hidden>
+      <div class="card">
+        <div class="row wrap">
+          <h2 style="margin:0">Виртуальные аналоговые оси</h2>
+          <button id="btn-axes-refresh">Обновить</button>
+          <span id="axes-info" class="muted small"></span>
+        </div>
+        <p class="muted small">
+          Глубина выбранной клавиши Холла преобразуется в относительное движение мыши (X/Y/колесо)
+          или ось HID-геймпада (report id 6: X/Y/Z/Rz, -127..127). Обновление ~125 Гц (8 мс).
+          Конфигурация общая для всех профилей и сохраняется отдельным блоком J75A во flash.
+          «Мёртвая зона» и «Диапазон насыщения» задаются в мм хода (4 мм = 1600 ед.).
+          Для мыши «Макс. выход» — единиц за тик 8 мс, для геймпада — максимальное отклонение оси.
+        </p>
+        <div id="axes-list" class="grid"></div>
+      </div>
+    </section>
+
     <!-- ======================= KEYMAP ======================= -->
     <section id="page-keymap" class="page" hidden>
       <div class="card">

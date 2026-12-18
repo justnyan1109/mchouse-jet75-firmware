@@ -2378,6 +2378,108 @@ static void handle_static( http_req_t *r )
     free( data );
 }
 
+/* ---------- virtual analog axes API ---------- */
+
+static void append_axis_json( sb_t *j, int index, const uint8_t *c )
+{
+    unsigned dz = (unsigned)c[ 6 ] | ( (unsigned)c[ 7 ] << 8 );
+    unsigned rng = (unsigned)c[ 8 ] | ( (unsigned)c[ 9 ] << 8 );
+    sb_printf( j,
+        "{\"index\":%d,\"enabled\":%u,\"source\":%u,\"target\":%u,\"deadzone\":%u,"
+        "\"range\":%u,\"curve\":%u,\"invert\":%u,\"max_output\":%u}",
+        index, c[ 0 ], c[ 1 ], c[ 2 ], dz, rng, c[ 3 ], c[ 4 ], c[ 5 ] );
+}
+
+static void api_axes_get( http_req_t *r )
+{
+    app_t *app = (app_t *)r->user;
+    const profile_t *pf = &app->profile;
+    uint8_t axes[ 40 ];
+    int rc = proto_get_axes( pf, axes );
+    if( rc != 0 ) { reply_proto_fail( r, rc ); return; }
+    sb_t j;
+    sb_init( &j );
+    sb_puts( &j, "{\"ok\":true,\"count\":4,\"axes\":[" );
+    for( int i = 0; i < 4; i++ )
+    {
+        if( i ) sb_puts( &j, "," );
+        append_axis_json( &j, i, axes + i * 10 );
+    }
+    sb_puts( &j, "]}" );
+    http_reply_json( r, 200, j.p );
+    sb_free( &j );
+}
+
+static void api_axis_post( http_req_t *r )
+{
+    app_t *app = (app_t *)r->user;
+    const profile_t *pf = &app->profile;
+    const jval_t *j = body_json( r );
+    if( !j ) { http_reply_error( r, 400, "invalid JSON body" ); return; }
+    int index = (int)j_int( j_get( j, "index" ), -1 );
+    if( index < 0 || index > 3 )
+    {
+        json_free( (jval_t *)j );
+        http_reply_error( r, 400, "bad 'index' (0..3)" );
+        return;
+    }
+    uint8_t axes[ 40 ];
+    int rc = proto_get_axes( pf, axes );
+    if( rc != 0 ) { json_free( (jval_t *)j ); reply_proto_fail( r, rc ); return; }
+    const uint8_t *cur = axes + index * 10;
+    int en = cur[ 0 ], src = cur[ 1 ], tgt = cur[ 2 ], crv = cur[ 3 ], inv = cur[ 4 ], mx = cur[ 5 ];
+    int dz = cur[ 6 ] | ( cur[ 7 ] << 8 );
+    int rng = cur[ 8 ] | ( cur[ 9 ] << 8 );
+    const char *err = NULL;
+    const jval_t *v;
+    if( ( v = j_get( j, "enabled" ) ) != NULL ) {
+        long long x = j_int( v, -1 ); if( x < 0 || x > 1 ) err = "bad 'enabled' (0|1)"; else en = (int)x;
+    }
+    if( !err && ( v = j_get( j, "source" ) ) != NULL ) {
+        long long x = j_int( v, -1 );
+        if( ( x < 0 || x > 79 ) && x != 255 ) err = "bad 'source' (0..79 or 255)"; else src = (int)x;
+    }
+    if( !err && ( v = j_get( j, "target" ) ) != NULL ) {
+        long long x = j_int( v, -1 ); if( x < 0 || x > 6 ) err = "bad 'target' (0..6: mouse X/Y/wheel, gamepad X/Y/Z/Rz)"; else tgt = (int)x;
+    }
+    if( !err && ( v = j_get( j, "deadzone" ) ) != NULL ) {
+        long long x = j_int( v, -1 ); if( x < 0 || x > 1600 ) err = "bad 'deadzone' (0..1600 depth units)"; else dz = (int)x;
+    }
+    if( !err && ( v = j_get( j, "range" ) ) != NULL ) {
+        long long x = j_int( v, -1 ); if( x < 1 || x > 1600 ) err = "bad 'range' (1..1600 depth units)"; else rng = (int)x;
+    }
+    if( !err && ( v = j_get( j, "curve" ) ) != NULL ) {
+        long long x = j_int( v, -1 ); if( x < 0 || x > 3 ) err = "bad 'curve' (0..3)"; else crv = (int)x;
+    }
+    if( !err && ( v = j_get( j, "invert" ) ) != NULL ) {
+        long long x = j_int( v, -1 ); if( x < 0 || x > 1 ) err = "bad 'invert' (0|1)"; else inv = (int)x;
+    }
+    if( !err && ( v = j_get( j, "max_output" ) ) != NULL ) {
+        long long x = j_int( v, -1 ); if( x < 1 || x > 127 ) err = "bad 'max_output' (1..127)"; else mx = (int)x;
+    }
+    if( !err && en && ( src >= 80 || rng <= dz ) )
+    {
+        err = "enabled axis requires source 0..79 and range > deadzone";
+    }
+    json_free( (jval_t *)j );
+    if( err ) { http_reply_error( r, 400, err ); return; }
+    uint8_t c[ 10 ];
+    c[ 0 ] = (uint8_t)en; c[ 1 ] = (uint8_t)src; c[ 2 ] = (uint8_t)tgt;
+    c[ 3 ] = (uint8_t)crv; c[ 4 ] = (uint8_t)inv; c[ 5 ] = (uint8_t)mx;
+    c[ 6 ] = (uint8_t)( dz & 0xFF ); c[ 7 ] = (uint8_t)( ( dz >> 8 ) & 0xFF );
+    c[ 8 ] = (uint8_t)( rng & 0xFF ); c[ 9 ] = (uint8_t)( ( rng >> 8 ) & 0xFF );
+    rc = proto_set_axis( pf, index, c );
+    if( rc == 0 ) rc = proto_save_axes( pf );
+    if( rc != 0 ) { reply_proto_fail( r, rc ); return; }
+    sb_t b;
+    sb_init( &b );
+    sb_printf( &b, "{\"ok\":true,\"saved\":true,\"axis\":" );
+    append_axis_json( &b, index, c );
+    sb_puts( &b, "}" );
+    http_reply_json( r, 200, b.p );
+    sb_free( &b );
+}
+
 /* ---------- main ---------- */
 
 static void usage( const char *argv0 )
@@ -2585,6 +2687,8 @@ int main( int argc, char **argv )
         { "POST", "/api/profile/clear",     api_profile_clear_post },
         { "GET",  "/api/combos",            api_combos_get },
         { "POST", "/api/combo",             api_combo_post },
+        { "GET",  "/api/axes",              api_axes_get },
+        { "POST", "/api/axis",              api_axis_post },
         { "GET",  "/api/mouse",             api_mouse_get },
         { "POST", "/api/mouse/dpi",         api_mouse_dpi },
         { "POST", "/api/mouse/rate",        api_mouse_rate },
