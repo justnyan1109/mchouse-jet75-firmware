@@ -6,6 +6,9 @@
  *   3 breathing between colour1 and colour2, pressed keys brighten
  *   4 horizontal gradient colour1 -> colour2, pressed keys brighten
  *   5 off (black)
+ *   6 typing trail: pressed keys glow colour2/white, released keys decay back to colour1
+ * Status indicator overlay (settings_light_flags): bit0 lights Caps Lock keys when the host
+ * Caps LED is on; bit1 lights Fn keys while a Fn layer is active (held or one-shot).
  * Master brightness 0..100 scales all channels. Rendering is throttled to ~30 fps and
  * only changed LEDs mark the LED transport dirty, so static/off effects cost no I2C traffic. */
 #include <string.h>
@@ -13,6 +16,7 @@
 #include "board.h"
 #include "settings.h"
 #include "keys.h"
+#include "hid.h"
 #include "leds.h"
 #include "lighting.h"
 
@@ -20,6 +24,7 @@
 #define LIGHT_EFFECTS SETTINGS_LIGHT_EFFECTS
 
 static uint8_t  last_px[ 82 ][ 3 ];
+static uint8_t  trail[ LIGHT_KEYS ];            /* effect 6 per-key decay level 0..255 */
 static uint32_t anim_ms;
 static uint32_t last_now_ms;
 static uint32_t last_render_ms;
@@ -104,8 +109,33 @@ static void hue_to_rgb( uint8_t hue, uint8_t *r, uint8_t *g, uint8_t *b )
     }
 }
 
+/* Status overlay: override the colour of indicator keys (Caps Lock / Fn keys). */
+static int status_override( uint8_t m, uint8_t *r, uint8_t *g, uint8_t *b )
+{
+    uint8_t flags = settings_light_flags;
+    uint8_t base;
+    const uint8_t *a;
+    if( flags == 0u || m >= LIGHT_KEYS || settings_light_effect == 5u ) return 0;
+    base = keys_ui_base_layer( );
+    if( base >= SETTINGS_LAYERS ) base = 0;
+    a = settings_keymap[ base ][ m ];
+    if( ( flags & 0x01u ) && ( hid_kbd_leds & 0x02u ) &&
+        a[ 0 ] == 0x10 && a[ 1 ] == 0 && a[ 2 ] == 0x39 )
+    {
+        *r = 255; *g = 255; *b = 255;            /* Caps Lock key lit while Caps is on */
+        return 1;
+    }
+    if( ( flags & 0x02u ) && keys_ui_layer( ) != base && a[ 0 ] == 0xF0 && a[ 1 ] == 0xFF )
+    {
+        *r = 255; *g = 255; *b = 255;            /* Fn key lit while Fn/one-shot layer is active */
+        return 1;
+    }
+    return 0;
+}
+
 static void emit( uint8_t m, uint8_t r, uint8_t g, uint8_t b, uint8_t bright )
 {
+    (void)status_override( m, &r, &g, &b );
     r = scale_bright( r, bright );
     g = scale_bright( g, bright );
     b = scale_bright( b, bright );
@@ -220,6 +250,46 @@ static void render_effect( void )
         return;
     }
 
+    if( eff == 6u )
+    {
+        /* typing trail: held keys stay lit, released keys fade back to colour1 */
+        for( m = 0; m < (int)LIGHT_KEYS; m++ )
+        {
+            uint32_t d = keys_get_depth_matrix( (uint8_t)m );
+            uint8_t lv = trail[ m ];
+            if( d > 80u )
+            {
+                uint32_t rel = d > 1600u ? 1600u : d;
+                uint32_t nl = 200u + ( rel * 55u ) / 1600u;
+                if( nl > lv ) lv = (uint8_t)nl;
+            }
+            else if( lv != 0u )
+            {
+                uint32_t dec = (uint32_t)lv - ( (uint32_t)lv >> 3 ) - 1u;
+                lv = ( dec >= 2u ) ? (uint8_t)dec : 0u;
+            }
+            trail[ m ] = lv;
+            {
+                uint32_t k = ( (uint32_t)lv * (uint32_t)lv * 1600u ) / 65025u;
+                uint8_t r = mix_ch( c1[ 0 ], c2[ 0 ], k );
+                uint8_t g = mix_ch( c1[ 1 ], c2[ 1 ], k );
+                uint8_t b = mix_ch( c1[ 2 ], c2[ 2 ], k );
+                if( d > 80u )
+                {
+                    uint32_t wk = depth_curve( d );
+                    wk = ( wk * 3u ) / 4u;
+                    r = mix_ch( r, 255, wk );
+                    g = mix_ch( g, 255, wk );
+                    b = mix_ch( b, 255, wk );
+                }
+                emit( (uint8_t)m, r, g, b, bright );
+            }
+        }
+        emit( 80, c2[ 0 ] / 2, c2[ 1 ] / 2, c2[ 2 ] / 2, bright );
+        emit( 81, c2[ 0 ] / 2, c2[ 1 ] / 2, c2[ 2 ] / 2, bright );
+        return;
+    }
+
     /* eff == 4: horizontal gradient colour1 -> colour2, pressed keys brighten */
     for( m = 0; m < (int)LIGHT_KEYS; m++ )
     {
@@ -238,6 +308,7 @@ static void render_effect( void )
 void lighting_init( void )
 {
     memset( last_px, 0xFF, sizeof( last_px ) );
+    memset( trail, 0, sizeof( trail ) );
     anim_ms = 0;
     last_now_ms = 0;
     last_render_ms = 0;
@@ -258,6 +329,7 @@ void lighting_invalidate( void )
 {
     /* settings were replaced (profile switch): re-send every LED on the next render */
     memset( last_px, 0xFF, sizeof( last_px ) );
+    memset( trail, 0, sizeof( trail ) );
     live_active = 0;
 }
 
@@ -322,9 +394,14 @@ void lighting_tick( uint32_t now_ms )
 
 void lighting_effect_step( int dir )
 {
-    int e = (int)settings_light_effect + dir;
-    if( e < 0 ) e = 4;
-    if( e > 4 ) e = 0;
+    int e = (int)settings_light_effect;
+    if( e == 5 ) e = ( dir > 0 ) ? -1 : 7;
+    do
+    {
+        e += dir;
+        if( e < 0 ) e = 6;
+        else if( e > 6 ) e = 0;
+    } while( e == 5 );
     settings_light_effect = (uint8_t)e;
     lighting_notify_changed( );
 }

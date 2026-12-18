@@ -33,6 +33,7 @@ static uint16_t last_consumer, last_system;
 static uint8_t  consumer_pending, system_pending;
 static uint8_t  key_prev[ SENSOR_KEYS ];      /* previous poll state for press-edge detection */
 static uint8_t  base_layer;                   /* 0 = Windows layers, 2 = Mac layers (Fn+O / Fn+P) */
+static uint8_t  ui_layer;                     /* last effective layer (held Fn / one-shot), for indicators */
 static uint16_t key_min[ SENSOR_KEYS ];       /* RT: shallowest depth since release */
 static uint16_t key_max[ SENSOR_KEYS ];       /* RT: deepest depth since press */
 static uint8_t  nkro_last[ 18 ];              /* report id 2 + mods + 16-byte usage bitmap */
@@ -305,6 +306,7 @@ void keys_init( void )
     cal_n = 0;
     calibrated = 0;
     base_layer = 0;
+    ui_layer = 0;
     last_scans = 0;
     report_pending = 0;
     nkro_pending = 0;
@@ -454,7 +456,18 @@ void keys_reset_state( void )
     os_layer_arm = 0xFF;
     os_active = 0;
     os_consumed = 0;
+    ui_layer = base_layer;
     combo_reset( );
+}
+
+uint8_t keys_ui_layer( void )
+{
+    return ui_layer;
+}
+
+uint8_t keys_ui_base_layer( void )
+{
+    return base_layer;
 }
 
 int keys_calibrated( void )
@@ -899,6 +912,7 @@ void keys_poll( void )
             fn_layer = os_layer_arm;
         }
     }
+    ui_layer = fn_layer;
 
     /* SOCD / Snap Tap and RS (Rapid Strike) pair resolution on physical key states
      * (combo-blocked keys are inactive). RS compares live Hall depth: the key pressed deeper

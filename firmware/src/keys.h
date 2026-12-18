@@ -10,6 +10,8 @@ void keys_recalibrate( void );          /* restart resting-baseline calibration 
 void keys_reset_state( void );          /* clear pressed/depth state */
 int  keys_calibrated( void );
 int  keys_any_down( void );
+uint8_t keys_ui_layer( void );          /* last effective keymap layer (held Fn / one-shot) */
+uint8_t keys_ui_base_layer( void );     /* 0 Windows or 2 Mac base layer */
 
 /* Guided full-travel calibration: press each key to the bottom and release twice.
  * While active, normal HID output is suppressed; finish() stores per-key range so full

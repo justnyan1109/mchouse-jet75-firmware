@@ -23,7 +23,8 @@ typedef struct
     uint8_t  light_speed;
     uint8_t  light_c1[ 3 ];
     uint8_t  light_c2[ 3 ];
-    uint8_t  light_pad[ 2 ];
+    uint8_t  light_flags;                        /* former light_pad[0]: status indicator overlay */
+    uint8_t  light_pad;
     uint8_t  light_perkey[ SETTINGS_KEYS ][ 3 ];
     uint8_t  key_mode[ SETTINGS_KEYS ];
     uint8_t  rt_down[ SETTINGS_KEYS ];
@@ -44,6 +45,7 @@ typedef struct
 } __attribute__((packed)) settings_blob_t;
 
 typedef char settings_blob_size_check[ ( sizeof( settings_blob_t ) <= BOARD_SETTINGS_FLASH_LEN ) ? 1 : -1 ];
+typedef char settings_blob_v7_size_check[ ( sizeof( settings_blob_t ) == 4072 ) ? 1 : -1 ];
 typedef char settings_combo_size_check[ ( sizeof( settings_combo_t ) == 8 ) ? 1 : -1 ];
 
 /* version 6 layout (advanced keys incl. DKS / tap-dance extras, no combos) for migration */
@@ -191,6 +193,7 @@ uint8_t  settings_light_speed;
 uint8_t  settings_light_c1[ 3 ];
 uint8_t  settings_light_c2[ 3 ];
 uint8_t  settings_light_perkey[ SETTINGS_KEYS ][ 3 ];
+uint8_t  settings_light_flags;
 uint8_t  settings_key_mode[ SETTINGS_KEYS ];
 uint8_t  settings_rt_down[ SETTINGS_KEYS ];
 uint8_t  settings_rt_up[ SETTINGS_KEYS ];
@@ -242,6 +245,7 @@ void settings_defaults( void )
     settings_light_speed = 50;
     settings_light_c1[ 0 ] = 14; settings_light_c1[ 1 ] = 12; settings_light_c1[ 2 ] = 40;
     settings_light_c2[ 0 ] = 0;  settings_light_c2[ 1 ] = 220; settings_light_c2[ 2 ] = 255;
+    settings_light_flags = 0;
     for( i = 0; i < (int)SETTINGS_KEYS; i++ )
     {
         /* pleasant static default: left violet -> right cyan gradient by physical X */
@@ -323,6 +327,7 @@ static int settings_apply_v7( const uint8_t *buf )
     if( settings_light_speed > 100 ) settings_light_speed = 100;
     memcpy( settings_light_c1, b->light_c1, 3 );
     memcpy( settings_light_c2, b->light_c2, 3 );
+    settings_light_flags = b->light_flags & 0x03u;
     memcpy( settings_light_perkey, b->light_perkey, sizeof( settings_light_perkey ) );
     memcpy( settings_key_mode, b->key_mode, sizeof( settings_key_mode ) );
     memcpy( settings_rt_down, b->rt_down, sizeof( settings_rt_down ) );
@@ -612,6 +617,7 @@ static uint32_t settings_build_blob( void )
     b->light_speed = settings_light_speed;
     memcpy( b->light_c1, settings_light_c1, 3 );
     memcpy( b->light_c2, settings_light_c2, 3 );
+    b->light_flags = settings_light_flags & 0x03u;
     memcpy( b->light_perkey, settings_light_perkey, sizeof( settings_light_perkey ) );
     memcpy( b->key_mode, settings_key_mode, sizeof( settings_key_mode ) );
     memcpy( b->rt_down, settings_rt_down, sizeof( settings_rt_down ) );

@@ -17,13 +17,15 @@ extern uint8_t  settings_keymap[ SETTINGS_LAYERS ][ SETTINGS_KEYS ][ 3 ];
 extern uint8_t  settings_sensor_mode;
 
 /* ---- lighting ---- */
-#define SETTINGS_LIGHT_EFFECTS 6      /* 0 static, 1 reactive, 2 rainbow wave, 3 breathing, 4 gradient, 5 off */
+#define SETTINGS_LIGHT_EFFECTS 7      /* 0 static, 1 reactive, 2 rainbow wave, 3 breathing, 4 gradient, 5 off, 6 trail */
 extern uint8_t  settings_light_effect;
 extern uint8_t  settings_light_brightness;   /* 0..100 */
 extern uint8_t  settings_light_speed;        /* 0..100 */
 extern uint8_t  settings_light_c1[ 3 ];      /* base / primary colour */
 extern uint8_t  settings_light_c2[ 3 ];      /* active / secondary colour */
 extern uint8_t  settings_light_perkey[ SETTINGS_KEYS ][ 3 ]; /* static effect per-key colours (matrix index) */
+/* status indicator overlay flags: bit0 Caps Lock key, bit1 Fn key while layer held */
+extern uint8_t  settings_light_flags;
 
 /* ---- per-key trigger / rapid trigger (indexed by physical scan index, same as act/rel/range) ---- */
 #define SETTINGS_RT_OFF        0      /* normal hysteresis act/rel */

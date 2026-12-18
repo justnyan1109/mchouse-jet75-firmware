@@ -19,8 +19,9 @@
  *   0x39 GET_SENSOR_MODE -> [2]=mode (0 precise/raw, 1 balanced, 2 quiet)
  *   0x3A SET_SENSOR_MODE -> req[1]=mode (RAM only; save with 0x35)
  *   0x3B GET_LEDSTATS -> [2..5]=frames u32, [6..9]=i2c errors u32
- *   0x40 GET_LIGHTING -> [2]=effect, [3]=brightness, [4]=speed, [5..7]=c1 RGB, [8..10]=c2 RGB, [11]=effects count
+ *   0x40 GET_LIGHTING -> [2]=effect, [3]=brightness, [4]=speed, [5..7]=c1 RGB, [8..10]=c2 RGB, [11]=effects count, [12]=status flags
  *   0x41 SET_LIGHTING -> req[1]=effect, [2]=brightness, [3]=speed, [4..6]=c1, [7..9]=c2 (deferred save)
+ *   0x49 SET_LIGHT_FLAGS -> req[1]=flags (bit0 Caps Lock key indicator, bit1 Fn key indicator; deferred save)
  *   0x42 GET_LIGHT_PERKEY -> req[1]=first matrix idx, req[2]=count (<=20) -> count x RGB (3 bytes at resp[2..])
  *   0x43 SET_LIGHT_PERKEY -> req[1]=first, req[2]=count, req[3]=pad, req[4..]=count x RGB (deferred save)
  *   0x44 GET_TRIGGER -> req[1]=first scan idx, req[2]=count (<=12) -> count x {mode, rt_down, rt_up, dz_top, dz_bottom}
@@ -349,6 +350,7 @@ void proto_poll( void )
             resp[ 9 ] = settings_light_c2[ 1 ];
             resp[ 10 ] = settings_light_c2[ 2 ];
             resp[ 11 ] = (uint8_t)SETTINGS_LIGHT_EFFECTS;
+            resp[ 12 ] = settings_light_flags;
             break;
         }
         case 0x41:                                  /* SET_LIGHTING (RAM; deferred save by lighting_tick) */
@@ -471,6 +473,13 @@ void proto_poll( void )
             resp[ 2 ] = (uint8_t)( keys_full_cal_active( ) ? 1 : 0 );
             resp[ 3 ] = (uint8_t)keys_full_cal_count( );
             memcpy( resp + 4, mask, 10 );
+            break;
+        }
+        case 0x49:                                  /* SET_LIGHT_FLAGS: status indicator overlay bits */
+        {
+            if( ( req[ 1 ] & (uint8_t)~0x03u ) != 0u ) { resp[ 1 ] = 4; break; }
+            settings_light_flags = req[ 1 ];
+            lighting_notify_changed( );
             break;
         }
         case 0x4A:                                  /* GET_ADV2: extended per-key advanced config */
