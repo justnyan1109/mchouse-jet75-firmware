@@ -56,6 +56,7 @@
 #include "lighting.h"
 #include "api/api_time.h"
 #include "api/api_system.h"
+#include "macros.h"
 
 #define PROTO_REPORT_SIZE   64u
 #define PROTO_PING_LEN      56u
@@ -524,6 +525,62 @@ void proto_poll( void )
                 settings_adv_hold[ k ][ 2 ] = p[ 5 ];
                 settings_adv_time[ k ] = p[ 6 ];
             }
+            break;
+        }
+        case 0x56:                                  /* MACRO_GET_CHUNK: [slot, off_lo, off_hi, len] -> raw macro_def bytes */
+        {
+            uint8_t slot = req[ 1 ];
+            uint16_t off = (uint16_t)( req[ 2 ] | ( (uint16_t)req[ 3 ] << 8 ) );
+            uint8_t len = req[ 4 ];
+            const uint8_t *raw;
+            if( slot >= MACROS_SLOTS || len == 0u || len > 60u || off > (uint16_t)MACRO_DEF_SIZE ||
+                (uint32_t)off + len > (uint32_t)MACRO_DEF_SIZE )
+            {
+                resp[ 1 ] = 4;
+                break;
+            }
+            raw = macros_slot_raw( slot );
+            memcpy( resp + 2, raw + off, len );
+            break;
+        }
+        case 0x57:                                  /* MACRO_SET_CHUNK: [slot, off_lo, off_hi, len, data...] (RAM only, max 59) */
+        {
+            uint8_t slot = req[ 1 ];
+            uint16_t off = (uint16_t)( req[ 2 ] | ( (uint16_t)req[ 3 ] << 8 ) );
+            uint8_t len = req[ 4 ];
+            if( slot >= MACROS_SLOTS || len == 0u || len > 59u || off > (uint16_t)MACRO_DEF_SIZE ||
+                (uint32_t)off + len > (uint32_t)MACRO_DEF_SIZE ||
+                macros_chunk_write( slot, off, req + 5, len ) != 0 )
+            {
+                resp[ 1 ] = 4;
+            }
+            break;
+        }
+        case 0x58:                                  /* MACRO_SAVE: validate all slots + write blob to flash */
+        {
+            if( macros_validate_all( ) != 0 ) resp[ 1 ] = 4;
+            else if( macros_save( ) != 0 ) resp[ 1 ] = 3;
+            break;
+        }
+        case 0x59:                                  /* MACRO_PLAY_ONCE: [slot] preview/test */
+        {
+            uint8_t slot = req[ 1 ];
+            if( slot >= MACROS_SLOTS || macros_slot_raw( slot )[ 0 ] == 0u ) resp[ 1 ] = 4;
+            else macros_once( slot );
+            break;
+        }
+        case 0x5A:                                  /* MACRO_STOP: stop all macro playback */
+        {
+            macros_stop_all( );
+            break;
+        }
+        case 0x5B:                                  /* MACRO_CAPS: capabilities */
+        {
+            resp[ 2 ] = (uint8_t)MACROS_SLOTS;
+            resp[ 3 ] = (uint8_t)MACROS_MAX_STEPS;
+            resp[ 4 ] = (uint8_t)( MACRO_DEF_SIZE & 0xFF );
+            resp[ 5 ] = (uint8_t)( ( MACRO_DEF_SIZE >> 8 ) & 0xFF );
+            resp[ 6 ] = (uint8_t)MACROS_NAME_LEN;
             break;
         }
         case 0x60:                                  /* INJECT_KBD: full injected keyboard state */

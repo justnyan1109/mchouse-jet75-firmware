@@ -15,6 +15,7 @@
 #include "settings.h"
 #include "lighting.h"
 #include "api/api_time.h"
+#include "macros.h"
 #include "keys.h"
 
 static uint16_t key_base[ SENSOR_KEYS ];
@@ -52,6 +53,7 @@ static uint8_t  mt_state[ SENSOR_KEYS ];      /* 0 idle, 1 pending, 2 hold, 3 ta
 static uint32_t mt_t0[ SENSOR_KEYS ];
 static uint32_t mt_tap_until[ SENSOR_KEYS ];
 static uint8_t  mt_tap[ SENSOR_KEYS ][ 3 ];
+static int8_t   macro_held[ SENSOR_KEYS ];    /* hold-mode macro slot owned by physical key, -1 none */
 
 /* host-injected HID state, merged with physical input */
 static uint8_t  inj_mods;
@@ -199,6 +201,7 @@ void keys_init( void )
         key_min[ i ] = 0;
         key_max[ i ] = 0;
         cal_sum[ i ] = 0;
+        macro_held[ i ] = -1;
     }
     cal_n = 0;
     calibrated = 0;
@@ -239,11 +242,13 @@ void keys_recalibrate( void )
         mt_tap_until[ i ] = 0;
         memset( mt_tap[ i ], 0, 3 );
         cal_sum[ i ] = 0;
+        macro_held[ i ] = -1;
     }
     cal_n = 0;
     calibrated = 0;
     cal_full_active = 0;
     seq_counter = 0;
+    macros_stop_all( );
 }
 
 void keys_full_cal_start( void )
@@ -311,6 +316,7 @@ int keys_full_cal_finish( void )
 void keys_reset_state( void )
 {
     int i;
+    macros_stop_all( );
     for( i = 0; i < (int)SENSOR_KEYS; i++ )
     {
         key_down[ i ] = 0;
@@ -322,6 +328,7 @@ void keys_reset_state( void )
         mt_tap_until[ i ] = 0;
         key_depth[ i ] = 0;
         key_filt[ i ] = key_base[ i ];
+        macro_held[ i ] = -1;
     }
 }
 
@@ -580,6 +587,19 @@ void keys_poll( void )
         {
             a = settings_keymap[ base_layer ][ m ];
         }
+        if( a[ 0 ] == 0x60 )
+        {
+            /* macro action: [0x60, slot, mode] */
+            uint8_t slot = a[ 1 ];
+            if( slot < MACROS_SLOTS && !key_prev[ i ] )
+            {
+                uint8_t mode = a[ 2 ];
+                if( mode == MACRO_MODE_TOGGLE ) macros_toggle( slot );
+                else if( mode == MACRO_MODE_ONCE ) macros_once( slot );
+                else { macros_hold( slot, 1 ); macro_held[ i ] = (int8_t)slot; }
+            }
+            continue;
+        }
         if( a[ 0 ] == 0x10 )
         {
             mods |= a[ 1 ];
@@ -632,6 +652,16 @@ void keys_poll( void )
                 /* one-shot action on press edge */
                 handle_special( a[ 1 ] );
             }
+        }
+    }
+
+    /* stop hold-mode macros whose physical key is no longer active (released or SOCD-cancelled) */
+    for( i = 0; i < (int)SENSOR_KEYS; i++ )
+    {
+        if( macro_held[ i ] >= 0 && !active[ i ] )
+        {
+            macros_hold( (uint8_t)macro_held[ i ], 0 );
+            macro_held[ i ] = -1;
         }
     }
 
@@ -718,6 +748,33 @@ void keys_poll( void )
     }
     if( consumer == 0 ) consumer = inj_consumer;
     if( system == 0 ) system = inj_system;
+
+    /* macro player: advance steps and merge active macro outputs into this report */
+    {
+        uint8_t macro_bitmap[ 16 ];
+        uint16_t macro_consumer = 0, macro_system = 0;
+        memset( macro_bitmap, 0, sizeof( macro_bitmap ) );
+        macros_tick( api_time_ms( ) );
+        macros_merge_kbd( &mods, macro_bitmap, &macro_consumer, &macro_system );
+        for( int u = 1; u < 128; u++ )
+        {
+            if( macro_bitmap[ u >> 3 ] & ( 1u << ( u & 7 ) ) )
+            {
+                int dup = 0;
+                for( int k = 0; k < nusages; k++ )
+                {
+                    if( all_usages[ k ] == (uint8_t)u ) dup = 1;
+                }
+                if( !dup && nusages < 128 )
+                {
+                    all_usages[ nusages++ ] = (uint8_t)u;
+                    if( nkeys < 6 ) keys[ nkeys++ ] = (uint8_t)u;
+                }
+            }
+        }
+        if( consumer == 0 ) consumer = macro_consumer;
+        if( system == 0 ) system = macro_system;
+    }
     memcpy( key_prev, key_down, sizeof( key_prev ) );
 
     uint8_t report[ 8 ];
@@ -804,24 +861,43 @@ void keys_poll( void )
         }
     }
 
-    /* injected mouse report id 5 on EP4: buttons + relative X/Y/Wheel (int8 each) */
-    if( inj_mouse_dirty || inj_mouse_buttons != last_mouse_buttons )
+    /* injected + macro mouse report id 5 on EP4: buttons + relative X/Y/Wheel (int8 each) */
     {
-        int32_t dx = inj_dx, dy = inj_dy, wh = inj_wheel;
-        if( dx > 127 ) dx = 127; else if( dx < -127 ) dx = -127;
-        if( dy > 127 ) dy = 127; else if( dy < -127 ) dy = -127;
-        if( wh > 127 ) wh = 127; else if( wh < -127 ) wh = -127;
-        uint8_t mrep[ 5 ];
-        mrep[ 0 ] = 5;
-        mrep[ 1 ] = inj_mouse_buttons;
-        mrep[ 2 ] = (uint8_t)(int8_t)dx;
-        mrep[ 3 ] = (uint8_t)(int8_t)dy;
-        mrep[ 4 ] = (uint8_t)(int8_t)wh;
-        if( hid_ext_send( mrep, 5 ) == 0 )
+        uint8_t macro_mouse_buttons = 0;
+        int32_t mdx = 0, mdy = 0, mw = 0;
+        macros_get_mouse( &macro_mouse_buttons, &mdx, &mdy, &mw );
+        if( mdx || mdy || mw )
         {
-            inj_dx -= dx; inj_dy -= dy; inj_wheel -= wh;
-            last_mouse_buttons = inj_mouse_buttons;
-            if( inj_dx == 0 && inj_dy == 0 && inj_wheel == 0 ) inj_mouse_dirty = 0;
+            inj_dx += mdx;
+            inj_dy += mdy;
+            inj_wheel += mw;
+            if( inj_dx > 2048 ) inj_dx = 2048;
+            if( inj_dx < -2048 ) inj_dx = -2048;
+            if( inj_dy > 2048 ) inj_dy = 2048;
+            if( inj_dy < -2048 ) inj_dy = -2048;
+            if( inj_wheel > 512 ) inj_wheel = 512;
+            if( inj_wheel < -512 ) inj_wheel = -512;
+            inj_mouse_dirty = 1;
+        }
+        uint8_t out_buttons = (uint8_t)( inj_mouse_buttons | macro_mouse_buttons );
+        if( inj_mouse_dirty || out_buttons != last_mouse_buttons )
+        {
+            int32_t dx = inj_dx, dy = inj_dy, wh = inj_wheel;
+            if( dx > 127 ) dx = 127; else if( dx < -127 ) dx = -127;
+            if( dy > 127 ) dy = 127; else if( dy < -127 ) dy = -127;
+            if( wh > 127 ) wh = 127; else if( wh < -127 ) wh = -127;
+            uint8_t mrep[ 5 ];
+            mrep[ 0 ] = 5;
+            mrep[ 1 ] = out_buttons;
+            mrep[ 2 ] = (uint8_t)(int8_t)dx;
+            mrep[ 3 ] = (uint8_t)(int8_t)dy;
+            mrep[ 4 ] = (uint8_t)(int8_t)wh;
+            if( hid_ext_send( mrep, 5 ) == 0 )
+            {
+                inj_dx -= dx; inj_dy -= dy; inj_wheel -= wh;
+                last_mouse_buttons = out_buttons;
+                if( inj_dx == 0 && inj_dy == 0 && inj_wheel == 0 ) inj_mouse_dirty = 0;
+            }
         }
     }
 }

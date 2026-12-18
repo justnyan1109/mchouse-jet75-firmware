@@ -26,6 +26,7 @@
 #include "proto.h"
 #include "sensor.h"
 #include "settings.h"
+#include "macros.h"
 #include "keys.h"
 #include "leds.h"
 #include "lighting.h"
@@ -72,6 +73,7 @@ int main( void )
     api_time_init( );
 
     settings_init( );
+    macros_init( );
     sensor_init( );
     keys_init( );
     leds_init( );
