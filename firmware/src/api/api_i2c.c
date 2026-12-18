@@ -35,7 +35,8 @@ void api_i2c_init( const api_i2c_cfg_t *cfg )
     I2C_DeInit( cfg->inst );
     ii.I2C_ClockSpeed = cfg->speed_hz;
     ii.I2C_Mode = I2C_Mode_I2C;
-    ii.I2C_DutyCycle = I2C_DutyCycle_2;
+    /* Stock 0xb348 stores 0x40000000 (Mode=0, DutyCycle=0x4000 = 16:9 fast mode). */
+    ii.I2C_DutyCycle = I2C_DutyCycle_16_9;
     ii.I2C_OwnAddress1 = (uint16_t)( (uint16_t)cfg->own_addr7 << 1 );
     ii.I2C_Ack = I2C_Ack_Enable;
     ii.I2C_AcknowledgedAddress = I2C_AcknowledgedAddress_7bit;
@@ -70,10 +71,8 @@ int api_i2c_write( uint8_t addr7, const uint8_t *buf, uint16_t len )
     for( i = 0; i < len; i++ )
     {
         I2C_SendData( s_i2c, buf[ i ] );
-        /* Stock 0xb384 waits for BTF (MASTER_BYTE_TRANSMITTED), not just TXE:
-         * waiting only for TXE leaves the last byte in flight when STOP is
-         * generated, so the tail of every transfer (mask values, frame data)
-         * was being truncated/aborted by the LED controllers. */
+        /* Stock 0xb384 waits for BTF (MASTER_BYTE_TRANSMITTED) after every byte
+         * before sending the next byte or STOP. */
         if( i2c_wait( I2C_EVENT_MASTER_BYTE_TRANSMITTED ) != 0 )
         {
             I2C_GenerateSTOP( s_i2c, ENABLE );

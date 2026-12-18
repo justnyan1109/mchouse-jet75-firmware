@@ -251,20 +251,16 @@ static int send_chunk( uint8_t bank, uint8_t chunk )
 }
 
 /* Call from main loop. Sends at most one chunk (~0.7 ms) per call; alternates banks.
- * Mirrors stock 0xaf4a: after the 0xFD commit of a bank wait 10 ms before the next
- * bank/frame transfer, giving the LED controllers time to latch the frame. */
+ * Mirrors stock 0xb1d2 wrapper: before chunk 0 of a bank frame the controller receives
+ * an extra C5FF / 00FE pair, then 0xacd2's 18 chunks, then the 0x00FD commit. */
 void leds_service( void )
 {
-    static uint32_t ready_ms;
+    static uint8_t need_prefix;
     if( !tx_active )
     {
         /* pick a dirty bank (prefer the one that has waited longer = alternate) */
         static uint8_t prefer;
         uint8_t b;
-        if( (int32_t)( api_time_ms( ) - ready_ms ) < 0 )
-        {
-            return;
-        }
         if( !frame_dirty[ prefer ] && !frame_dirty[ prefer ^ 1u ] )
         {
             return;
@@ -274,6 +270,18 @@ void leds_service( void )
         tx_bank = b;
         tx_chunk = 0;
         tx_active = 1;
+        need_prefix = 1;
+    }
+
+    if( need_prefix )
+    {
+        uint8_t a = bank_addr( tx_bank );
+        if( led_write16( a, 0xC5FFu ) != 0 || led_write16( a, 0x00FEu ) != 0 )
+        {
+            return;                     /* retry next call */
+        }
+        need_prefix = 0;
+        return;                         /* continue with chunk 0 on the next call */
     }
 
     if( send_chunk( tx_bank, tx_chunk ) == 0 )
@@ -286,7 +294,6 @@ void leds_service( void )
         {
             frame_dirty[ tx_bank ] = 0;
             frames_sent++;
-            ready_ms = api_time_ms( ) + 10u;
         }
         tx_active = 0;
     }
