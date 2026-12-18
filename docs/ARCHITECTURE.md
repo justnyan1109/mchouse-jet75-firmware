@@ -15,7 +15,7 @@
                   v                 v                  v           HTTP JSON API
         +---------+------+  +-------+--------+  +------+-------+   + web panel
         | keys.c         |  | lighting.c     |  | settings.c   |   | (WebView2 /
-        | depth/trigger  |  | effects/live   |  | blob v5 flash|   |  browser)
+        | depth/trigger  |  | effects/live   |  | blob v6 flash|   |  browser)
         | layers/actions |  | deferred save  |  | defaults     |
         | RT/adv keys    |  +-------+--------+  +------+-------+   + Lua 5.4
         | HID injection  |          |                  |             scripts
@@ -42,8 +42,8 @@ All chip/peripheral register access is concentrated in `src/api/` (see
 
 1. `api_system_watchdog_feed()`
 2. `sensor_task()` — one ADC bank step / collect DMA results and filter
-3. `keys_poll()` — compute depths, triggers, advanced keys, layers, tick/merge the macro
-   player, send HID reports on change
+3. `keys_poll()` — compute depths, triggers, one-shot mods/layers, DKS stages, Auto-Shift,
+   Tap-Dance and other advanced keys, tick/merge the macro player, send HID reports on change
 4. `leds_service()` — send at most one LED I2C chunk
 5. `lighting_tick(now)` — render effect frame if due, deferred settings save
 6. Trial-boot confirmation / USB enumeration deadline check
@@ -82,10 +82,11 @@ image boots into the app after the `succRom` handshake.
 
 - **App image**: `0x08005000..0x080200FF` (code+data up to `0x1B100` bytes; info page at
   `0x1B000` offset; flag chunk at `0x1B100` offset).
-- **Settings blob**: `0x08028000`, length `0xC00` (12 pages), magic `J75S`, versioned (v5:
-  thresholds, keymap, lighting, per-key RT, advanced keys), CRC32, defaults written on first
-  boot or invalid blob. Deferred lighting saves and explicit SAVE/RESET commands commit RAM →
-  flash.
+- **Settings blob**: `0x08028000`, length `0x1000` (16 pages), magic `J75S`, versioned (v6:
+  thresholds, keymap, lighting, per-key RT, advanced keys incl. DKS thresholds/actions and
+  Tap-Dance tap2/tap3 actions; struct size 3944 bytes), CRC32, defaults written on first boot
+  or invalid blob; older blobs (v2..v5) migrate automatically. Deferred lighting saves and
+  explicit SAVE/RESET commands commit RAM → flash.
 - **Macro blob**: `0x0802A000`, length `0x1000` (16 pages), magic `J75M` version 1, CRC32;
   8 slots × 276-byte `macro_def_t` (count, 16-byte name, 32 × 8-byte steps). Loaded at boot
   by `macros_init()`; RAM slots are written by chunked `0x57` commands and committed by `0x58`.

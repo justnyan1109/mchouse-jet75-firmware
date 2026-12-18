@@ -20,12 +20,17 @@ and cfgd changes go into `CHANGELOG.md`.
   CRC32 blob at `0x0802A000` (`0x56..0x5B`), keymap action `0x60`, cfgd step editor + JSON API
   + keymap binding, `tools/macro_cli.py` CLI. Remaining nice-to-haves: live recording and
   JSON import/export in the panel.
-- DKS (dual-key select), RS/LT, Tap-Dance, Combos/chords, Auto-Shift, One-Shot layers/mods.
-- Profile slots (per-key profile switching) with cfgd UI.
+- **Advanced keys 2.0** (implemented on `main`, unreleased): DKS / Dynamic Keystroke (up to 4
+  depth stages with release hysteresis), Auto-Shift (hold = Shift + key), One-Shot
+  modifiers / Fn layer for the next key, Tap-Dance (1/2/3 taps + hold). Settings blob v6
+  (`0x1000` bytes at `0x08028000`, v5 auto-migrates), protocol `0x4A/0x4B` (`GET_ADV2`/
+  `SET_ADV2`), cfgd editor + API; config readback and reboot persistence verified, physical
+  key-feel testing still pending.
+- Remaining for 0.2: RS/LT pairs, Combos/chords, profile slots (per-key profile switching)
+  with cfgd UI; optional macro live recording/import-export in the panel.
 
 ### 0.3 — Analog & lighting extras
-- Two-stage actuation (different actions at two depths), custom depth curves, virtual analog
-  axis (HID gamepad/mouse from key depth).
+- Custom depth curves per switch, virtual analog axis (HID gamepad/mouse from key depth).
 - More lighting effects/zones, status indicators (Caps/Fn/Win/Layer) via RGB.
 - Host-fed effects (audio/CPU/temperature) using existing Lua + live colour API.
 

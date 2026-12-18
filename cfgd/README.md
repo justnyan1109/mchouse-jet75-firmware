@@ -41,8 +41,9 @@ cfgd.exe [--port 8756] [--bind 127.0.0.1] [--profile jet75ii|<path.json>] [--web
   trial-флаг `bf=0|1`, PING, чтение flash/RAM (hex-дамп), кнопки «Перезагрузить» и
   «Войти в загрузчик», подсказки по API;
 * `keys` — живая матрица 80 клавиш (глубина 0..1600 в реальном времени, подсветка нажатых),
-  выбор клавиши и редактирование `act`/`rel`/`range` с сохранением во flash, кнопки
-  «Калибровать покой» и «Сбросить настройки»;
+  выбор клавиши и редактирование `act`/`rel`/`range`, Rapid Trigger/мёртвых зон и доп. функций
+  (Toggle, Mod-Tap, SOCD, DKS, Auto-Shift, One-Shot, Tap-Dance) с сохранением во flash, кнопки
+  «Калибровать покой», «Калибровать полный ход» и «Сбросить настройки»;
 * `keymap` — редактор 4 слоёв: выбор слоя, сетка 80 клавиш, редактор действия (HID-клавиша с
   модификаторами, медиа-код Consumer, System, Fn→слой, встроенный макрос со слотом и режимом,
   прозрачная), «Захватить с клавиатуры» (копирует действие физической клавиши со слоя 0),
@@ -57,8 +58,8 @@ cfgd.exe [--port 8756] [--bind 127.0.0.1] [--profile jet75ii|<path.json>] [--web
 | Метод | Путь | Тело/параметры | Ответ |
 |---|---|---|---|
 | GET | `/api/keys/state` | — | `{"ok":true,"calibrated":true,"settings_ok":true,"scans":N,"depths":[80×u16],"values":[80×u16]}` |
-| GET | `/api/keys/config` | — | `{"ok":true,"defaults":{act,rel,range},"keys":[{"index":i,"act":..,"rel":..,"range":..}×80]}` |
-| POST | `/api/keys/config` | `{"index":0,"act":300,"rel":120,"range":1850}` или `{"items":[...]}` | сохраняет во flash |
+| GET | `/api/keys/config` | — | `{"ok":true,"defaults":{...},"keys":[{"index":i,"act":..,"rel":..,"range":..,"mode":..,"rt_down":..,"adv_type":..,"adv_partner":..,"adv_mode":..,"adv_hold":[mods,usage],"adv_time":мс,"adv_dks_thr":[4],"adv_dks_actions":[[mods,usage]×4],"adv_tap2":[mods,usage],"adv_tap3":[mods,usage]}×80]}` |
+| POST | `/api/keys/config` | `{"index":0,"act":300,"rel":120,"range":1850,...}` или `{"items":[...]}` (поля `adv_*` см. ниже) | сохраняет во flash |
 | POST | `/api/keys/calibrate` | `{}` | перезапуск калибровки покоя (baseline) |
 | POST | `/api/keys/reset` | `{}` | стоковые дефолты (пороги + 4 слоя) + сохранение |
 | POST | `/api/keys/mode` | `{"mode":0|1|2}` | режим точности: 0 = точный/raw (без фильтра и мёртвой зоны), 1 = баланс (EMA 1/2 + deadzone 5), 2 = тихий (EMA 1/4 + deadzone 8); сохраняется во flash |
@@ -78,7 +79,9 @@ cfgd.exe [--port 8756] [--bind 127.0.0.1] [--profile jet75ii|<path.json>] [--web
 
 **Калибровка полного хода**: `POST /api/keys/fullcal/start` запускает сессию (ввод с клавиатуры отключается), `GET /api/keys/fullcal` → `{ok, active, done, keys:[80×0/1]}` (готовность по каждой клавише после двух полных нажатий с отпусканием), `POST /api/keys/fullcal/finish` применяет `range` для откалиброванных клавиш (полный ход = 1600) и сохраняет во flash. В панели — кнопка «Калибровать полный ход» и баннер прогресса на вкладке «Клавиши».
 
-**Доп. клавиши** (в `GET/POST /api/keys/config`, поля `adv_type`: 0 нет, 1 Toggle, 2 Mod-Tap, 3 SOCD; `adv_partner` — scan-индекс парной клавиши, `adv_mode`: 0 последнее нажатие / 1 отмена обоих / 2 приоритет этой клавиши; `adv_hold` — `[mods, usage]` для удержания Mod-Tap; `adv_time` — порог в мс). В панели на «Клавишах» — блок «Дополнительная функция клавиши»; Toggle/Mod-Tap/SOCD отображаются бейджами `TGL/MT/SOCD` на раскладке.
+**Доп. клавиши 2.0** (в `GET/POST /api/keys/config`): `adv_type`: 0 нет, 1 Toggle, 2 Mod-Tap, 3 SOCD, 4 DKS, 5 Auto-Shift, 6 One-Shot, 7 Tap-Dance; `adv_partner` — scan-индекс парной клавиши SOCD, `adv_mode`: 0 последнее нажатие / 1 отмена обоих / 2 приоритет этой клавиши; `adv_hold` — `[mods, usage]` для удержания Mod-Tap и Tap-Dance; `adv_time` — порог удержания / окно между тапами в мс (хранится в единицах по 10 мс); `adv_dks_thr` — 4 порога DKS в 0.1 мм (0..40, 0 = ступень выключена); `adv_dks_actions` — 4 действия DKS `[mods, usage]` (HID usage + маска модификаторов); `adv_tap2`, `adv_tap3` — действия `[mods, usage]` для двойного/тройного нажатия Tap-Dance.
+
+Поведение: **DKS (Dynamic Keystroke)** — каждая включённая ступень срабатывает при достижении глубины Холла `thr × 0.1 мм` и отпускается при подъёме на 0.04 мм ниже порога; действия ступеней складываются, базовый триггер act/rel для DKS-клавиши не используется. **Auto-Shift** — удержание дольше `adv_time` отправляет действие клавиши с добавленным LShift, короткое нажатие — обычное действие после отпускания (вывод задерживается до решения «tap/hold»). **One-Shot** — короткое нажатие «взводит» модификатор (действие раскладки `0x10` с ненулевыми mods) или Fn-слой (`0xF0,0xFF,layer`) на следующую физическую клавишу, удержание работает как обычная клавиша; нажатие другой клавиши во время удержания One-Shot отменяет взвод. **Tap-Dance** — 1 нажатие = действие из раскладки, 2 быстрых = `adv_tap2`, 3 = `adv_tap3`, удержание дольше `adv_time` = `adv_hold`; то же `adv_time` служит окном ожидания между нажатиями, поэтому одиночный/двойной тап отправляется после его истечения. В панели на «Клавишах» — блок «Дополнительная функция клавиши» с редакторами всех типов; на раскладке — бейджи `TGL/MT/SOCD/DKS/AS/OS/TD`. Бинарный формат протокола (`0x4A/0x4B`) — в `docs/PROTOCOL.md`.
 
 **Триггеры / Rapid Trigger** (`GET/POST /api/keys/config`): к полям `act`, `rel`, `range` добавлены `mode` (0 обычный, 1 Rapid Trigger, 2 непрерывный RT), `rt_down` и `rt_up` (дистанции RT, 0.01 мм), `dz_top` и `dz_bottom` (мёртвые зоны, 0.01 мм). В панели на вкладке «Клавиши» — блок «Режим срабатывания» с полями в миллиметрах.
 
@@ -190,13 +193,15 @@ curl -s -X POST http://127.0.0.1:8756/api/raw  -H 'Content-Type: application/jso
 ## Настройки прошивки во flash
 
 Пороги (`act`, `rel`, `range` ×80), 4 слоя раскладки (80×3 байта), подсветка с per-key цветами,
-per-key Rapid Trigger/мёртвые зоны и доп. клавиши (Toggle/Mod-Tap/SOCD) хранятся в регионе
-`0x08028000` (`0xC00` байт = 12 страниц, CRC32, magic `J75S`, текущая версия блоба v5). При первом
-запуске с невалидным блоком прошивка записывает дефолты (act=416, rel=149, range=1850, раскладка
-и подсветка по умолчанию). Команды протокола: `0x30/0x31 GET/SET_KEYCFG`,
-`0x32/0x33 GET/SET_KEYMAP`, `0x35 SAVE_SETTINGS`, `0x36 RESET_SETTINGS`, `0x37 RECALIBRATE`,
-`0x38 GET_KEYSTATE`, `0x40/0x41 GET/SET_LIGHTING`, `0x42/0x43 GET/SET_LIGHT_PERKEY`,
-`0x44/0x45 GET/SET_TRIGGER`, `0x50 LIVE_SET`, `0x54/0x55 GET/SET_ADV`.
+per-key Rapid Trigger/мёртвые зоны и доп. клавиши (Toggle/Mod-Tap/SOCD/DKS/Auto-Shift/One-Shot/
+Tap-Dance) хранятся в регионе `0x08028000` (`0x1000` байт = 16 страниц, CRC32, magic `J75S`,
+текущая версия блоба v6, размер структуры 3944 Б; v5 и более старые блоки мигрируют автоматически
+с сохранением настроек). При первом запуске с невалидным блоком прошивка записывает дефолты
+(act=416, rel=149, range=1850, раскладка и подсветка по умолчанию). Команды протокола:
+`0x30/0x31 GET/SET_KEYCFG`, `0x32/0x33 GET/SET_KEYMAP`, `0x35 SAVE_SETTINGS`,
+`0x36 RESET_SETTINGS`, `0x37 RECALIBRATE`, `0x38 GET_KEYSTATE`, `0x40/0x41 GET/SET_LIGHTING`,
+`0x42/0x43 GET/SET_LIGHT_PERKEY`, `0x44/0x45 GET/SET_TRIGGER`, `0x4A/0x4B GET/SET_ADV2`
+(расширенные поля DKS/Tap-Dance), `0x50 LIVE_SET`, `0x54/0x55 GET/SET_ADV`.
 
 Встроенные макросы лежат отдельным блоком: `0x0802A000` (`0x1000` байт = 16 страниц, magic
 `J75M` v1, CRC32, 8 слотов × 276 байт). Команды `0x56..0x5B`; сброс настроек (`0x36`) макросы

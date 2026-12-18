@@ -40,9 +40,11 @@ values are little-endian unless noted.
 | `0x46` | FULLCAL_START | — | start guided full-travel calibration (typing suppressed) |
 | `0x47` | FULLCAL_FINISH | — | apply ranges + save; [2] calibrated count |
 | `0x48` | GET_FULLCAL | — | [2] active, [3] done count, [4..13] 10-byte done mask |
+| `0x4A` | GET_ADV2 | first u8, count u8 (≤3) | count × 16 B `{dks_thr[4], dks_key[4][mods,usage], tap2[mods,usage], tap3[mods,usage]}` |
+| `0x4B` | SET_ADV2 | first, count (≤3), pad, count × 16 B | extended advanced keys (DKS/Tap-Dance); RAM only; save `0x35` |
 | `0x50` | LIVE_SET | first, count (≤20), count × RGB | host live colours (matrix idx), 1 s timeout |
 | `0x54` | GET_ADV | first u8, count u8 (≤8) | count × `{type, partner, mode, hold[3], time10ms}` |
-| `0x55` | SET_ADV | first, count, pad, count × 7 B | advanced keys (Toggle/Mod-Tap/SOCD); RAM only; save `0x35` |
+| `0x55` | SET_ADV | first, count, pad, count × 7 B | advanced keys (type 0..7); RAM only; save `0x35` |
 | `0x56` | MACRO_GET_CHUNK | slot u8, off u16, len u8 (1..60) | len raw `macro_def_t` bytes from offset `off` |
 | `0x57` | MACRO_SET_CHUNK | slot u8, off u16, len u8 (1..59), len data bytes | write chunk into RAM macro slot; save with `0x58` |
 | `0x58` | MACRO_SAVE | — | validate all slots, write macro blob to flash, verify CRC |
@@ -91,6 +93,45 @@ Slots are validated before `0x58` (count ≤ 32, known ops/flags/usage ranges); 
 stored at `0x0802A000` with magic `'J75M'`, version 1, CRC32. `cfgd` exposes the same slots
 as JSON steps: `key{down,usage,mods}`, `delay{ms}`, `consumer/system{down,usage}`,
 `mouse{buttons?,dx?,dy?,wheel?}`, `end`.
+
+## Advanced keys 2.0 (`0x4A`/`0x4B`, settings blob v6)
+
+`GET_ADV`/`SET_ADV` keep the 7-byte core record per scan key:
+`{type, partner, mode, hold[3], time10ms}`. `type`: 0 none, 1 Toggle, 2 Mod-Tap, 3 SOCD,
+4 DKS, 5 Auto-Shift, 6 One-Shot, 7 Tap-Dance. `hold[3]` is a 3-byte keymap action (Mod-Tap and
+Tap-Dance hold), `time10ms` is the hold threshold / tap window in 10 ms units (1..255; cfgd
+exposes milliseconds).
+
+`GET_ADV2`/`SET_ADV2` carry the 16-byte extension per key:
+- offset 0..3: `dks_thr[4]` — DKS stage thresholds in 0.1 mm units (0..40, 0 = stage off);
+- offset 4..11: `dks_key[4][2]` — `[mods, usage]` HID keyboard action per DKS stage;
+- offset 12..13: `tap2[2]`, offset 14..15: `tap3[2]` — `[mods, usage]` for double/triple tap.
+
+`GET_ADV2` request `first, count` (count ≤ 3) returns `count × 16` bytes at `resp[2..]`;
+`SET_ADV2` request `first, count, pad, count × 16` bytes is RAM-only (save with `0x35`) and
+rejects thresholds > 40 with status 4.
+
+Behavior:
+- `type 4` **DKS (Dynamic Keystroke)**: each enabled stage (threshold > 0, non-empty action)
+  activates when live depth reaches `thr × 0.1 mm` and releases 0.04 mm below it; stage actions
+  are keyboard HID actions and may stack. Evaluated directly from Hall depth, independent of the
+  base act/rel trigger.
+- `type 5` **Auto-Shift**: holding the key for at least `time` sends the key's resolved keymap
+  action with LShift added (keyboard actions; other action types fall back to the unshifted
+  action while held); a shorter tap emits the normal action after release. Output is delayed
+  until the tap/hold decision.
+- `type 6` **One-Shot**: a tap arms the keymap action's modifier mask (`0x10` with non-zero
+  mods) or Fn layer (`0xF0,0xFF,layer`) for the next physical key; holding works normally; any
+  other key press while the One-Shot key is held cancels the tap-arm. Armed modifiers apply only
+  while the consuming key is held; an armed layer applies from the next key press until it is
+  released (held Fn keeps priority).
+- `type 7` **Tap-Dance**: 1 tap = resolved keymap action, 2 taps = `tap2`, 3 taps = `tap3`,
+  hold ≥ `time` = `hold[3]`; `time` is also the inter-tap window, so single/double taps emit
+  after the window expires, triple tap emits immediately on the third release.
+
+The settings blob at `0x08028000` is version 6 (`0x1000` bytes = 16 pages, struct size 3944);
+v5 is migrated automatically at boot with all previous settings preserved. The macro blob at
+`0x0802A000` stays separate and unaffected.
 
 ## Flash layout / image format
 

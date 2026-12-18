@@ -17,6 +17,22 @@ All notable changes to this project are documented here. The format follows
   keyboard, save+preview once, stop; keymap editor type «Макрос» with slot and mode selector;
   API `GET /api/macros`, `POST /api/macro`, `POST /api/macro/play`, `POST /api/macro/stop`.
 - `tools/macro_cli.py`: caps/info/get/set/play/stop over the vendor HID protocol.
+- Advanced keys 2.0 (settings blob v6, `0x1000` bytes = 16 pages at `0x08028000`, automatic
+  v5→v6 migration preserving thresholds/keymap/lighting/RT/advanced keys):
+  - DKS / Dynamic Keystroke: up to 4 depth stages (0.1 mm thresholds, 0.04 mm release
+    hysteresis) with keyboard HID actions (usage + modifiers) per stage;
+  - Auto-Shift: hold ≥ threshold sends the key's resolved action with LShift; delayed output
+    so short taps emit only the normal key;
+  - One-Shot modifiers and Fn layers: tap arms the keymap action for the next physical key,
+    hold works normally, non-one-shot presses while held cancel the arm;
+  - Tap-Dance: 1 tap = keymap action, 2 taps = tap2, 3 taps = tap3, hold = hold action, with
+    the threshold also serving as inter-tap window;
+  - cfgd keys editor: new «Дополнительная функция» options with DKS stage rows, Auto-Shift /
+    One-Shot descriptions, Tap-Dance tap2/tap3 actions and shared hold/time fields; badges
+    `DKS/AS/OS/TD` on the layout; API fields `adv_dks_thr`, `adv_dks_actions`, `adv_tap2`,
+    `adv_tap3` in `GET/POST /api/keys/config`.
+- Firmware protocol commands `0x4A GET_ADV2` / `0x4B SET_ADV2` (16-byte extended per-key
+  records, chunks of 3 keys); `SET_ADV` now accepts advanced types 0..7.
 
 ## [0.1.0] - 2026-12-18
 
