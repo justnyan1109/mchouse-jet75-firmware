@@ -46,7 +46,13 @@
       "set_adv": 85,
       "inject_kbd": 96,
       "inject_consumer": 97,
-      "inject_mouse": 98
+      "inject_mouse": 98,
+      "macro_get_chunk": 86,
+      "macro_set_chunk": 87,
+      "macro_save": 88,
+      "macro_play": 89,
+      "macro_stop": 90,
+      "macro_caps": 91
     },
     "read_max": 48,
     "ping_max": 56
@@ -68,6 +74,7 @@
       "overview",
       "keys",
       "keymap",
+      "macros",
       "lighting",
       "mouse",
       "scripts",

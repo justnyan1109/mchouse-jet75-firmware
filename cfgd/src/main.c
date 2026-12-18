@@ -13,6 +13,7 @@
 #include "profile.h"
 #include "proto.h"
 #include "mouse.h"
+#include "macros.h"
 #include "lua_engine.h"
 #include "util.h"
 
@@ -265,7 +266,8 @@ static void api_status( http_req_t *r )
     sb_puts( &j, "}},\"endpoints\":[\"/api/status\",\"/api/info\",\"/api/profile\",\"/api/ping\","
                  "\"/api/read\",\"/api/raw\",\"/api/reboot\",\"/api/enter_boot\","
                  "\"/api/keys/state\",\"/api/keys/config\",\"/api/keys/calibrate\",\"/api/keys/reset\","
-                 "\"/api/keys/save\",\"/api/keymap\"],"
+                 "\"/api/keys/save\",\"/api/keymap\",\"/api/macros\",\"/api/macro\"," 
+                 "\"/api/macro/play\",\"/api/macro/stop\"],"
                  "\"auth\":\"header X-CFGD-Token: <token> or ?token=<token> (token.txt next to cfgd.exe)\"}" );
     http_reply_json( r, 200, j.p );
     sb_free( &j );
@@ -1091,6 +1093,121 @@ static void api_inject_mouse( http_req_t *r )
     } while( guard < 200 && ( dx || dy || wheel ) );
     if( rc != 0 ) { reply_proto_fail( r, rc ); return; }
     http_reply_json( r, 200, "{\"ok\":true}" );
+}
+
+/* ---------- onboard keyboard macros API (8 slots, 32 steps, 276-byte packed defs) ---------- */
+static int macro_get_caps( const profile_t *pf, int *slots, int *max_steps, int *def_size, int *name_len )
+{
+    int rc = proto_macro_caps( pf, slots, max_steps, def_size, name_len );
+    if( rc != 0 ) return rc;
+    if( *slots < 1 || *slots > 16 || *max_steps < 1 || *max_steps > CFGD_MACRO_MAX_STEPS ||
+        *def_size != CFGD_MACRO_DEF_SIZE || *name_len < 1 || *name_len > CFGD_MACRO_NAME_LEN )
+    {
+        return -100;
+    }
+    return 0;
+}
+
+static void macro_reply_fail( http_req_t *r, int rc )
+{
+    if( rc == -100 ) http_reply_error( r, 502, "unsupported keyboard macro format" );
+    else reply_proto_fail( r, rc );
+}
+
+static void api_macros_get( http_req_t *r )
+{
+    app_t *app = (app_t *)r->user;
+    const profile_t *pf = &app->profile;
+    int slots = 0, max_steps = 0, def_size = 0, name_len = 0;
+    int rc = macro_get_caps( pf, &slots, &max_steps, &def_size, &name_len );
+    if( rc != 0 ) { macro_reply_fail( r, rc ); return; }
+    uint8_t raw[ CFGD_MACRO_DEF_SIZE ];
+    sb_t j;
+    sb_init( &j );
+    sb_printf( &j, "{\"ok\":true,\"caps\":{\"slots\":%d,\"max_steps\":%d,\"def_size\":%d,\"name_len\":%d},\"slots\":[",
+               slots, max_steps, def_size, name_len );
+    for( int slot = 0; slot < slots; slot++ )
+    {
+        rc = proto_macro_read_slot( pf, slot, def_size, raw );
+        if( rc != 0 ) break;
+        if( slot ) sb_puts( &j, "," );
+        macro_append_slot_json( &j, slot, raw, max_steps, name_len );
+    }
+    if( rc != 0 )
+    {
+        sb_free( &j );
+        macro_reply_fail( r, rc );
+        return;
+    }
+    sb_puts( &j, "]}" );
+    http_reply_json( r, 200, j.p );
+    sb_free( &j );
+}
+
+static void api_macro_post( http_req_t *r )
+{
+    app_t *app = (app_t *)r->user;
+    const profile_t *pf = &app->profile;
+    const jval_t *j = body_json( r );
+    if( !j ) { http_reply_error( r, 400, "invalid JSON body" ); return; }
+    int slot = (int)j_int( j_get( j, "slot" ), -1 );
+    const char *name = j_str( j_get( j, "name" ), "" );
+    const jval_t *steps = j_get( j, "steps" );
+    int slots = 0, max_steps = 0, def_size = 0, name_len = 0;
+    int rc = 0;
+    uint8_t raw[ CFGD_MACRO_DEF_SIZE ];
+    char err[ 160 ];
+    err[ 0 ] = 0;
+    rc = macro_get_caps( pf, &slots, &max_steps, &def_size, &name_len );
+    if( rc == 0 && ( slot < 0 || slot >= slots ) )
+    {
+        json_free( (jval_t *)j );
+        http_reply_error( r, 400, "bad 'slot'" );
+        return;
+    }
+    if( rc == 0 &&
+        macro_build_from_json( steps, name, max_steps, name_len, raw, err, sizeof( err ) ) != 0 )
+    {
+        json_free( (jval_t *)j );
+        sb_t b;
+        sb_init( &b );
+        sb_puts( &b, "{\"ok\":false,\"error\":" );
+        sb_put_json_str( &b, err[ 0 ] ? err : "bad macro" );
+        sb_puts( &b, "}" );
+        http_reply_json( r, 400, b.p );
+        sb_free( &b );
+        return;
+    }
+    json_free( (jval_t *)j );
+    if( rc != 0 ) { macro_reply_fail( r, rc ); return; }
+    rc = proto_macro_write_slot( pf, slot, def_size, raw );
+    if( rc != 0 ) { macro_reply_fail( r, rc ); return; }
+    sb_t b;
+    sb_init( &b );
+    sb_printf( &b, "{\"ok\":true,\"saved\":true,\"slot\":%d}", slot );
+    http_reply_json( r, 200, b.p );
+    sb_free( &b );
+}
+
+static void api_macro_play( http_req_t *r )
+{
+    app_t *app = (app_t *)r->user;
+    const jval_t *j = body_json( r );
+    if( !j ) { http_reply_error( r, 400, "invalid JSON body" ); return; }
+    int slot = (int)j_int( j_get( j, "slot" ), -1 );
+    json_free( (jval_t *)j );
+    if( slot < 0 || slot > 255 ) { http_reply_error( r, 400, "bad 'slot'" ); return; }
+    int rc = proto_macro_play( &app->profile, slot );
+    if( rc != 0 ) { reply_proto_fail( r, rc ); return; }
+    http_reply_json( r, 200, "{\"ok\":true,\"playing\":true}" );
+}
+
+static void api_macro_stop( http_req_t *r )
+{
+    app_t *app = (app_t *)r->user;
+    int rc = proto_macro_stop( &app->profile );
+    if( rc != 0 ) { reply_proto_fail( r, rc ); return; }
+    http_reply_json( r, 200, "{\"ok\":true,\"playing\":false}" );
 }
 
 /* ---------- mouse API (MCHOSE A7 Ultra, independent HID device) ---------- */
@@ -2125,6 +2242,10 @@ int main( int argc, char **argv )
         { "POST", "/api/inject/kbd",        api_inject_kbd },
         { "POST", "/api/inject/consumer",   api_inject_consumer },
         { "POST", "/api/inject/mouse",      api_inject_mouse },
+        { "GET",  "/api/macros",            api_macros_get },
+        { "POST", "/api/macro",             api_macro_post },
+        { "POST", "/api/macro/play",        api_macro_play },
+        { "POST", "/api/macro/stop",        api_macro_stop },
         { "GET",  "/api/mouse",             api_mouse_get },
         { "POST", "/api/mouse/dpi",         api_mouse_dpi },
         { "POST", "/api/mouse/rate",        api_mouse_rate },

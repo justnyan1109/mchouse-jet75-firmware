@@ -252,3 +252,18 @@ footer { padding: 12px 22px 18px; text-align: center; }
 .mmac-step .mmac-n { width: 1.8em; text-align: right; color: #7d8590; font-size: 12px; }
 .mmac-step .mmac-label { flex: 1 1 auto; }
 .mmac-step button.small { padding: 2px 7px; min-width: 0; }
+
+/* keyboard macro editor */
+.kmac-steps { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 10px; }
+.kmac-empty { color: var(--muted); font-size: 12px; padding: 6px 0; }
+.kmac-step { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+.kmac-idx { font-family: var(--mono); color: var(--muted); min-width: 26px; font-size: 12px; }
+.kmac-op { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); min-width: 62px; }
+.kmac-fields { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: 1 1 320px; min-width: 260px; }
+.kmac-fields select { min-width: 140px; max-width: 320px; }
+.kmac-fields input[type=number] { width: 82px; }
+.kmac-fields label { color: var(--text); font-size: 12px; }
+.kmac-mods { display: inline-flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.kmac-mods label { font-size: 11px; gap: 3px; color: var(--text); white-space: nowrap; }
+.kmac-actions { display: flex; gap: 4px; margin-left: auto; }
+.kmac-actions button { padding: 3px 8px; font-size: 12px; }

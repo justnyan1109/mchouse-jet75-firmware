@@ -106,6 +106,12 @@ int profile_load( const char *path, profile_t *pf, char *err, size_t err_sz )
     pf->cmd_inject_kbd = (uint8_t)j_u32( j_get( cmds, "inject_kbd" ), 0x60 );
     pf->cmd_inject_consumer = (uint8_t)j_u32( j_get( cmds, "inject_consumer" ), 0x61 );
     pf->cmd_inject_mouse = (uint8_t)j_u32( j_get( cmds, "inject_mouse" ), 0x62 );
+    pf->cmd_macro_get_chunk = (uint8_t)j_u32( j_get( cmds, "macro_get_chunk" ), 0x56 );
+    pf->cmd_macro_set_chunk = (uint8_t)j_u32( j_get( cmds, "macro_set_chunk" ), 0x57 );
+    pf->cmd_macro_save = (uint8_t)j_u32( j_get( cmds, "macro_save" ), 0x58 );
+    pf->cmd_macro_play = (uint8_t)j_u32( j_get( cmds, "macro_play" ), 0x59 );
+    pf->cmd_macro_stop = (uint8_t)j_u32( j_get( cmds, "macro_stop" ), 0x5A );
+    pf->cmd_macro_caps = (uint8_t)j_u32( j_get( cmds, "macro_caps" ), 0x5B );            
     pf->read_max = (int)j_u32( j_get( pr, "read_max" ), (uint32_t)( pf->report_size - 16 ) );
     pf->ping_max = (int)j_u32( j_get( pr, "ping_max" ), (uint32_t)( pf->report_size - 8 ) );
     if( pf->read_max < 1 || pf->read_max > pf->report_size - 2 ) pf->read_max = pf->report_size - 2;

@@ -581,6 +581,79 @@ int proto_inject_mouse( const profile_t *pf, uint8_t buttons, int dx, int dy, in
     return resp[ 1 ] == 0 ? 0 : -5;
 }
 
+int proto_macro_caps( const profile_t *pf, int *slots, int *max_steps, int *def_size, int *name_len )
+{
+    uint8_t resp[ 512 ];
+    int rc = proto_xfer( pf, pf->cmd_macro_caps, NULL, 0, resp, pf->report_size );
+    if( rc != 0 ) return rc;
+    if( resp[ 1 ] != 0 ) return -5;
+    if( slots ) *slots = resp[ 2 ];
+    if( max_steps ) *max_steps = resp[ 3 ];
+    if( def_size ) *def_size = resp[ 4 ] | ( resp[ 5 ] << 8 );
+    if( name_len ) *name_len = resp[ 6 ];
+    return 0;
+}
+
+int proto_macro_read_slot( const profile_t *pf, int slot, int def_size, uint8_t *out )
+{
+    if( slot < 0 || slot > 255 || def_size < 1 || def_size > 276 || !out ) return -4;
+    for( int off = 0; off < def_size; )
+    {
+        int n = def_size - off;
+        if( n > 60 ) n = 60;
+        uint8_t args[ 4 ];
+        args[ 0 ] = (uint8_t)slot;
+        args[ 1 ] = (uint8_t)( off & 0xFF );
+        args[ 2 ] = (uint8_t)( ( off >> 8 ) & 0xFF );
+        args[ 3 ] = (uint8_t)n;
+        uint8_t resp[ 512 ];
+        int rc = proto_xfer( pf, pf->cmd_macro_get_chunk, args, 4, resp, pf->report_size );
+        if( rc != 0 ) return rc;
+        if( resp[ 1 ] != 0 ) return -5;
+        memcpy( out + off, resp + 2, (size_t)n );
+        off += n;
+    }
+    return 0;
+}
+
+int proto_macro_write_slot( const profile_t *pf, int slot, int def_size, const uint8_t *raw )
+{
+    if( slot < 0 || slot > 255 || def_size < 1 || def_size > 276 || !raw ) return -4;
+    for( int off = 0; off < def_size; )
+    {
+        int n = def_size - off;
+        if( n > 59 ) n = 59;
+        uint8_t args[ 64 ];
+        args[ 0 ] = (uint8_t)slot;
+        args[ 1 ] = (uint8_t)( off & 0xFF );
+        args[ 2 ] = (uint8_t)( ( off >> 8 ) & 0xFF );
+        args[ 3 ] = (uint8_t)n;
+        memcpy( args + 4, raw + off, (size_t)n );
+        uint8_t resp[ 512 ];
+        int rc = proto_xfer( pf, pf->cmd_macro_set_chunk, args, 4 + n, resp, pf->report_size );
+        if( rc != 0 ) return rc;
+        if( resp[ 1 ] != 0 ) return -5;
+        off += n;
+    }
+    return simple_cmd( pf, pf->cmd_macro_save );
+}
+
+int proto_macro_play( const profile_t *pf, int slot )
+{
+    if( slot < 0 || slot > 255 ) return -4;
+    uint8_t args[ 1 ];
+    args[ 0 ] = (uint8_t)slot;
+    uint8_t resp[ 512 ];
+    int rc = proto_xfer( pf, pf->cmd_macro_play, args, 1, resp, pf->report_size );
+    if( rc != 0 ) return rc;
+    return resp[ 1 ] == 0 ? 0 : -5;
+}
+
+int proto_macro_stop( const profile_t *pf )
+{
+    return simple_cmd( pf, pf->cmd_macro_stop );
+}
+
 int proto_fullcal_start( const profile_t *pf )
 {
     return simple_cmd( pf, pf->cmd_fullcal_start );

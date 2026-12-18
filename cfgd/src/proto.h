@@ -82,6 +82,13 @@ int proto_inject_kbd( const profile_t *pf, uint8_t mods, const uint8_t bitmap[ 1
 int proto_inject_consumer( const profile_t *pf, uint16_t consumer, uint16_t system );
 int proto_inject_mouse( const profile_t *pf, uint8_t buttons, int dx, int dy, int wheel );
 
+/* Onboard keyboard macros (chunked slot read/write + flash save + preview playback) */
+int proto_macro_caps( const profile_t *pf, int *slots, int *max_steps, int *def_size, int *name_len );
+int proto_macro_read_slot( const profile_t *pf, int slot, int def_size, uint8_t *out );
+int proto_macro_write_slot( const profile_t *pf, int slot, int def_size, const uint8_t *raw );
+int proto_macro_play( const profile_t *pf, int slot );
+int proto_macro_stop( const profile_t *pf );
+
 int proto_cmd_save( const profile_t *pf );
 int proto_cmd_reset( const profile_t *pf );
 int proto_cmd_recalibrate( const profile_t *pf );

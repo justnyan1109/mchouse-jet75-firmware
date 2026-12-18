@@ -57,6 +57,12 @@ typedef struct
     uint8_t cmd_inject_kbd;
     uint8_t cmd_inject_consumer;
     uint8_t cmd_inject_mouse;
+    uint8_t cmd_macro_get_chunk;
+    uint8_t cmd_macro_set_chunk;
+    uint8_t cmd_macro_save;
+    uint8_t cmd_macro_play;
+    uint8_t cmd_macro_stop;
+    uint8_t cmd_macro_caps;
     int read_max;
     int ping_max;
 

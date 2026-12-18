@@ -14,7 +14,7 @@ $env:PATH = (Split-Path $Gcc) + ";" + $env:PATH
 $src = @(
     "src\main.c", "src\http.c", "src\json.c", "src\util.c",
     "src\profile.c", "src\proto.c", "src\browser.c", "src\webview_win.c", "src\hid_win.c",
-    "src\mouse.c", "src\lua_engine.c"
+    "src\mouse.c", "src\macros.c", "src\lua_engine.c"
 )
 $lua = Get-ChildItem "third_party\lua\*.c" | ForEach-Object { "third_party\lua\" + $_.Name }
 $args = @("-O2", "-g", "-std=gnu99", "-Wall", "-Wextra", "-Wno-unused-parameter",

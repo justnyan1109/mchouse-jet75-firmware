@@ -247,6 +247,7 @@
                 <option value="30">Медиа-клавиша (Consumer)</option>
                 <option value="40">Системная (System: Power/Sleep/Wake)</option>
                 <option value="f0">Fn (удерживать слой)</option>
+                <option value="60">Макрос (встроенный, слот 0..7)</option>
                 <option value="none">Нет / прозрачная (0x10,0,0)</option>
               </select>
             </label>
@@ -287,6 +288,21 @@
               </label>
             </div>
 
+            <div id="km-macro-box" hidden>
+              <label class="field">Слот макроса
+                <select id="km-macro-slot"></select>
+              </label>
+              <label class="field">Режим запуска
+                <select id="km-macro-mode">
+                  <option value="0">Удержание — циклично, пока клавиша нажата</option>
+                  <option value="1">Переключатель — нажатие вкл/выкл</option>
+                  <option value="2">Один раз — по нажатию</option>
+                </select>
+              </label>
+              <div class="muted small mono" id="km-macro-preview">—</div>
+              <div class="muted small">Сами шаги макроса редактируются на вкладке «Макросы».</div>
+            </div>
+
             <div class="row wrap">
               <button id="km-apply" class="primary">Применить и сохранить</button>
               <button id="km-capture">Захватить с клавиатуры</button>
@@ -299,6 +315,52 @@
               поддерживаются даже сочетания вроде Ctrl+W или F5 — окно не реагирует на них как браузер.</div>
           </div>
         </div>
+      </div>
+    </section>
+
+    <!-- ======================= MACROS ======================= -->
+    <section id="page-macros" class="page" hidden>
+      <div class="card">
+        <div class="row wrap">
+          <label class="field" style="margin-top:0">Слот
+            <select id="kmac-slot" style="min-width:230px"></select>
+          </label>
+          <label class="field" style="margin-top:0">Название
+            <input id="kmac-name" maxlength="16" placeholder="до 16 байт" style="width:190px">
+          </label>
+          <button id="kmac-new">Очистить</button>
+          <button id="kmac-save" class="primary">Сохранить в клавиатуру</button>
+          <button id="kmac-play">Проверить (1 раз)</button>
+          <button id="kmac-stop">Стоп</button>
+        </div>
+        <div class="row wrap">
+          <button id="kmac-refresh">Обновить из клавиатуры</button>
+          <span id="kmac-status" class="muted small"></span>
+        </div>
+        <p class="muted small">
+          Встроенные макросы клавиатуры: до 8 слотов по 32 шага, название — до 16 байт. Хранятся в самой
+          клавиатуре и работают без cfgd. Привязать макрос к клавише можно на вкладке «Раскладка»:
+          тип действия «Макрос», слот и режим запуска (удержание / переключатель / один раз).
+          «Проверить» сначала сохраняет слот, затем запускает его один раз.
+        </p>
+      </div>
+      <div class="card">
+        <h2>Шаги макроса</h2>
+        <div id="kmac-steps" class="kmac-steps"></div>
+        <div class="row wrap">
+          <button id="kmac-add-key">+ Клавиша</button>
+          <button id="kmac-add-delay">+ Пауза</button>
+          <button id="kmac-add-media">+ Медиа</button>
+          <button id="kmac-add-sys">+ Система</button>
+          <button id="kmac-add-mouse">+ Мышь</button>
+        </div>
+        <p class="muted small">
+          «Клавиша»: «Нажатие» = true отправляет клавишу с модификаторами, false — отпускает её
+          (указывайте те же модификаторы, что и при нажатии). Для Ctrl+C нужны два шага: нажатие
+          (usage 0x06, LCtrl) и отпускание (usage 0x06, LCtrl). «Мышь»: кнопки задаются маской
+          (1 — левая, 2 — правая, 4 — средняя, 8 — назад, 16 — вперёд), dx/dy — смещение за шаг
+          (−128…127), wheel — прокрутка (−128…127). Пустые поля «Мыши» не отправляются.
+        </p>
       </div>
     </section>
 

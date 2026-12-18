@@ -3,7 +3,7 @@ CC      ?= cc
 CFLAGS  ?= -O2 -g -std=gnu99 -Wall -Wextra -Wno-unused-parameter -Ithird_party/lua
 LDFLAGS ?=
 
-SRC := src/main.c src/http.c src/json.c src/util.c src/profile.c src/proto.c src/browser.c src/mouse.c src/lua_engine.c
+SRC := src/main.c src/http.c src/json.c src/util.c src/profile.c src/proto.c src/browser.c src/mouse.c src/macros.c src/lua_engine.c
 LUA_SRC := $(wildcard third_party/lua/*.c)
 ifneq (,$(findstring MINGW,$(shell uname -s 2>/dev/null)))
   SRC += src/hid_win.c src/webview_win.c

@@ -41,6 +41,7 @@
       0x66: 'Power', 0x6F: 'Brightness+', 0x70: 'Brightness-', 0x81: 'Power', 0x82: 'Sleep', 0x83: 'Wake', 0xE2: 'Mute',
       0xB5: 'NextTrack', 0xB6: 'PrevTrack', 0xCD: 'Play/Pause', 0xE9: 'Volume+', 0xEA: 'Volume-'
     });
+    for (let i = 0; i < 12; i++) USAGE[0x68 + i] = 'F' + (13 + i);
   })();
   const MODBITS = [[0x01, 'LCtrl'], [0x02, 'LShift'], [0x04, 'LAlt'], [0x08, 'LGUI'],
                    [0x10, 'RCtrl'], [0x20, 'RShift'], [0x40, 'RAlt'], [0x80, 'RGUI']];
@@ -144,6 +145,11 @@
       if (x === 0xFF) return 'Fn → слой ' + (y + 1);
       return 'Fn-код 0x' + x.toString(16).toUpperCase().padStart(2, '0');
     }
+    if (t === 0x60) {
+      const nm = (typeof kmacSlotName === 'function') ? kmacSlotName(x) : '';
+      const mn = y === 1 ? 'вкл/выкл' : (y === 2 ? '1 раз' : 'удерж.');
+      return 'Макрос ' + x + (nm ? ' «' + nm + '»' : '') + ' · ' + mn;
+    }
     if (t === 0 && x === 0 && y === 0) return '—';
     return '0x' + t.toString(16).toUpperCase().padStart(2, '0') + ':' + x + ':' + y;
   }
@@ -163,8 +169,9 @@
     scripts: [], scParams: [], scCurrent: '', scriptsTimer: null, scRunning: false,
     mouse: null, mbtnKey: {}, mouseKeyCapture: -1,
     macros: {}, macroEditBtn: 3, macroEdit: null, macroKeyCapture: false, combo: null,
+    kmac: null, kmacSlot: 0, kmacSlots: [], kmacCaps: { slots: 8, max_steps: 32, name_len: 16 },
     selKey: -1, selLayer: 0, selMapKey: -1,
-    editor: { type: 0x10, mods: 0, usage: 0, media: 0xCD, fnLayer: 1 },
+    editor: { type: 0x10, mods: 0, usage: 0, media: 0xCD, fnLayer: 1, macroSlot: 0, macroMode: 0 },
     captureArmed: false, pollTimer: null, keysTimer: null, activePage: 'overview',
     statusTimer: null,
   };
@@ -279,7 +286,7 @@
   /* ---------- tabs ---------- */
   function setupPages(profile) {
     const pages = (profile.ui && Array.isArray(profile.ui.pages) && profile.ui.pages.length) ? profile.ui.pages : ['overview', 'console'];
-    const titles = { overview: 'Обзор', keys: 'Клавиши', keymap: 'Раскладка', lighting: 'Подсветка', mouse: 'Мышь', scripts: 'Lua-скрипты', console: 'Консоль' };
+    const titles = { overview: 'Обзор', keys: 'Клавиши', keymap: 'Раскладка', macros: 'Макросы', lighting: 'Подсветка', mouse: 'Мышь', scripts: 'Lua-скрипты', console: 'Консоль' };
     const tabs = $('tabs'); tabs.innerHTML = '';
     let first = null;
     pages.forEach((id) => {
@@ -298,11 +305,12 @@
   function selectPage(id) {
     app.activePage = id;
     if (history.replaceState) history.replaceState(null, '', '#' + id);
-    document.body.classList.toggle('wide-layout', id === 'keys' || id === 'keymap' || id === 'lighting');
+    document.body.classList.toggle('wide-layout', id === 'keys' || id === 'keymap' || id === 'macros' || id === 'lighting');
     document.querySelectorAll('.page').forEach((p) => { p.hidden = p.id !== 'page-' + id; });
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.page === id));
     if (id === 'keys') { loadKeysPage(); startKeysPolling(); }
     if (id === 'keymap') { loadKeymapPage(); startKeysPolling(); }
+    if (id === 'macros') { loadMacrosPage(); }
     if (id === 'lighting') { loadLightingPage(); startKeysPolling(); }
     if (id === 'mouse') { loadMousePage(false); }
     if (id === 'scripts') { loadScriptsPage(); }
@@ -760,6 +768,7 @@
     }
   }
   async function loadKeymapPage() {
+    await refreshMacroSlotsCache();
     await ensureLayer(0);
     buildLayerTabs();
     await renderKeymapGrid();
@@ -819,14 +828,34 @@
       box.appendChild(l);
     });
   }
+  function fillKmMacroSlotOptions(selected) {
+    const sel = $('km-macro-slot'); if (!sel) return;
+    const n = (app.kmacCaps && app.kmacCaps.slots) || 8;
+    sel.innerHTML = '';
+    for (let s = 0; s < n; s++) {
+      const o = document.createElement('option'); o.value = String(s);
+      const nm = kmacSlotName(s);
+      o.textContent = 'Слот ' + s + (nm ? ' — ' + nm : '');
+      sel.appendChild(o);
+    }
+    sel.value = String(Math.max(0, Math.min(n - 1, Number(selected) || 0)));
+  }
+  function updateKmMacroPreview() {
+    const slot = Number($('km-macro-slot').value) || 0;
+    const mode = Number($('km-macro-mode').value) || 0;
+    app.editor.macroSlot = slot; app.editor.macroMode = mode;
+    $('km-macro-preview').textContent = actionLabel([0x60, slot, mode]);
+  }
   function readEditorToUi() {
     const e = app.editor;
     $('km-type').value = (e.type === 0x10 && e.mods === 0 && e.usage === 0) ? 'none'
-      : (e.type === 0x10 ? '10' : (e.type === 0x30 ? '30' : (e.type === 0x40 ? '40' : (e.type === 0xF0 ? 'f0' : '10'))));
+      : (e.type === 0x10 ? '10' : (e.type === 0x30 ? '30' : (e.type === 0x40 ? '40' :
+        (e.type === 0xF0 ? 'f0' : (e.type === 0x60 ? '60' : '10')))));
     $('km-kbd-box').hidden = !(e.type === 0x10 && !(e.mods === 0 && e.usage === 0));
     $('km-media-box').hidden = e.type !== 0x30;
     $('km-sys-box').hidden = e.type !== 0x40;
     $('km-fn-box').hidden = e.type !== 0xF0;
+    $('km-macro-box').hidden = e.type !== 0x60;
     if (e.type === 0x10) {
       MODBITS.forEach(([bit]) => { const cb = $('km-mod-' + bit); if (cb) cb.checked = !!(e.mods & bit); });
       $('km-usage').value = String(e.usage || 0);
@@ -841,6 +870,12 @@
     if (e.type === 0xF0) {
       $('km-fn-layer').value = String(e.fnLayer);
     }
+    if (e.type === 0x60) {
+      fillKmMacroSlotOptions(e.macroSlot || 0);
+      $('km-macro-slot').value = String(e.macroSlot || 0);
+      $('km-macro-mode').value = String(e.macroMode || 0);
+      $('km-macro-preview').textContent = actionLabel([0x60, e.macroSlot || 0, e.macroMode || 0]);
+    }
   }
   function editAction(a) {
     const e = app.editor;
@@ -848,6 +883,7 @@
     if (a[0] === 0x30) e.media = (a[1] | (a[2] << 8)) || 0xCD;
     if (a[0] === 0x40) e.system = (a[1] | (a[2] << 8)) || 0x81;
     if (a[0] === 0xF0 && a[1] === 0xFF) e.fnLayer = a[2] || 1;
+    if (a[0] === 0x60) { e.macroSlot = a[1] & 0xFF; e.macroMode = a[2] & 0xFF; }
     readEditorToUi();
   }
   function uiToAction() {
@@ -868,15 +904,23 @@
       return [0x40, u & 0xFF, (u >> 8) & 0xFF];
     }
     if (t === 'f0') return [0xF0, 0xFF, Number($('km-fn-layer').value) || 1];
+    if (t === '60') return [0x60, Number($('km-macro-slot').value) || 0, Number($('km-macro-mode').value) || 0];
     return [0x10, 0, 0];
   }
   function onEditorTypeChange() {
     const t = $('km-type').value;
-    if (t === 'none') { app.editor = { type: 0x10, mods: 0, usage: 0, media: app.editor.media, fnLayer: app.editor.fnLayer }; }
-    else if (t === '10') { if (app.editor.type !== 0x10 || (app.editor.mods === 0 && app.editor.usage === 0)) app.editor = { type: 0x10, mods: app.editor.mods || 0, usage: app.editor.usage || 0x04, media: app.editor.media, fnLayer: app.editor.fnLayer }; }
-    else if (t === '30') { app.editor = { type: 0x30, mods: 0, usage: 0, media: app.editor.media || 0xCD, system: app.editor.system, fnLayer: app.editor.fnLayer }; }
-    else if (t === '40') { app.editor = { type: 0x40, mods: 0, usage: 0, media: app.editor.media, system: app.editor.system || 0x81, fnLayer: app.editor.fnLayer }; }
-    else if (t === 'f0') { app.editor = { type: 0xF0, mods: 0, usage: 0xFF, media: app.editor.media, fnLayer: app.editor.fnLayer || 1 }; }
+    const p = app.editor || {};
+    const base = { media: p.media || 0xCD, fnLayer: p.fnLayer || 1, system: p.system || 0x81,
+                   macroSlot: p.macroSlot || 0, macroMode: p.macroMode || 0 };
+    if (t === 'none') app.editor = Object.assign({ type: 0x10, mods: 0, usage: 0 }, base);
+    else if (t === '10') {
+      const keepPrev = (p.type === 0x10 && (p.mods || p.usage));
+      app.editor = Object.assign({ type: 0x10, mods: keepPrev ? p.mods : 0, usage: keepPrev ? p.usage : 0x04 }, base);
+    }
+    else if (t === '30') app.editor = Object.assign({ type: 0x30, mods: 0, usage: 0 }, base);
+    else if (t === '40') app.editor = Object.assign({ type: 0x40, mods: 0, usage: 0 }, base);
+    else if (t === 'f0') app.editor = Object.assign({ type: 0xF0, mods: 0, usage: 0xFF }, base);
+    else if (t === '60') app.editor = Object.assign({ type: 0x60, mods: 0, usage: 0 }, base);
     readEditorToUi();
   }
   async function applyKeymap() {
@@ -891,6 +935,306 @@
     await renderKeymapGrid(); selectMapKey(i);
     updateKeysCards();
     toast(`Слой ${app.selLayer}, клавиша #${i}: ${actionLabel(a)} — сохранено`);
+  }
+
+  /* ---------- keyboard macros page ---------- */
+  function kmacCap() { return app.kmacCaps || { slots: 8, max_steps: 32, name_len: 16 }; }
+  function kmacSlotName(slot) {
+    const s = app.kmacSlots && app.kmacSlots[slot];
+    return (s && s.name) ? s.name : '';
+  }
+  function kmacSlotOptionLabel(slot) {
+    const s = app.kmacSlots && app.kmacSlots[slot];
+    if (!s) return 'Слот ' + slot;
+    return 'Слот ' + slot + ' — ' + (s.name || 'пусто') + ' (' + (s.count || 0) + ' шаг.)';
+  }
+  function fillKmacSlotSelect(selected) {
+    const sel = $('kmac-slot'); if (!sel) return;
+    const n = kmacCap().slots;
+    sel.innerHTML = '';
+    for (let s = 0; s < n; s++) {
+      const o = document.createElement('option'); o.value = String(s);
+      o.textContent = kmacSlotOptionLabel(s);
+      sel.appendChild(o);
+    }
+    sel.value = String(Math.max(0, Math.min(n - 1, Number(selected) || 0)));
+  }
+  function updateKmacStatus(override) {
+    const el = $('kmac-status'); if (!el) return;
+    if (override) { el.textContent = override; return; }
+    const caps = kmacCap();
+    const saved = app.kmacSlots && app.kmacSlots[app.kmacSlot];
+    el.textContent = `Сохранено в слоте ${app.kmacSlot}: ${saved ? (saved.count + ' шаг.') : '—'} · слотов ${caps.slots}, до ${caps.max_steps} шагов, название до ${caps.name_len} байт`;
+  }
+  function selectKmacSlot(slot) {
+    const caps = kmacCap();
+    if (slot < 0 || slot >= caps.slots) return;
+    app.kmacSlot = slot;
+    const src = (app.kmacSlots && app.kmacSlots[slot]) || { slot, name: '', count: 0, steps: [] };
+    app.kmac = { slot, name: src.name || '', steps: (src.steps || []).map((s) => Object.assign({}, s)) };
+    $('kmac-name').value = app.kmac.name;
+    fillKmacSlotSelect(slot);
+    renderKmacSteps();
+    updateKmacStatus();
+  }
+  async function refreshMacroSlotsCache() {
+    const r = await api('/api/macros');
+    if (r && r.ok) {
+      app.kmacSlots = r.slots || [];
+      if (r.caps) app.kmacCaps = r.caps;
+      return true;
+    }
+    return false;
+  }
+  async function loadMacrosPage() {
+    updateKmacStatus('Чтение макросов из клавиатуры…');
+    const r = await api('/api/macros');
+    if (!r || !r.ok) {
+      const msg = (r && r.error) || 'нет связи';
+      updateKmacStatus('Клавиатура недоступна: ' + msg);
+      return false;
+    }
+    app.kmacSlots = r.slots || [];
+    if (r.caps) app.kmacCaps = r.caps;
+    const caps = kmacCap();
+    app.kmacSlot = Math.max(0, Math.min(caps.slots - 1, app.kmacSlot || 0));
+    selectKmacSlot(app.kmacSlot);
+    return true;
+  }
+  function kmacUsageOptionsHtml(selected) {
+    let h = '<option value="0"' + (selected === 0 ? ' selected' : '') + '>0 — только модификаторы</option>';
+    let found = selected === 0;
+    for (let u = 0x04; u <= 0x73; u++) {
+      if (!USAGE[u]) continue;
+      if (u === selected) found = true;
+      h += '<option value="' + u + '"' + (u === selected ? ' selected' : '') + '>' +
+        usageName(u) + ' (0x' + u.toString(16).padStart(2, '0') + ')</option>';
+    }
+    if (!found) {
+      h += '<option value="' + selected + '" selected>0x' + Number(selected).toString(16).toUpperCase().padStart(2, '0') + '</option>';
+    }
+    return h;
+  }
+  function kmacMediaOptionsHtml(selected) {
+    let h = '', found = false;
+    MEDIA_GROUPS.forEach(([group, items]) => {
+      h += '<optgroup label="' + group + '">';
+      items.forEach(([code, name]) => {
+        if (code === selected) found = true;
+        h += '<option value="' + code + '"' + (code === selected ? ' selected' : '') + '>' + name + ' — ' + hex4(code) + '</option>';
+      });
+      h += '</optgroup>';
+    });
+    if (!found) {
+      h = '<option value="' + selected + '" selected>' + hex4(selected) + ' (другое)</option>' + h;
+    }
+    return h;
+  }
+  function kmacStepFieldsHtml(s) {
+    const op = s.op || 'key';
+    const has = (k) => Object.prototype.hasOwnProperty.call(s, k);
+    if (op === 'key') {
+      const usage = Number(s.usage) || 0, mods = Number(s.mods) || 0;
+      let modsHtml = '';
+      MODBITS.forEach(([bit, name]) => {
+        modsHtml += '<label title="' + name + '"><input type="checkbox" data-field="mods" data-bit="' + bit + '"' +
+          ((mods & bit) ? ' checked' : '') + '>' + name + '</label>';
+      });
+      return '<span class="kmac-op">Клавиша</span>' +
+        '<label><input type="checkbox" data-field="down"' + (s.down !== false ? ' checked' : '') + '> Нажатие</label>' +
+        '<select data-field="usage" title="HID usage">' + kmacUsageOptionsHtml(usage) + '</select>' +
+        '<span class="kmac-mods">' + modsHtml + '</span>';
+    }
+    if (op === 'delay') {
+      const ms = Math.max(0, Math.min(65535, Number(s.ms) || 0));
+      return '<span class="kmac-op">Пауза</span>' +
+        '<input type="number" data-field="ms" min="0" max="65535" step="1" value="' + ms + '"> мс';
+    }
+    if (op === 'consumer') {
+      const usage = Number(s.usage) || 0xCD;
+      return '<span class="kmac-op">Медиа</span>' +
+        '<label><input type="checkbox" data-field="down"' + (s.down !== false ? ' checked' : '') + '> Нажатие</label>' +
+        '<select data-field="usage">' + kmacMediaOptionsHtml(usage) + '</select>';
+    }
+    if (op === 'system') {
+      const usage = Number(s.usage) || 0x81;
+      return '<span class="kmac-op">Система</span>' +
+        '<label><input type="checkbox" data-field="down"' + (s.down !== false ? ' checked' : '') + '> Нажатие</label>' +
+        '<select data-field="usage">' +
+          '<option value="129"' + (usage === 0x81 ? ' selected' : '') + '>Power (0x81)</option>' +
+          '<option value="130"' + (usage === 0x82 ? ' selected' : '') + '>Sleep (0x82)</option>' +
+          '<option value="131"' + (usage === 0x83 ? ' selected' : '') + '>Wake (0x83)</option>' +
+        '</select>';
+    }
+    if (op === 'mouse') {
+      const hasButtons = has('buttons');
+      const mask = hasButtons ? (Number(s.buttons) || 0) : 0;
+      let btns = '';
+      [[1, 'ЛКМ'], [2, 'ПКМ'], [4, 'СКМ'], [8, 'Назад'], [16, 'Вперёд']].forEach(([bit, label]) => {
+        btns += '<label title="' + label + '"><input type="checkbox" data-field="mbtn" data-bit="' + bit + '"' +
+          ((mask & bit) ? ' checked' : '') + (hasButtons ? '' : ' disabled') + '>' + label + '</label>';
+      });
+      const dxv = has('dx') ? String(s.dx) : '';
+      const dyv = has('dy') ? String(s.dy) : '';
+      const wv = has('wheel') ? String(s.wheel) : '';
+      return '<span class="kmac-op">Мышь</span>' +
+        '<label><input type="checkbox" data-field="has_buttons"' + (hasButtons ? ' checked' : '') + '> Кнопки</label>' +
+        '<span class="kmac-mods">' + btns + '</span>' +
+        '<label>dx <input type="number" data-field="dx" min="-128" max="127" step="1" value="' + dxv + '"></label>' +
+        '<label>dy <input type="number" data-field="dy" min="-128" max="127" step="1" value="' + dyv + '"></label>' +
+        '<label>wheel <input type="number" data-field="wheel" min="-128" max="127" step="1" value="' + wv + '"></label>';
+    }
+    return '<span class="kmac-op">Конец</span><span class="muted small">остановить макрос</span>';
+  }
+  function renderKmacSteps() {
+    const box = $('kmac-steps'); if (!box) return;
+    const steps = (app.kmac && app.kmac.steps) || [];
+    if (!steps.length) {
+      box.innerHTML = '<div class="kmac-empty">Макрос пуст — добавьте шаги кнопками ниже.</div>';
+      return;
+    }
+    let h = '';
+    steps.forEach((s, i) => {
+      h += '<div class="kmac-step" data-idx="' + i + '">' +
+        '<span class="kmac-idx">#' + (i + 1) + '</span>' +
+        '<div class="kmac-fields">' + kmacStepFieldsHtml(s) + '</div>' +
+        '<div class="kmac-actions">' +
+          '<button type="button" class="small" data-act="up"' + (i === 0 ? ' disabled' : '') + ' title="Выше">↑</button>' +
+          '<button type="button" class="small" data-act="down"' + (i === steps.length - 1 ? ' disabled' : '') + ' title="Ниже">↓</button>' +
+          '<button type="button" class="small danger" data-act="del" title="Удалить">✕</button>' +
+        '</div></div>';
+    });
+    box.innerHTML = h;
+  }
+  function newKmac() {
+    if (!app.kmac) return;
+    app.kmac.name = ''; app.kmac.steps = [];
+    $('kmac-name').value = '';
+    renderKmacSteps();
+    toast('Поля очищены — нажмите «Сохранить», чтобы записать пустой слот');
+  }
+  function addKmacStep(op) {
+    if (!app.kmac) return;
+    const caps = kmacCap();
+    if (app.kmac.steps.length >= caps.max_steps) {
+      toast('Достигнут предел: ' + caps.max_steps + ' шагов', true);
+      return;
+    }
+    let s;
+    if (op === 'key') s = { op: 'key', down: true, usage: 0x04, mods: 0 };
+    else if (op === 'delay') s = { op: 'delay', ms: 50 };
+    else if (op === 'consumer') s = { op: 'consumer', down: true, usage: 0xCD };
+    else if (op === 'system') s = { op: 'system', down: true, usage: 0x81 };
+    else if (op === 'mouse') s = { op: 'mouse', buttons: 1 };
+    else return;
+    app.kmac.steps.push(s);
+    renderKmacSteps();
+  }
+  function onKmacStepsClick(e) {
+    const btn = e.target.closest('button[data-act]'); if (!btn || !app.kmac) return;
+    const row = btn.closest('.kmac-step');
+    const idx = Number(row && row.dataset.idx);
+    const act = btn.dataset.act, steps = app.kmac.steps;
+    if (!(idx >= 0 && idx < steps.length)) return;
+    if (act === 'del') steps.splice(idx, 1);
+    else if (act === 'up' && idx > 0) { const t = steps[idx - 1]; steps[idx - 1] = steps[idx]; steps[idx] = t; }
+    else if (act === 'down' && idx < steps.length - 1) { const t = steps[idx + 1]; steps[idx + 1] = steps[idx]; steps[idx] = t; }
+    renderKmacSteps();
+  }
+  function onKmacStepsChange(e) {
+    const el = e.target; if (!el || !app.kmac) return;
+    const row = el.closest('.kmac-step'); if (!row) return;
+    const idx = Number(row.dataset.idx), s = app.kmac.steps[idx];
+    if (!s) return;
+    const f = el.dataset.field;
+    if (f === 'down') s.down = !!el.checked;
+    else if (f === 'usage') {
+      const v = Number(el.value) || 0;
+      if (s.op === 'key') s.usage = Math.max(0, Math.min(127, v));
+      else s.usage = Math.max(0, Math.min(65535, v));
+    }
+    else if (f === 'mods') {
+      const bit = Number(el.dataset.bit) || 0;
+      const cur = Number(s.mods) || 0;
+      s.mods = el.checked ? (cur | bit) : (cur & ~bit);
+    }
+    else if (f === 'has_buttons') {
+      if (el.checked) { if (!Object.prototype.hasOwnProperty.call(s, 'buttons')) s.buttons = 0; }
+      else delete s.buttons;
+      renderKmacSteps();
+    }
+    else if (f === 'mbtn') {
+      const bit = Number(el.dataset.bit) || 0;
+      let mask = Object.prototype.hasOwnProperty.call(s, 'buttons') ? (Number(s.buttons) || 0) : 0;
+      mask = el.checked ? (mask | bit) : (mask & ~bit);
+      s.buttons = mask & 0x1F;
+    }
+    else if (f === 'ms' || f === 'dx' || f === 'dy' || f === 'wheel') onKmacStepsInput(e);
+  }
+  function onKmacStepsInput(e) {
+    const el = e.target; if (!el || !app.kmac) return;
+    const row = el.closest('.kmac-step'); if (!row) return;
+    const idx = Number(row.dataset.idx), s = app.kmac.steps[idx];
+    if (!s) return;
+    const f = el.dataset.field;
+    const raw = String(el.value || '').trim();
+    if (f === 'ms') {
+      if (raw === '') { if (e.type === 'change') s.ms = 0; return; }
+      const n = Number(raw);
+      if (!isFinite(n)) return;
+      s.ms = Math.max(0, Math.min(65535, Math.round(n)));
+    }
+    else if (f === 'dx' || f === 'dy' || f === 'wheel') {
+      if (raw === '') { delete s[f]; return; }
+      const n = Number(raw);
+      if (!isFinite(n)) return;
+      s[f] = Math.max(-128, Math.min(127, Math.round(n)));
+    }
+  }
+  function utf8Len(s) {
+    try { return new TextEncoder().encode(String(s || '')).length; }
+    catch (e) { return unescape(encodeURIComponent(String(s || ''))).length; }
+  }
+  async function saveKmac(opts) {
+    const silent = !!(opts && opts.silent);
+    if (!app.kmac) return false;
+    const caps = kmacCap();
+    const name = $('kmac-name').value || '';
+    if (utf8Len(name) > caps.name_len) {
+      toast('Название длиннее ' + caps.name_len + ' байт (кириллица занимает 2 байта на символ)', true);
+      return false;
+    }
+    const slot = app.kmac.slot;
+    const steps = app.kmac.steps.map((s) => Object.assign({}, s));
+    const r = await post('/api/macro', { slot, name, steps });
+    if (!r || !r.ok) {
+      toast('Ошибка сохранения макроса: ' + ((r && r.error) || 'нет связи'), true);
+      return false;
+    }
+    const fresh = await api('/api/macros');
+    if (fresh && fresh.ok) {
+      app.kmacSlots = fresh.slots || [];
+      if (fresh.caps) app.kmacCaps = fresh.caps;
+    } else {
+      app.kmacSlots[slot] = { slot, name, count: steps.length, steps };
+    }
+    app.kmacSlot = slot;
+    selectKmacSlot(slot);
+    if (!silent) toast('Слот ' + slot + ' сохранён в клавиатуру');
+    return true;
+  }
+  async function playKmac() {
+    if (!app.kmac) return;
+    if (!app.kmac.steps.length) { toast('Макрос пуст — добавьте шаги', true); return; }
+    if (!(await saveKmac({ silent: true }))) return;
+    const r = await post('/api/macro/play', { slot: app.kmac.slot });
+    if (!r || !r.ok) { toast('Ошибка запуска макроса: ' + ((r && r.error) || 'нет связи'), true); return; }
+    toast('Слот ' + app.kmac.slot + ' сохранён и запущен один раз');
+  }
+  async function stopKmac() {
+    const r = await post('/api/macro/stop', {});
+    if (!r || !r.ok) { toast('Ошибка остановки: ' + ((r && r.error) || 'нет связи'), true); return; }
+    toast('Макросы остановлены');
   }
 
   /* ---------- lighting page ---------- */
@@ -2027,8 +2371,30 @@
     window.addEventListener('keydown', onComboKeyDown, true);
     window.addEventListener('keyup', onComboKeyUp, true);
     window.addEventListener('blur', () => { if (app.comboCapture) cancelComboCapture(true); });
+    $('km-macro-slot').addEventListener('change', updateKmMacroPreview);
+    $('km-macro-mode').addEventListener('change', updateKmMacroPreview);
     $('btn-keymap-refresh').addEventListener('click', async () => { app.keymap = {}; await loadKeymapPage(); toast('Раскладка перечитана'); });
     $('btn-keymap-reset').addEventListener('click', doResetSettings);
+
+    /* keyboard macros page */
+    $('kmac-slot').addEventListener('change', () => selectKmacSlot(Number($('kmac-slot').value)));
+    $('kmac-name').addEventListener('input', () => { if (app.kmac) app.kmac.name = $('kmac-name').value; });
+    $('kmac-new').addEventListener('click', newKmac);
+    $('kmac-save').addEventListener('click', () => saveKmac({}));
+    $('kmac-play').addEventListener('click', playKmac);
+    $('kmac-stop').addEventListener('click', stopKmac);
+    $('kmac-refresh').addEventListener('click', async () => {
+      const ok = await loadMacrosPage();
+      if (ok) toast('Макросы перечитаны из клавиатуры');
+    });
+    $('kmac-add-key').addEventListener('click', () => addKmacStep('key'));
+    $('kmac-add-delay').addEventListener('click', () => addKmacStep('delay'));
+    $('kmac-add-media').addEventListener('click', () => addKmacStep('consumer'));
+    $('kmac-add-sys').addEventListener('click', () => addKmacStep('system'));
+    $('kmac-add-mouse').addEventListener('click', () => addKmacStep('mouse'));
+    $('kmac-steps').addEventListener('click', onKmacStepsClick);
+    $('kmac-steps').addEventListener('change', onKmacStepsChange);
+    $('kmac-steps').addEventListener('input', onKmacStepsInput);
   }
 
   async function init() {
