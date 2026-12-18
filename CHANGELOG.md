@@ -88,6 +88,14 @@ All notable changes to this project are documented here. The format follows
   80-action array, validates each `[type,a,b]` as 0..255, writes the layer to keyboard flash via
   `/api/keymap` and refreshes the grid/editor/key cards.
 
+### Fixed
+- LED transport / dark backlight: `api_i2c_write` now waits for
+  `I2C_EVENT_MASTER_BYTE_TRANSMITTED` (BTF, as stock `0xb384` does) after each byte instead of
+  TXE-only. Generating STOP while the last byte was still in flight truncated/misaligned every
+  LED config, on-mask and frame write, leaving the controllers' on-mask zeroed and the LEDs
+  dark even though frames/ACKs counted cleanly. `leds_service` also adds the stock 10 ms latch
+  cooldown after each bank's `0xFD` commit.
+
 ## [0.1.0] - 2026-12-18
 
 First public release candidate.
