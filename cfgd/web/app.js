@@ -1030,6 +1030,38 @@
     toast(`Слой ${app.selLayer}, клавиша #${i}: ${actionLabel(a)} — сохранено`);
   }
 
+  /* ---------- keymap JSON export / import (selected layer) ---------- */
+  async function kmJsonExport() {
+    await ensureLayer(app.selLayer);
+    const actions = app.keymap[app.selLayer] || [];
+    $('km-json').value = JSON.stringify({ layer: app.selLayer, actions: actions.map((a) => [a[0], a[1], a[2]]) }, null, 1);
+    toast('JSON слоя ' + app.selLayer + ' готов');
+  }
+  async function kmJsonImport() {
+    let data;
+    try { data = JSON.parse($('km-json').value || ''); }
+    catch (e) { toast('Некорректный JSON: ' + e.message, true); return; }
+    const arr = Array.isArray(data) ? data : (data && Array.isArray(data.actions) ? data.actions : null);
+    if (!arr || arr.length !== 80) { toast('Ожидается 80 действий: {"layer":N,"actions":[[type,a,b] ... 80]}', true); return; }
+    const actions = [];
+    for (let i = 0; i < 80; i++) {
+      const a = arr[i];
+      if (!Array.isArray(a) || a.length < 3) { toast('Действие #' + (i + 1) + ' должно быть [type,a,b]', true); return; }
+      const t = Math.round(Number(a[0])), x = Math.round(Number(a[1])), y = Math.round(Number(a[2]));
+      if (![t, x, y].every(Number.isFinite) || t < 0 || t > 255 || x < 0 || x > 255 || y < 0 || y > 255) {
+        toast('Недопустимые значения в действии #' + (i + 1), true); return;
+      }
+      actions.push([t, x, y]);
+    }
+    const r = await post('/api/keymap', { layer: app.selLayer, first: 0, actions });
+    if (!r || !r.ok) { toast('Ошибка записи раскладки: ' + ((r && r.error) || 'нет связи'), true); return; }
+    app.keymap[app.selLayer] = actions;
+    await renderKeymapGrid();
+    if (app.selMapKey >= 0) selectMapKey(app.selMapKey);
+    updateKeysCards();
+    toast('Слой ' + app.selLayer + ' импортирован (80 действий) и сохранён');
+  }
+
   /* ---------- keyboard combos / chords page ---------- */
   function comboKeyLabel(i) {
     return layoutLabel(i) || ('#' + i);
@@ -2793,6 +2825,8 @@
     $('km-macro-mode').addEventListener('change', updateKmMacroPreview);
     $('btn-keymap-refresh').addEventListener('click', async () => { app.keymap = {}; await loadKeymapPage(); toast('Раскладка перечитана'); });
     $('btn-keymap-reset').addEventListener('click', doResetSettings);
+    $('km-json-export').addEventListener('click', kmJsonExport);
+    $('km-json-import').addEventListener('click', kmJsonImport);
 
     /* keyboard macros page */
     $('kmac-slot').addEventListener('change', () => selectKmacSlot(Number($('kmac-slot').value)));

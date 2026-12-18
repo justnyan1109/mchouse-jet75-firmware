@@ -296,6 +296,8 @@
           <div id="layer-tabs" class="row wrap" style="margin-top:0"></div>
           <button id="btn-keymap-refresh">Обновить</button>
           <button id="btn-keymap-reset" class="danger">Сбросить всё</button>
+          <button id="km-json-export">Экспорт JSON</button>
+          <button id="km-json-import">Импорт JSON</button>
         </div>
         <p class="muted small">
           Кликните по клавише, чтобы изменить её действие на выбранном слое. «—» на верхнем слое =
@@ -392,6 +394,11 @@
               поддерживаются даже сочетания вроде Ctrl+W или F5 — окно не реагирует на них как браузер.</div>
           </div>
         </div>
+      </div>
+      <div class="card">
+        <h2>Импорт / экспорт раскладки JSON</h2>
+        <textarea id="km-json" rows="5" spellcheck="false" placeholder='{"layer":0,"actions":[[16,0,20], ... 80 действий [type,a,b]]}'></textarea>
+        <p class="muted small">«Экспорт JSON» выгружает выбранный слой (80 действий `[type,a,b]`); «Импорт JSON» проверяет 80 действий и сразу записывает слой в клавиатуру (во flash).</p>
       </div>
     </section>
 

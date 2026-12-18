@@ -268,7 +268,7 @@ footer { padding: 12px 22px 18px; text-align: center; }
 .kmac-actions { display: flex; gap: 4px; margin-left: auto; }
 .kmac-actions button { padding: 3px 8px; font-size: 12px; }
 #kmac-record.recording { border-color: var(--red); color: #fff; background: rgba(231, 76, 60, .3); }
-#kmac-json { width: 100%; min-height: 120px; margin-top: 10px; resize: vertical; font-family: var(--mono); font-size: 12px; line-height: 1.45; }
+#kmac-json, #km-json { width: 100%; min-height: 120px; margin-top: 10px; resize: vertical; font-family: var(--mono); font-size: 12px; line-height: 1.45; }
 textarea { background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 9px; outline: none; }
 textarea:focus { border-color: var(--accent); }
 
