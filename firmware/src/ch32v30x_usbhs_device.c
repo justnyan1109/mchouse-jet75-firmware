@@ -60,6 +60,19 @@ __attribute__ ((aligned(4))) uint8_t USBHS_EP0_Buf[ DEF_USBD_UEP0_SIZE ];
 __attribute__ ((aligned(4))) uint8_t USBHS_EP2_Tx_Buf[ DEF_USBD_HS_PACK_SIZE ];
 __attribute__ ((aligned(4))) uint8_t USBHS_EP3_Tx_Buf[ DEF_USBD_HS_PACK_SIZE ];
 __attribute__ ((aligned(4))) uint8_t USBHS_EP4_Tx_Buf[ DEF_USB_EP4_HS_SIZE ];
+/* CDC ACM virtual COM port buffers / state (EP5 notify IN, EP6 bulk IN, EP7 bulk OUT) */
+__attribute__ ((aligned(4))) uint8_t USBHS_EP5_Tx_Buf[ DEF_USB_EP5_HS_SIZE ];
+__attribute__ ((aligned(4))) uint8_t USBHS_EP6_Tx_Buf[ DEF_USB_EP6_HS_SIZE ];
+__attribute__ ((aligned(4))) uint8_t USBHS_EP7_Rx_Buf[ DEF_USB_EP7_HS_SIZE ];
+#define USB_CDC_RX_RING_SIZE  512u
+static uint8_t  usb_cdc_rx_ring[ USB_CDC_RX_RING_SIZE ];
+static volatile uint16_t usb_cdc_rx_head;
+static volatile uint16_t usb_cdc_rx_tail;
+static uint8_t  usb_cdc_line_coding[ 7 ] = { 0x00, 0xC2, 0x01, 0x00, 0x00, 0x00, 0x08 }; /* 115200 8N1 */
+#define USB_CDC_SET_LINE_CODING        0x20
+#define USB_CDC_GET_LINE_CODING        0x21
+#define USB_CDC_SET_CONTROL_LINE_STATE 0x22
+#define USB_CDC_SEND_BREAK             0x23
 /* keyboard interface state */
 volatile uint8_t hid_kbd_leds = 0;
 volatile uint8_t hid_kbd_protocol = 1;      /* 1 = boot protocol (default), 0 = report protocol */
@@ -160,19 +173,26 @@ void USBHS_RCC_Init( void )
 void USBHS_Device_Endp_Init ( void )
 {
     USBHSD->ENDP_CONFIG = USBHS_UEP0_T_EN | USBHS_UEP0_R_EN | USBHS_UEP1_R_EN | USBHS_UEP2_T_EN |
-                          USBHS_UEP3_T_EN | USBHS_UEP4_T_EN;
+                          USBHS_UEP3_T_EN | USBHS_UEP4_T_EN | USBHS_UEP5_T_EN | USBHS_UEP6_T_EN |
+                          USBHS_UEP7_R_EN;
 
     USBHSD->UEP0_MAX_LEN  = DEF_USBD_UEP0_SIZE;
     USBHSD->UEP1_MAX_LEN  = DEF_USB_EP1_HS_SIZE;
     USBHSD->UEP2_MAX_LEN  = DEF_USB_EP2_HS_SIZE;
     USBHSD->UEP3_MAX_LEN  = DEF_USB_EP3_HS_SIZE;
     USBHSD->UEP4_MAX_LEN  = 32;
+    USBHSD->UEP5_MAX_LEN  = DEF_USB_EP5_HS_SIZE;
+    USBHSD->UEP6_MAX_LEN  = DEF_USB_EP6_HS_SIZE;
+    USBHSD->UEP7_MAX_LEN  = DEF_USB_EP7_HS_SIZE;
 
     USBHSD->UEP0_DMA    = (uint32_t)(uint8_t *)USBHS_EP0_Buf;
     USBHSD->UEP1_RX_DMA = (uint32_t)(uint8_t *)hid_rx_dma;
     USBHSD->UEP2_TX_DMA = (uint32_t)(uint8_t *)USBHS_EP2_Tx_Buf;
     USBHSD->UEP3_TX_DMA = (uint32_t)(uint8_t *)USBHS_EP3_Tx_Buf;
     USBHSD->UEP4_TX_DMA = (uint32_t)(uint8_t *)USBHS_EP4_Tx_Buf;
+    USBHSD->UEP5_TX_DMA = (uint32_t)(uint8_t *)USBHS_EP5_Tx_Buf;
+    USBHSD->UEP6_TX_DMA = (uint32_t)(uint8_t *)USBHS_EP6_Tx_Buf;
+    USBHSD->UEP7_RX_DMA = (uint32_t)(uint8_t *)USBHS_EP7_Rx_Buf;
 
     USBHSD->UEP0_TX_CTRL = USBHS_UEP_T_RES_NAK;
     USBHSD->UEP0_RX_CTRL = USBHS_UEP_R_RES_ACK;
@@ -180,6 +200,11 @@ void USBHS_Device_Endp_Init ( void )
     USBHSD->UEP2_TX_CTRL = USBHS_UEP_T_RES_NAK;
     USBHSD->UEP3_TX_CTRL = USBHS_UEP_T_RES_NAK;
     USBHSD->UEP4_TX_CTRL = USBHS_UEP_T_RES_NAK;
+    USBHSD->UEP5_TX_CTRL = USBHS_UEP_T_RES_NAK;
+    USBHSD->UEP6_TX_CTRL = USBHS_UEP_T_RES_NAK;
+    USBHSD->UEP7_RX_CTRL = USBHS_UEP_R_RES_ACK;
+    usb_cdc_rx_head = 0;
+    usb_cdc_rx_tail = 0;
 
     /* Clear End-points Busy Status */
     for(uint8_t i=0; i<DEF_UEP_NUM; i++ )
@@ -330,6 +355,54 @@ uint8_t USBHS_Endp_DataUp( uint8_t endp, uint8_t *pbuf, uint16_t len, uint8_t mo
 }
 
 /*********************************************************************
+ * @fn      usb_cdc_* - CDC ACM virtual COM port transport helpers
+ */
+int usb_cdc_ready( void )
+{
+    return ( USBHS_DevEnumStatus && USBHS_DevConfig ) ? 1 : 0;
+}
+
+uint16_t usb_cdc_packet_size( void )
+{
+    return ( USBHS_DevSpeed == USBHS_SPEED_HIGH ) ? (uint16_t)DEF_USB_EP6_HS_SIZE
+                                                  : (uint16_t)DEF_USBD_FS_PACK_SIZE;
+}
+
+int usb_cdc_tx_busy( void )
+{
+    return ( USBHS_Endp_Busy[ DEF_UEP6 ] & DEF_UEP_BUSY ) ? 1 : 0;
+}
+
+int usb_cdc_tx_packet( const uint8_t *buf, uint16_t len )
+{
+    if( !usb_cdc_ready( ) ) return -1;
+    if( USBHS_Endp_Busy[ DEF_UEP6 ] & DEF_UEP_BUSY ) return -1;
+    if( len > DEF_USB_EP6_HS_SIZE ) return -1;
+    if( len > 0 && buf )
+    {
+        memcpy( USBHS_EP6_Tx_Buf, buf, len );
+    }
+    USBHS_Endp_Busy[ DEF_UEP6 ] |= DEF_UEP_BUSY;
+    USBHSD->UEP6_TX_LEN  = len;
+    USBHSD->UEP6_TX_CTRL = ( USBHSD->UEP6_TX_CTRL & ~USBHS_UEP_T_RES_MASK ) | USBHS_UEP_T_RES_ACK;
+    return 0;
+}
+
+uint16_t usb_cdc_rx_pop( uint8_t *out, uint16_t max )
+{
+    uint16_t n = 0;
+    uint16_t tail = usb_cdc_rx_tail;
+    uint16_t head = usb_cdc_rx_head;
+    while( n < max && tail != head )
+    {
+        out[ n++ ] = usb_cdc_rx_ring[ tail ];
+        tail = (uint16_t)( ( tail + 1u ) & ( USB_CDC_RX_RING_SIZE - 1u ) );
+    }
+    usb_cdc_rx_tail = tail;
+    return n;
+}
+
+/*********************************************************************
  * @fn      USBHS_IRQHandler
  *
  * @brief   This function handles USBHS exception.
@@ -438,6 +511,20 @@ void USBHS_IRQHandler( void )
                         USBHS_Endp_Busy[ DEF_UEP4 ] &= ~DEF_UEP_BUSY;
                         break;
 
+                    /* end-point 5 data in interrupt (CDC notify) */
+                    case USBHS_UIS_TOKEN_IN | DEF_UEP5:
+                        USBHSD->UEP5_TX_CTRL = (USBHSD->UEP5_TX_CTRL & ~USBHS_UEP_T_RES_MASK) | USBHS_UEP_T_RES_NAK;
+                        USBHSD->UEP5_TX_CTRL ^= USBHS_UEP_T_TOG_DATA1;
+                        USBHS_Endp_Busy[ DEF_UEP5 ] &= ~DEF_UEP_BUSY;
+                        break;
+
+                    /* end-point 6 data in interrupt (CDC bulk IN) */
+                    case USBHS_UIS_TOKEN_IN | DEF_UEP6:
+                        USBHSD->UEP6_TX_CTRL = (USBHSD->UEP6_TX_CTRL & ~USBHS_UEP_T_RES_MASK) | USBHS_UEP_T_RES_NAK;
+                        USBHSD->UEP6_TX_CTRL ^= USBHS_UEP_T_TOG_DATA1;
+                        USBHS_Endp_Busy[ DEF_UEP6 ] &= ~DEF_UEP_BUSY;
+                        break;
+
                     default :
                         break;
                 }
@@ -490,6 +577,15 @@ void USBHS_IRQHandler( void )
                                             USBHSD->UEP0_RX_CTRL = (USBHSD->UEP0_RX_CTRL & USBHS_UEP_R_TOG_MASK) | USBHS_UEP_R_RES_ACK;
                                             
                                             break;
+                                        case USB_CDC_SET_LINE_CODING:
+                                            if( (uint8_t)( USBHS_SetupReqIndex & 0xFF ) == DEF_USB_IFNUM_CDC_COMM )
+                                            {
+                                                if( len >= 7 ) memcpy( usb_cdc_line_coding, USBHS_EP0_Buf, 7 );
+                                                USBHS_SetupReqLen = 0;
+                                                USBHSD->UEP0_TX_LEN = 0;
+                                                USBHSD->UEP0_TX_CTRL = USBHS_UEP_T_TOG_DATA1 | USBHS_UEP_T_RES_ACK;
+                                            }
+                                            break;
                                         default:
                                             break;
                                     }
@@ -518,6 +614,24 @@ void USBHS_IRQHandler( void )
                                 hid_rx_len = sizeof( hid_rx_dma );
                             }
                             hid_rx_flag = 1;
+                        }
+                        break;
+
+                    /* end-point 7 data out interrupt (CDC bulk OUT) */
+                    case USBHS_UIS_TOKEN_OUT | DEF_UEP7:
+                        if ( intst & USBHS_UIS_TOG_OK )
+                        {
+                            uint16_t n = USBHSD->RX_LEN;
+                            uint16_t k;
+                            if( n > DEF_USB_EP7_HS_SIZE ) n = DEF_USB_EP7_HS_SIZE;
+                            for( k = 0; k < n; k++ )
+                            {
+                                uint16_t next = (uint16_t)( ( usb_cdc_rx_head + 1u ) & ( USB_CDC_RX_RING_SIZE - 1u ) );
+                                if( next == usb_cdc_rx_tail ) break; /* ring full: drop remainder */
+                                usb_cdc_rx_ring[ usb_cdc_rx_head ] = USBHS_EP7_Rx_Buf[ k ];
+                                usb_cdc_rx_head = next;
+                            }
+                            USBHSD->UEP7_RX_CTRL ^= USBHS_UEP_R_TOG_DATA1;
                         }
                         break;
                 }
@@ -649,6 +763,29 @@ void USBHS_IRQHandler( void )
                             errflag = 0xFF;
                         }
                         break;
+
+                    /* CDC ACM class requests (communication interface 3) */
+                    case USB_CDC_SET_LINE_CODING:                   /* 0x20: host -> device, 7 bytes data */
+                        if( iface != DEF_USB_IFNUM_CDC_COMM ) errflag = 0xFF;
+                        break;
+
+                    case USB_CDC_GET_LINE_CODING:                   /* 0x21: device -> host, 7 bytes */
+                        if( iface == DEF_USB_IFNUM_CDC_COMM )
+                        {
+                            memcpy( USBHS_EP0_Buf, usb_cdc_line_coding, 7 );
+                            len = 7;
+                        }
+                        else
+                        {
+                            errflag = 0xFF;
+                        }
+                        break;
+
+                    case USB_CDC_SET_CONTROL_LINE_STATE:            /* 0x22: DTR/RTS, no data */
+                    case USB_CDC_SEND_BREAK:                        /* 0x23: no data */
+                        if( iface != DEF_USB_IFNUM_CDC_COMM ) errflag = 0xFF;
+                        break;
+
                     default:
                         errflag = 0xFF;
                         break;
@@ -887,6 +1024,23 @@ void USBHS_IRQHandler( void )
                                 USBHSD->UEP4_TX_CTRL = ( USBHSD->UEP4_TX_CTRL & ~( USBHS_UEP_T_TOG_DATA1 | USBHS_UEP_T_RES_MASK ) ) | USBHS_UEP_T_RES_NAK;
                                 break;
 
+                            case ( DEF_UEP_IN | DEF_UEP5 ):
+                                /* CDC notify IN: reset toggle, NAK */
+                                USBHSD->UEP5_TX_CTRL = ( USBHSD->UEP5_TX_CTRL & ~( USBHS_UEP_T_TOG_DATA1 | USBHS_UEP_T_RES_MASK ) ) | USBHS_UEP_T_RES_NAK;
+                                USBHS_Endp_Busy[ DEF_UEP5 ] &= ~DEF_UEP_BUSY;
+                                break;
+
+                            case ( DEF_UEP_IN | DEF_UEP6 ):
+                                /* CDC bulk IN: reset toggle, NAK, clear busy */
+                                USBHSD->UEP6_TX_CTRL = ( USBHSD->UEP6_TX_CTRL & ~( USBHS_UEP_T_TOG_DATA1 | USBHS_UEP_T_RES_MASK ) ) | USBHS_UEP_T_RES_NAK;
+                                USBHS_Endp_Busy[ DEF_UEP6 ] &= ~DEF_UEP_BUSY;
+                                break;
+
+                            case ( DEF_UEP_OUT | DEF_UEP7 ):
+                                /* CDC bulk OUT: reset toggle, ACK */
+                                USBHSD->UEP7_RX_CTRL = ( USBHSD->UEP7_RX_CTRL & ~( USBHS_UEP_R_TOG_DATA1 | USBHS_UEP_R_RES_MASK ) ) | USBHS_UEP_R_RES_ACK;
+                                break;
+
                             default:
                                 errflag = 0xFF;
                                 break;
@@ -963,6 +1117,18 @@ void USBHS_IRQHandler( void )
                                 case ( DEF_UEP_IN | DEF_UEP4 ):
                                     USBHSD->UEP4_TX_CTRL = ( USBHSD->UEP4_TX_CTRL & ~USBHS_UEP_T_RES_MASK ) | USBHS_UEP_T_RES_STALL;
                                     break;
+
+                                case ( DEF_UEP_IN | DEF_UEP5 ):
+                                    USBHSD->UEP5_TX_CTRL = ( USBHSD->UEP5_TX_CTRL & ~USBHS_UEP_T_RES_MASK ) | USBHS_UEP_T_RES_STALL;
+                                    break;
+
+                                case ( DEF_UEP_IN | DEF_UEP6 ):
+                                    USBHSD->UEP6_TX_CTRL = ( USBHSD->UEP6_TX_CTRL & ~USBHS_UEP_T_RES_MASK ) | USBHS_UEP_T_RES_STALL;
+                                    break;
+
+                                case ( DEF_UEP_OUT | DEF_UEP7 ):
+                                    USBHSD->UEP7_RX_CTRL = ( USBHSD->UEP7_RX_CTRL & ~USBHS_UEP_R_RES_MASK ) | USBHS_UEP_R_RES_STALL;
+                                    break;
                                 default:
                                     errflag = 0xFF;
                                     break;
@@ -1013,6 +1179,34 @@ void USBHS_IRQHandler( void )
                         else if((uint8_t)(USBHS_SetupReqIndex&0xFF) == (DEF_UEP3 | DEF_UEP_IN))
                         {
                             if( ( USBHSD->UEP3_TX_CTRL & USBHS_UEP_T_RES_MASK ) == USBHS_UEP_T_RES_STALL )
+                            {
+                                USBHS_EP0_Buf[ 0 ] = 0x01;
+                            }
+                        }
+                        else if((uint8_t)(USBHS_SetupReqIndex&0xFF) == (DEF_UEP4 | DEF_UEP_IN))
+                        {
+                            if( ( USBHSD->UEP4_TX_CTRL & USBHS_UEP_T_RES_MASK ) == USBHS_UEP_T_RES_STALL )
+                            {
+                                USBHS_EP0_Buf[ 0 ] = 0x01;
+                            }
+                        }
+                        else if((uint8_t)(USBHS_SetupReqIndex&0xFF) == (DEF_UEP5 | DEF_UEP_IN))
+                        {
+                            if( ( USBHSD->UEP5_TX_CTRL & USBHS_UEP_T_RES_MASK ) == USBHS_UEP_T_RES_STALL )
+                            {
+                                USBHS_EP0_Buf[ 0 ] = 0x01;
+                            }
+                        }
+                        else if((uint8_t)(USBHS_SetupReqIndex&0xFF) == (DEF_UEP6 | DEF_UEP_IN))
+                        {
+                            if( ( USBHSD->UEP6_TX_CTRL & USBHS_UEP_T_RES_MASK ) == USBHS_UEP_T_RES_STALL )
+                            {
+                                USBHS_EP0_Buf[ 0 ] = 0x01;
+                            }
+                        }
+                        else if((uint8_t)(USBHS_SetupReqIndex&0xFF) == (DEF_UEP_OUT | DEF_UEP7))
+                        {
+                            if( ( USBHSD->UEP7_RX_CTRL & USBHS_UEP_R_RES_MASK ) == USBHS_UEP_R_RES_STALL )
                             {
                                 USBHS_EP0_Buf[ 0 ] = 0x01;
                             }

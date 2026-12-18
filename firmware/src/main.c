@@ -30,6 +30,7 @@
 #include "keys.h"
 #include "leds.h"
 #include "lighting.h"
+#include "cdc.h"
 
 void NMI_Handler( void ) __attribute__( ( interrupt( "machine" ) ) );
 void HardFault_Handler( void ) __attribute__( ( interrupt( "machine" ) ) );
@@ -78,6 +79,7 @@ int main( void )
     keys_init( );
     leds_init( );
     lighting_init( );
+    cdc_init( );
 
     api_usb_init( );
 
@@ -129,5 +131,6 @@ int main( void )
         {
             proto_poll( );
         }
+        cdc_tick( api_time_ms( ) );
     }
 }

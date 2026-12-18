@@ -50,6 +50,11 @@ void lighting_live_set( uint8_t first, uint8_t count, const uint8_t *rgb )
     live_last_ms = last_now_ms;
 }
 
+int lighting_live_active( void )
+{
+    return live_active ? 1 : 0;
+}
+
 /* colour presets cycled by Fn colour keys (c1 = base, c2 = active) */
 typedef struct { uint8_t c1[ 3 ]; uint8_t c2[ 3 ]; } light_preset_t;
 static const light_preset_t light_presets[ ] = {

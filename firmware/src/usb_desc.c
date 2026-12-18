@@ -1,10 +1,10 @@
-﻿/* Custom firmware - USB device/configuration/HID descriptors (board identity from board.h)
+﻿/* Custom firmware - USB device/configuration/HID/CDC descriptors (board identity from board.h)
  *
- * Composite device:
- *   Interface 0: HID keyboard: boot keyboard (no report id, 8-byte in, 1-byte LED out)
- *                + NKRO bitmap report id 1 (15 bytes) + consumer id 3 (u16) + system id 4 (u16)
- *                single interrupt IN endpoint EP3 (64 B)
+ * Composite device (IAD composite, class 0xEF/0x02/0x01):
+ *   Interface 0: HID keyboard: boot keyboard (no report id, 8-byte in, 1-byte LED out), EP3 IN
  *   Interface 1: HID vendor config protocol 0xFF00:0001, 64-byte IN/OUT, EP1 OUT / EP2 IN
+ *   Interface 2: extended HID reports: NKRO id 2, consumer id 3, system id 4, mouse id 5, EP4 IN
+ *   Interfaces 3+4 (IAD): CDC ACM virtual COM port (EP5 notify IN, EP6 bulk IN, EP7 bulk OUT)
  */
 #include "usb_desc.h"
 
@@ -14,9 +14,9 @@ const uint8_t MyDevDescr[ ] =
     0x12,                                               // bLength
     0x01,                                               // bDescriptorType (Device)
     0x00, 0x02,                                         // bcdUSB 2.00
-    0x00,                                               // bDeviceClass (defined per interface)
-    0x00,                                               // bDeviceSubClass
-    0x00,                                               // bDeviceProtocol
+    0xEF,                                               // bDeviceClass (Miscellaneous, uses IAD)
+    0x02,                                               // bDeviceSubClass (Common Class)
+    0x01,                                               // bDeviceProtocol (Interface Association Descriptor)
     DEF_USBD_UEP0_SIZE,                                 // bMaxPacketSize0
     (uint8_t)DEF_USB_VID, (uint8_t)(DEF_USB_VID >> 8),  // idVendor
     (uint8_t)DEF_USB_PID, (uint8_t)(DEF_USB_PID >> 8),  // idProduct
@@ -91,11 +91,13 @@ const uint8_t MyHIDReportDesc_EXTRA[ ] =
 };
 const uint16_t MyHIDReportDesc_EXTRA_Len = (uint16_t)sizeof( MyHIDReportDesc_EXTRA );
 
-/* Configuration Descriptor (High Speed): 9 + (9+9+7) + (9+9+7+7) + (9+9+7) = 91 bytes */
+/* Configuration Descriptor (High Speed):
+ * 9 (config) + 82 (HID interfaces 0..2) + 8 (CDC IAD) + 35 (CDC comm iface 3) + 23 (CDC data iface 4)
+ * = 157 bytes (0x9D), 5 interfaces, 1 configuration. */
 uint8_t MyCfgDescr_HS[ ] =
 {
     /* Configuration */
-    0x09, 0x02, 0x5B, 0x00, 0x03, 0x01, 0x00, 0x80, 0x32,
+    0x09, 0x02, 0x9D, 0x00, 0x05, 0x01, 0x00, 0x80, 0x32,
     /* Interface 0: keyboard (HID boot keyboard) */
     0x09, 0x04, 0x00, 0x00, 0x01, 0x03, 0x01, 0x01, 0x00,
     /* HID descriptor 0: report desc length is patched at runtime in usb_desc_init() */
@@ -106,22 +108,42 @@ uint8_t MyCfgDescr_HS[ ] =
     0x09, 0x04, 0x01, 0x00, 0x02, 0x03, 0x00, 0x00, 0x00,
     /* HID descriptor 1 */
     0x09, 0x21, 0x11, 0x01, 0x00, 0x01, 0x22, 0x22, 0x00,
-    /* Endpoint 1 OUT (interrupt, 64 B, 0.5 ms) */
+    /* Endpoint 1 OUT (interrupt, 64 B, 1 ms) */
     0x07, 0x05, 0x01, 0x03, 0x40, 0x00, 0x04,
-    /* Endpoint 2 IN (interrupt, 64 B, 0.5 ms) */
+    /* Endpoint 2 IN (interrupt, 64 B, 1 ms) */
     0x07, 0x05, 0x82, 0x03, 0x40, 0x00, 0x04,
-    /* Interface 2: consumer + system HID (report ids 3 and 4) */
+    /* Interface 2: extended HID reports (NKRO / consumer / system / mouse) */
     0x09, 0x04, 0x02, 0x00, 0x01, 0x03, 0x00, 0x00, 0x00,
     /* HID descriptor 2: report desc length patched at runtime */
     0x09, 0x21, 0x11, 0x01, 0x00, 0x01, 0x22, 0x00, 0x00,
-    /* Endpoint 4 IN (interrupt, 32 B, 125 us): NKRO 18 B, consumer/system 3 B */
+    /* Endpoint 4 IN (interrupt, 32 B, 125 us) */
     0x07, 0x05, 0x84, 0x03, 0x20, 0x00, 0x01,
+    /* Interface Association Descriptor: CDC ACM function = interfaces 3..4 */
+    0x08, 0x0B, 0x03, 0x02, 0x02, 0x02, 0x01, 0x00,
+    /* Interface 3: CDC ACM communication class */
+    0x09, 0x04, 0x03, 0x00, 0x01, 0x02, 0x02, 0x01, 0x00,
+    /* Header functional descriptor (CDC 1.10) */
+    0x05, 0x24, 0x00, 0x10, 0x01,
+    /* Call management functional descriptor: data interface 4 */
+    0x05, 0x24, 0x01, 0x00, 0x04,
+    /* ACM functional descriptor: line coding + serial state */
+    0x04, 0x24, 0x02, 0x02,
+    /* Union functional descriptor: control interface 3, data interface 4 */
+    0x05, 0x24, 0x06, 0x03, 0x04,
+    /* Endpoint 5 IN (interrupt notify, 16 B, 1 ms) */
+    0x07, 0x05, 0x85, 0x03, 0x10, 0x00, 0x04,
+    /* Interface 4: CDC data class */
+    0x09, 0x04, 0x04, 0x00, 0x02, 0x0A, 0x00, 0x00, 0x00,
+    /* Endpoint 6 IN (bulk, 512 B HS) */
+    0x07, 0x05, 0x86, 0x02, 0x00, 0x02, 0x00,
+    /* Endpoint 7 OUT (bulk, 512 B HS) */
+    0x07, 0x05, 0x07, 0x02, 0x00, 0x02, 0x00,
 };
 
-/* Configuration Descriptor (Full Speed) */
+/* Configuration Descriptor (Full Speed): same layout, FS packet sizes / intervals */
 uint8_t MyCfgDescr_FS[ ] =
 {
-    0x09, 0x02, 0x5B, 0x00, 0x03, 0x01, 0x00, 0x80, 0x32,
+    0x09, 0x02, 0x9D, 0x00, 0x05, 0x01, 0x00, 0x80, 0x32,
     0x09, 0x04, 0x00, 0x00, 0x01, 0x03, 0x01, 0x01, 0x00,
     0x09, 0x21, 0x11, 0x01, 0x00, 0x01, 0x22, 0x00, 0x00,
     0x07, 0x05, 0x83, 0x03, 0x40, 0x00, 0x01,
@@ -132,6 +154,22 @@ uint8_t MyCfgDescr_FS[ ] =
     0x09, 0x04, 0x02, 0x00, 0x01, 0x03, 0x00, 0x00, 0x00,
     0x09, 0x21, 0x11, 0x01, 0x00, 0x01, 0x22, 0x00, 0x00,
     0x07, 0x05, 0x84, 0x03, 0x20, 0x00, 0x01,
+    /* IAD: CDC ACM function = interfaces 3..4 */
+    0x08, 0x0B, 0x03, 0x02, 0x02, 0x02, 0x01, 0x00,
+    /* Interface 3: CDC ACM communication class */
+    0x09, 0x04, 0x03, 0x00, 0x01, 0x02, 0x02, 0x01, 0x00,
+    0x05, 0x24, 0x00, 0x10, 0x01,
+    0x05, 0x24, 0x01, 0x00, 0x04,
+    0x04, 0x24, 0x02, 0x02,
+    0x05, 0x24, 0x06, 0x03, 0x04,
+    /* Endpoint 5 IN (interrupt notify, 16 B, 16 ms) */
+    0x07, 0x05, 0x85, 0x03, 0x10, 0x00, 0x10,
+    /* Interface 4: CDC data class */
+    0x09, 0x04, 0x04, 0x00, 0x02, 0x0A, 0x00, 0x00, 0x00,
+    /* Endpoint 6 IN (bulk, 64 B FS) */
+    0x07, 0x05, 0x86, 0x02, 0x40, 0x00, 0x00,
+    /* Endpoint 7 OUT (bulk, 64 B FS) */
+    0x07, 0x05, 0x07, 0x02, 0x40, 0x00, 0x00,
 };
 
 /* Language Descriptor (US English) */
@@ -178,7 +216,7 @@ void usb_desc_init( void )
 /* Device Qualifier Descriptor */
 const uint8_t MyQuaDesc[ ] =
 {
-    0x0A, 0x06, 0x00, 0x02, 0xFF, 0xFF, 0xFF, 0x40, 0x01, 0x00,
+    0x0A, 0x06, 0x00, 0x02, 0xEF, 0x02, 0x01, 0x40, 0x01, 0x00,
 };
 
 /* Device BOS Descriptor (unused by USB 2.0 path but referenced by the driver) */

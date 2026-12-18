@@ -21,7 +21,7 @@ LDFLAGS := $(ARCH) -T $(BOARD_DIR)/Link.ld -nostdlib -nostartfiles -Wl,--gc-sect
 VPATH := src src/api sdk/SRC/Core sdk/SRC/Debug sdk/SRC/Peripheral/src
 
 API_OBJS := build/api_system.o build/api_time.o build/api_gpio.o build/api_adc.o build/api_i2c.o build/api_flash.o build/api_usb.o
-OBJS := build/main.o build/proto.o build/hid.o build/sensor.o build/keys.o build/macros.o build/settings.o build/bootflag.o build/usb_desc.o build/minilib.o build/leds.o build/lighting.o \
+OBJS := build/main.o build/proto.o build/hid.o build/cdc.o build/sensor.o build/keys.o build/macros.o build/settings.o build/bootflag.o build/usb_desc.o build/minilib.o build/leds.o build/lighting.o \
         $(API_OBJS) \
         build/ch32v30x_usbhs_device.o build/system_ch32v30x.o \
         build/core_riscv.o build/debug.o \

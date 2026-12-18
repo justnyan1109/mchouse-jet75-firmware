@@ -85,6 +85,13 @@ extern __attribute__ ((aligned(4))) uint8_t hid_rx_dma[ ];
 extern volatile uint16_t hid_rx_len;
 extern volatile uint8_t  hid_rx_flag;
 
+/* CDC ACM virtual COM port transport (custom fw): EP5 notify IN, EP6 bulk IN, EP7 bulk OUT */
+int      usb_cdc_ready( void );               /* 1 when host configured the device */
+uint16_t usb_cdc_packet_size( void );         /* 512 in HS, 64 in FS */
+int      usb_cdc_tx_busy( void );
+int      usb_cdc_tx_packet( const uint8_t *buf, uint16_t len ); /* len 0 = ZLP */
+uint16_t usb_cdc_rx_pop( uint8_t *out, uint16_t max );          /* drain RX ring, returns bytes */
+
 /* Global */
 extern const    uint8_t  *pUSBHS_Descr;
 

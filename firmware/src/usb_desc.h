@@ -1,8 +1,11 @@
 ﻿/* USB descriptors (board identity comes from boards/<board>/board.h)
  *
  * Composite device:
- *   Interface 0: HID keyboard (boot keyboard + NKRO report id 1 + consumer id 3 + system id 4), EP3 IN
+ *   Interface 0: HID keyboard (boot keyboard + NKRO report id 2 + consumer id 3 + system id 4), EP3 IN
  *   Interface 1: HID vendor config (usage 0xFF00:0001, 64-byte IN/OUT), EP1 OUT / EP2 IN
+ *   Interface 2: HID extended reports (NKRO/consumer/system/mouse), EP4 IN
+ *   Interfaces 3+4 (IAD): CDC ACM virtual COM port for debug/logs, streaming and host-offloaded logic
+ *     EP5 IN interrupt notify (16 B), EP6 IN bulk, EP7 OUT bulk (512 B HS / 64 B FS)
  */
 #ifndef _USB_DESC_H_
 #define _USB_DESC_H_
@@ -26,18 +29,22 @@
 #define DEF_USB_EP2_HS_SIZE          BOARD_USB_HID_REPORT_SIZE
 #define DEF_USB_EP3_HS_SIZE          64
 #define DEF_USB_EP4_HS_SIZE          64
-#define DEF_USB_EP5_HS_SIZE          64
-#define DEF_USB_EP6_HS_SIZE          64
+#define DEF_USB_EP5_HS_SIZE          16
+#define DEF_USB_EP6_HS_SIZE          512
+#define DEF_USB_EP7_HS_SIZE          512
 #define DEF_USB_EP1_FS_SIZE          BOARD_USB_HID_REPORT_SIZE
 #define DEF_USB_EP2_FS_SIZE          BOARD_USB_HID_REPORT_SIZE
 #define DEF_USB_EP3_FS_SIZE          64
 #define DEF_USB_EP4_FS_SIZE          64
-#define DEF_USB_EP5_FS_SIZE          64
-#define DEF_USB_EP6_FS_SIZE          64
+#define DEF_USB_EP5_FS_SIZE          16
+#define DEF_USB_EP6_FS_SIZE          512
+#define DEF_USB_EP7_FS_SIZE          512
 
 #define DEF_USB_IFNUM_KBD            0
 #define DEF_USB_IFNUM_CFG            1
 #define DEF_USB_IFNUM_EXTRA          2
+#define DEF_USB_IFNUM_CDC_COMM       3
+#define DEF_USB_IFNUM_CDC_DATA       4
 
 /* offsets inside MyCfgDescr_HS / MyCfgDescr_FS */
 #define USB_CFG_HID0_DESC_OFF        18

@@ -8,6 +8,7 @@ void lighting_init( void );
 void lighting_tick( uint32_t now_ms );          /* call every main loop iteration */
 void lighting_notify_changed( void );           /* RAM lighting settings changed -> deferred save */
 void lighting_live_set( uint8_t first, uint8_t count, const uint8_t *rgb ); /* host live frame chunk (RAM only, 1 s timeout) */
+int  lighting_live_active( void );              /* 1 while host live colours override the built-in effect */
 
 /* Fn-key actions (from keys.c) */
 void lighting_effect_step( int dir );           /* next/previous effect (0..4) */
