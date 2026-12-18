@@ -10,6 +10,6 @@
 
 int  bootflag_get( void );
 int  bootflag_write_bit0( int set );      /* RMW of the flash page, returns 0 on ok */
-void pfic_system_reset( void );           /* WCH software reset via PFIC_CFGR=0xBEEF0080 */
+/* Reset is provided by api_system_reset() in api/api_system.h. */
 
 #endif /* _BOOTFLAG_H_ */

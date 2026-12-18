@@ -47,13 +47,15 @@
 #include "hid.h"
 #include "bootflag.h"
 #include "proto.h"
-#include "irq.h"
+#include "api/api_irq.h"
 #include "board.h"
 #include "sensor.h"
 #include "keys.h"
 #include "settings.h"
 #include "leds.h"
 #include "lighting.h"
+#include "api/api_time.h"
+#include "api/api_system.h"
 
 #define PROTO_REPORT_SIZE   64u
 #define PROTO_PING_LEN      56u
@@ -67,7 +69,7 @@ static void send_resp( const uint8_t *resp )
         {
             return;
         }
-        Delay_Us( 50 );
+        api_time_delay_us( 50 );
     }
 }
 
@@ -561,17 +563,17 @@ void proto_poll( void )
         case 0xFD:                                  /* REBOOT */
         {
             send_resp( resp );
-            Delay_Ms( 20 );
-            pfic_system_reset( );
+            api_time_delay_ms( 20 );
+            api_system_reset( );
             break;
         }
         case 0xFE:                                  /* ENTER_BOOT -> native Upgrader */
         {
             send_resp( resp );
-            Delay_Ms( 20 );
+            api_time_delay_ms( 20 );
             bootflag_write_bit0( 1 );
-            Delay_Ms( 5 );
-            pfic_system_reset( );
+            api_time_delay_ms( 5 );
+            api_system_reset( );
             break;
         }
         default:

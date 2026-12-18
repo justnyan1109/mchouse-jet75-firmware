@@ -6,10 +6,7 @@
  *     sent in 18-byte chunks with commands C5FF / 00FE / 1FFE / 00FD).
  * The frame transfer is split into small steps (one chunk per leds_service call) so the
  * Hall sensor polling in the main loop is not blocked for the whole ~13 ms bank transfer. */
-#include "ch32v30x.h"
-#include "ch32v30x_gpio.h"
-#include "ch32v30x_rcc.h"
-#include "ch32v30x_i2c.h"
+#include "api/api.h"
 #include "leds.h"
 
 #include "leds_map.inc"                 /* led_init_blob[180], led_map[82] (board-specific) */
@@ -39,59 +36,14 @@ static uint8_t bank_addr( uint8_t bank )
     return bank ? LED_ADDR_B : LED_ADDR_A;
 }
 
-/* ---- I2C2 master write (polling, same sequence as stock 0xb384) ---- */
-static int i2c_wait( uint32_t event )
-{
-    uint32_t t = 5000u;
-    while( I2C_CheckEvent( I2C2, event ) == NoREADY )
-    {
-        if( --t == 0u )
-        {
-            return -1;
-        }
-    }
-    return 0;
-}
-
+/* Count I2C transport failures locally; the bus itself lives in api_i2c. */
 static int led_i2c_write( uint8_t addr7, const uint8_t *buf, uint16_t len )
 {
-    uint32_t t = 5000u;
-    uint16_t i;
-    uint8_t addr8 = (uint8_t)( ( addr7 << 1 ) & 0xFEu );
-
-    while( I2C_GetFlagStatus( I2C2, I2C_FLAG_BUSY ) != RESET )
+    if( api_i2c_write( addr7, buf, len ) != 0 )
     {
-        if( --t == 0u )
-        {
-            i2c_errors++;
-            return -1;
-        }
-    }
-    I2C_GenerateSTART( I2C2, ENABLE );
-    if( i2c_wait( I2C_EVENT_MASTER_MODE_SELECT ) != 0 )
-    {
-        I2C_GenerateSTOP( I2C2, ENABLE );
         i2c_errors++;
         return -1;
     }
-    I2C_Send7bitAddress( I2C2, addr8, I2C_Direction_Transmitter );
-    if( i2c_wait( I2C_EVENT_MASTER_TRANSMITTER_MODE_SELECTED ) != 0 )
-    {
-        I2C_GenerateSTOP( I2C2, ENABLE );
-        i2c_errors++;
-        return -1;
-    }
-    for( i = 0; i < len; i++ )
-    {
-        I2C_SendData( I2C2, buf[ i ] );
-        if( i2c_wait( I2C_EVENT_MASTER_BYTE_TRANSMITTING ) != 0 )
-        {
-            I2C_GenerateSTOP( I2C2, ENABLE );
-            i2c_errors++;
-            return -1;
-        }
-    }
-    I2C_GenerateSTOP( I2C2, ENABLE );
     return 0;
 }
 
@@ -105,28 +57,11 @@ static int led_write16( uint8_t addr7, uint16_t v )
 
 static void i2c2_init( void )
 {
-    GPIO_InitTypeDef gi;
-    I2C_InitTypeDef ii;
-
-    RCC_APB2PeriphClockCmd( RCC_APB2Periph_GPIOB, ENABLE );
-    RCC_APB1PeriphClockCmd( RCC_APB1Periph_I2C2, ENABLE );
-
-    /* PB10 = SCL, PB11 = SDA, alternate function open-drain (same as stock) */
-    gi.GPIO_Pin = GPIO_Pin_10 | GPIO_Pin_11;
-    gi.GPIO_Speed = GPIO_Speed_50MHz;
-    gi.GPIO_Mode = GPIO_Mode_AF_OD;
-    GPIO_Init( GPIOB, &gi );
-
-    I2C_DeInit( I2C2 );
-    ii.I2C_ClockSpeed = 400000;
-    ii.I2C_Mode = I2C_Mode_I2C;
-    ii.I2C_DutyCycle = I2C_DutyCycle_2;
-    ii.I2C_OwnAddress1 = 0xA0;
-    ii.I2C_Ack = I2C_Ack_Enable;
-    ii.I2C_AcknowledgedAddress = I2C_AcknowledgedAddress_7bit;
-    I2C_Init( I2C2, &ii );
-    I2C_Cmd( I2C2, ENABLE );
-    I2C_AcknowledgeConfig( I2C2, ENABLE );
+    const api_i2c_cfg_t cfg = {
+        I2C2, RCC_APB1Periph_I2C2, RCC_APB2Periph_GPIOB, GPIOB,
+        GPIO_Pin_10, GPIO_Pin_11, 400000u, 0x50u
+    };
+    api_i2c_init( &cfg );
 }
 
 /* Stock 0xadea: controller configuration sequence (180 bytes as 16-bit writes,

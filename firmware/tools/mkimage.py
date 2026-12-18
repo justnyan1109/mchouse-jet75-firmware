@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Turn the linked raw image into the OTA image for glw_flash.py.
+"""Turn the linked raw image into the OTA image for tools/glw_flash.py.
 
 Layout comes from the board profile boards/<board>/board.h (BOARD_* numeric macros):
   - app code+data: BOARD_APP_BASE .. BOARD_IMAGE_CODE_MAX
@@ -7,11 +7,16 @@ Layout comes from the board profile boards/<board>/board.h (BOARD_* numeric macr
   - flag chunk:    BOARD_BOOTFLAG_PAGE (BOARD_IMAGE_FLAG_CHUNK_LEN bytes); byte0 = BOARD_BOOTFLAG_BYTE
                    (bit0 = 0 -> native bootloader boots our app after succRom; bit0 = 1 -> Upgrader)
   - total image length: BOARD_BOOTFLAG_PAGE - BOARD_APP_BASE + BOARD_IMAGE_FLAG_CHUNK_LEN
+
+The stock V1.16 update image is NOT redistributed: put your own copy at
+firmware/stock/update_jet75II.bin or pass --stock PATH (or STOCK_IMAGE env).
+The info page copied from it is required for a production image; without it a
+warning is printed (fine for CI/compile-only checks).
 """
 import hashlib, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_STOCK = os.path.join(HERE, '..', '..', 'jet75', 'update_jet75II.bin')
+DEFAULT_STOCK = os.path.normpath(os.path.join(HERE, '..', 'stock', 'update_jet75II.bin'))
 
 
 def parse_board_header(path):
@@ -22,7 +27,6 @@ def parse_board_header(path):
             continue
         name, val = m.group(1), m.group(2).strip()
         if name.endswith('_LEN') or name in ('BOARD_BOOTFLAG_BYTE',):
-            # may reference other macros: resolve simple parenthesised sums later
             vals[name] = val
         elif re.match(r'^(0x[0-9A-Fa-f]+|[0-9]+)[uUlL]*$', val):
             vals[name] = int(re.sub(r'[uUlL]+$', '', val), 0)
@@ -38,7 +42,6 @@ def resolve(vals, name):
         for k, x in vals.items():
             if isinstance(x, int):
                 expr = re.sub(r'\b%s\b' % k, str(x), expr)
-        # strip C suffix / casts
         expr = re.sub(r'\b(0x[0-9A-Fa-f]+|[0-9]+)[uUlL]+\b', r'\1', expr)
         expr = re.sub(r'\(uint32_t\)|\(unsigned long\)|\(UL\)', '', expr)
         expr = expr.strip()
@@ -52,17 +55,21 @@ def resolve(vals, name):
 
 
 def main():
-    args = [a for a in sys.argv[1:]]
+    args = list(sys.argv[1:])
     board = os.path.join(HERE, '..', 'boards', 'jet75ii', 'board.h')
     while '--board' in args:
         i = args.index('--board')
         board = args[i + 1]
         del args[i:i + 2]
+    stock = os.environ.get('STOCK_IMAGE', DEFAULT_STOCK)
+    while '--stock' in args:
+        i = args.index('--stock')
+        stock = args[i + 1]
+        del args[i:i + 2]
     if len(args) < 2:
         print(__doc__)
         return 2
     src, dst = args[0], args[1]
-    stock = args[2] if len(args) > 2 else DEFAULT_STOCK
 
     b = parse_board_header(board)
     app_base = resolve(b, 'BOARD_APP_BASE')
@@ -84,15 +91,20 @@ def main():
         return 2
     img = bytearray(image_len)
     img[0:len(raw)] = raw
-    if os.path.isfile(stock) and len(open(stock, 'rb').read()) >= info_off + info_len:
+    info_copied = False
+    if os.path.isfile(stock):
         st = open(stock, 'rb').read()
-        img[info_off:info_off + info_len] = st[info_off:info_off + info_len]
-    else:
+        if len(st) >= info_off + info_len:
+            img[info_off:info_off + info_len] = st[info_off:info_off + info_len]
+            info_copied = True
+    if not info_copied:
         print('WARN: stock image %s not found/short; info page left zero' % stock)
+        print('      (put official V1.16 update_jet75II.bin there or pass --stock PATH for a production image)')
     img[flag_off] = flag_byte
     open(dst, 'wb').write(img)
-    print('mkimage: raw=%d bytes -> image=%d bytes (0x%X), info page @0x%X copied, flag chunk @0x%X = 0x%02X, raw sha256=%s'
-          % (len(raw), len(img), len(img), info_off, flag_off, flag_byte, hashlib.sha256(raw).hexdigest()[:16]))
+    print('mkimage: raw=%d bytes -> image=%d bytes (0x%X), info page @0x%X %s, flag chunk @0x%X = 0x%02X, raw sha256=%s'
+          % (len(raw), len(img), len(img), info_off, 'copied' if info_copied else 'ZERO',
+             flag_off, flag_byte, hashlib.sha256(raw).hexdigest()[:16]))
     print('mkimage: image sha256=%s' % hashlib.sha256(img).hexdigest())
     return 0
 

@@ -3,7 +3,7 @@
 #include <string.h>
 #include "ch32v30x.h"
 #include "board.h"
-#include "flashrw.h"
+#include "api/api_flash.h"
 #include "settings.h"
 
 typedef struct
@@ -387,7 +387,7 @@ int settings_save( void )
     memcpy( b->adv_time, settings_adv_time, sizeof( settings_adv_time ) );
     crc = crc32_calc( blob_buf, (uint32_t)sizeof( settings_blob_t ) - 4u );
     b->crc32 = crc;
-    if( flashrw_write( BOARD_SETTINGS_FLASH_ADDR, blob_buf, BOARD_SETTINGS_FLASH_LEN ) != 0 )
+    if( api_flash_write( BOARD_SETTINGS_FLASH_ADDR, blob_buf, BOARD_SETTINGS_FLASH_LEN ) != 0 )
     {
         return -1;
     }

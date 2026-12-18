@@ -1,13 +1,9 @@
-/* Generic internal-flash page erase/program helpers (CH32V30x FPEC).
- * NOTE: the native bootloader may leave the FPEC unlocked (LOCK=0 and/or FLOCK=0).
- * Writing the unlock key sequence to an already-unlocked FPEC raises a bus error on CH32V30x,
- * so keys are written only when the corresponding lock bit is set.
- */
+/* api_flash.c - CH32V30x FPEC page helpers (moved from flashrw.c). */
+#include "api_flash.h"
 #include "ch32v30x.h"
 #include "ch32v30x_rcc.h"
 #include "board.h"
-#include "flashrw.h"
-#include "irq.h"
+#include "api/api_irq.h"
 
 #define FC_LOCK      0x00000080u
 #define FC_FLOCK     0x00008000u
@@ -31,7 +27,7 @@ static void hsi_on( void )
     while( ( RCC->CTLR & ( 1u << 1 ) ) == 0 ) { }   /* HSIRDY */
 }
 
-int flashrw_prepare( void )
+int api_flash_prepare( void )
 {
     hsi_on( );
     if( FLASH->CTLR & FC_LOCK )
@@ -48,13 +44,13 @@ int flashrw_prepare( void )
     return ( ( FLASH->CTLR & ( FC_LOCK | FC_FLOCK ) ) == 0 ) ? 0 : -1;
 }
 
-void flashrw_finish( void )
+void api_flash_finish( void )
 {
     FLASH->STATR = SR_EOP;
     FLASH->CTLR |= ( FC_LOCK | FC_FLOCK );
 }
 
-int flashrw_erase_page( uint32_t addr )
+int api_flash_erase_page( uint32_t addr )
 {
     int rc;
     FLASH->CTLR |= FC_FTER;
@@ -67,7 +63,7 @@ int flashrw_erase_page( uint32_t addr )
     return rc;
 }
 
-int flashrw_prog_page( uint32_t addr, const void *buf )
+int api_flash_prog_page( uint32_t addr, const void *buf )
 {
     const uint32_t *w = (const uint32_t *)buf;
     int i, rc;
@@ -88,7 +84,7 @@ int flashrw_prog_page( uint32_t addr, const void *buf )
     return rc;
 }
 
-int flashrw_write( uint32_t addr, const void *data, uint32_t len )
+int api_flash_write( uint32_t addr, const void *data, uint32_t len )
 {
     const uint8_t *src = (const uint8_t *)data;
     uint32_t mstatus;
@@ -96,7 +92,7 @@ int flashrw_write( uint32_t addr, const void *data, uint32_t len )
     int rc = -1;
 
     mstatus = irq_save( );
-    if( flashrw_prepare( ) == 0 )
+    if( api_flash_prepare( ) == 0 )
     {
         rc = 0;
         while( off < len )
@@ -110,14 +106,14 @@ int flashrw_write( uint32_t addr, const void *data, uint32_t len )
             {
                 pagebuf[ i ] = ( i < copy ) ? src[ off + i ] : 0xFF;
             }
-            if( flashrw_erase_page( page ) != 0 || flashrw_prog_page( page, pagebuf ) != 0 )
+            if( api_flash_erase_page( page ) != 0 || api_flash_prog_page( page, pagebuf ) != 0 )
             {
                 rc = -1;
                 break;
             }
             off += PAGE_SIZE;
         }
-        flashrw_finish( );
+        api_flash_finish( );
     }
     irq_restore( mstatus );
     return rc;

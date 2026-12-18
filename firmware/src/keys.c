@@ -14,6 +14,7 @@
 #include "sensor.h"
 #include "settings.h"
 #include "lighting.h"
+#include "api/api_time.h"
 #include "keys.h"
 
 static uint16_t key_base[ SENSOR_KEYS ];
@@ -44,7 +45,6 @@ static uint8_t  cal_full_armed[ SENSOR_KEYS ];
 static uint8_t  cal_full_done[ SENSOR_KEYS ];
 
 /* advanced keys runtime state */
-extern uint32_t sys_tick_ms( void );
 static uint32_t key_seq[ SENSOR_KEYS ];
 static uint32_t seq_counter;
 static uint8_t  adv_toggle_on[ SENSOR_KEYS ];
@@ -637,7 +637,7 @@ void keys_poll( void )
 
     /* advanced keys: Toggle and Mod-Tap (tap = normal resolved action, hold after threshold) */
     {
-        uint32_t now = sys_tick_ms( );
+        uint32_t now = api_time_ms( );
         for( i = 0; i < (int)SENSOR_KEYS; i++ )
         {
             const uint8_t type = settings_adv_type[ i ];
