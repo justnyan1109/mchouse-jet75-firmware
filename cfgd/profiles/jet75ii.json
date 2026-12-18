@@ -46,6 +46,8 @@
       "set_adv2": 75,
       "get_combo": 76,
       "set_combo": 77,
+      "get_key_curve": 78,
+      "set_key_curve": 79,
       "live_set": 80,
       "get_adv": 84,
       "set_adv": 85,

@@ -39,6 +39,11 @@ header h1 { margin: 0; font-size: 17px; font-weight: 600; }
   display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px;
   font-weight: 600; border: 1px solid transparent; white-space: nowrap;
 }
+.ke-curve { margin: 8px 0 4px; }
+.ke-curve-canvas {
+  display: block; width: 100%; max-width: 280px; height: auto; margin: 6px 0;
+  background: var(--panel2); border: 1px solid var(--border); border-radius: 8px;
+}
 .badge-custom { background: rgba(46, 204, 113, .15); color: var(--green); border-color: rgba(46, 204, 113, .4); }
 .badge-upgrader { background: rgba(241, 196, 15, .15); color: var(--yellow); border-color: rgba(241, 196, 15, .4); }
 .badge-stock { background: rgba(52, 152, 219, .15); color: var(--blue); border-color: rgba(52, 152, 219, .4); }

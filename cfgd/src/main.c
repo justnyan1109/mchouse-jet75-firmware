@@ -541,11 +541,12 @@ static void api_keys_config_get( http_req_t *r )
     app_t *app = (app_t *)r->user;
     const profile_t *pf = &app->profile;
     uint16_t acts[ 80 ], rels[ 80 ], ranges[ 80 ];
-    uint8_t trg[ 80 * 5 ], adv[ 80 * 7 ], adv2[ 80 * 16 ];
+    uint8_t trg[ 80 * 5 ], adv[ 80 * 7 ], adv2[ 80 * 16 ], curves[ 80 ];
     int rc = proto_get_keycfg( pf, 0, 80, acts, rels, ranges );
     if( rc == 0 ) rc = proto_get_trigger( pf, trg );
     if( rc == 0 ) rc = proto_get_adv( pf, adv );
     if( rc == 0 ) rc = proto_get_adv2( pf, adv2 );
+    if( rc == 0 ) rc = proto_get_key_curves( pf, curves );
     if( rc != 0 )
     {
         reply_proto_fail( r, rc );
@@ -553,20 +554,20 @@ static void api_keys_config_get( http_req_t *r )
     }
     sb_t j;
     sb_init( &j );
-    sb_puts( &j, "{\"ok\":true,\"defaults\":{\"act\":416,\"rel\":149,\"range\":1850,\"mode\":0,\"rt_down\":30,\"rt_up\":30,\"dz_top\":0,\"dz_bottom\":0},\"keys\":[" );
+    sb_puts( &j, "{\"ok\":true,\"defaults\":{\"act\":416,\"rel\":149,\"range\":1850,\"curve\":0,\"mode\":0,\"rt_down\":30,\"rt_up\":30,\"dz_top\":0,\"dz_bottom\":0},\"keys\":[" );
     for( int i = 0; i < 80; i++ )
     {
         const uint8_t *t = trg + i * 5;
         const uint8_t *a = adv + i * 7;
         const uint8_t *e = adv2 + i * 16;
         sb_printf( &j,
-                   "%s{\"index\":%d,\"act\":%u,\"rel\":%u,\"range\":%u,\"mode\":%u,\"rt_down\":%u,\"rt_up\":%u,\"dz_top\":%u,\"dz_bottom\":%u,"
+                   "%s{\"index\":%d,\"act\":%u,\"rel\":%u,\"range\":%u,\"curve\":%u,\"mode\":%u,\"rt_down\":%u,\"rt_up\":%u,\"dz_top\":%u,\"dz_bottom\":%u,"
                    "\"adv_type\":%u,\"adv_partner\":%u,\"adv_mode\":%u,\"adv_hold\":[%u,%u],\"adv_time\":%u,"
                    "\"adv_dks_thr\":[%u,%u,%u,%u],"
                    "\"adv_dks_actions\":[[%u,%u],[%u,%u],[%u,%u],[%u,%u]],"
                    "\"adv_tap2\":[%u,%u],\"adv_tap3\":[%u,%u]}",
                    i ? "," : "", i,
-                   (unsigned)acts[ i ], (unsigned)rels[ i ], (unsigned)ranges[ i ],
+                   (unsigned)acts[ i ], (unsigned)rels[ i ], (unsigned)ranges[ i ], curves[ i ],
                    t[ 0 ], t[ 1 ], t[ 2 ], t[ 3 ], t[ 4 ],
                    a[ 0 ], a[ 1 ], a[ 2 ], a[ 4 ], a[ 5 ], (unsigned)a[ 6 ] * 10u,
                    e[ 0 ], e[ 1 ], e[ 2 ], e[ 3 ],
@@ -716,6 +717,14 @@ static void api_keys_config_post( http_req_t *r )
                 e[ 15 ] = (uint8_t)j_int( j_at( tp, 1 ), 0 );
             }
             rc = proto_set_adv2_chunk( pf, index, e, 1 );
+            if( rc != 0 ) break;
+        }
+        if( j_get( it, "curve" ) )
+        {
+            long long cv = j_int( j_get( it, "curve" ), 0 );
+            if( cv < 0 || cv > 3 ) { rc = -4; break; }
+            uint8_t c = (uint8_t)cv;
+            rc = proto_set_key_curve_chunk( pf, index, &c, 1 );
             if( rc != 0 ) break;
         }
     }

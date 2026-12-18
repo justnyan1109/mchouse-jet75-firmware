@@ -130,6 +130,21 @@
             <p class="muted small">Меньше act — раньше срабатывание. rel должен быть меньше act.
               range — деление шкалы: меньше range = выше чувствительность.</p>
 
+            <div class="ke-curve">
+              <label class="field">Кривая глубины (пресет)
+                <select id="ke-curve">
+                  <option value="0">Линейная — 1:1</option>
+                  <option value="1">Мягкая — быстрый старт, легче нажать</option>
+                  <option value="2">Жёсткая — плавный старт, нужно глубже</option>
+                  <option value="3">S-кривая — плавный старт и финиш, быстрый центр</option>
+                </select>
+              </label>
+              <canvas id="ke-curve-canvas" class="ke-curve-canvas" width="280" height="160"></canvas>
+              <p id="ke-curve-desc" class="muted small"></p>
+              <p class="muted small">Кривая преобразует глубину Холла (0–1600) до порогов act/rel,
+                Rapid Trigger, DKS и шлейфа подсветки; на калибровку range не влияет.</p>
+            </div>
+
             <div class="ke-rt">
               <label class="field">Режим срабатывания
                 <select id="ke-mode">

@@ -82,6 +82,9 @@ int proto_set_adv2_chunk( const profile_t *pf, int first, const uint8_t *recs16,
 /* Combo/chord table: 16 records x 8 bytes {keys[4] (0..79 or 0xFF), action[3], window10ms} */
 int proto_get_combos( const profile_t *pf, uint8_t *out16x8 );
 int proto_set_combo_chunk( const profile_t *pf, int first, const uint8_t *recs8, int count );
+/* Per-key depth curve presets: 80 bytes (0 linear, 1 soft, 2 hard, 3 S-curve), chunks of 20 */
+int proto_get_key_curves( const profile_t *pf, uint8_t *out80 );
+int proto_set_key_curve_chunk( const profile_t *pf, int first, const uint8_t *curves, int count );
 
 /* Live colours: set all 80 matrix LEDs (RGB triplets) on the keyboard (RAM, ~1 s timeout) */
 int proto_live_frame( const profile_t *pf, const uint8_t *rgb80x3 );

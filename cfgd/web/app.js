@@ -112,7 +112,7 @@
   MEDIA_GROUPS.forEach(([, items]) => items.forEach(([code, name]) => {
     CONSUMER_NAMES[code] = name.split(' (')[0];
   }));
-  const KEYCFG_DEFAULTS = { act: 416, rel: 149, range: 1850, mode: 0, rt_down: 30, rt_up: 30, dz_top: 0, dz_bottom: 0,
+  const KEYCFG_DEFAULTS = { act: 416, rel: 149, range: 1850, curve: 0, mode: 0, rt_down: 30, rt_up: 30, dz_top: 0, dz_bottom: 0,
                             adv_type: 0, adv_partner: 255, adv_mode: 0, adv_hold: [0, 0], adv_time: 200,
                             adv_dks_thr: [10, 20, 30, 35], adv_dks_actions: [[0, 0], [0, 0], [0, 0], [0, 0]],
                             adv_tap2: [0, 0], adv_tap3: [0, 0] };
@@ -424,8 +424,56 @@
       }
       card.classList.toggle('cal-done', !!fc);
       card.title = `${phys} (#${i})` + (map0 ? ` → ${actionLabel(map0[k2m(i)])}` : '') +
+        (c && c.curve ? ` · кривая: ${curveName(c.curve)}` : '') +
         (mode ? ` · ${mode === 1 ? 'Rapid Trigger' : 'непрерывный RT'} ${(c.rt_down / 100).toFixed(2)}/${(c.rt_up / 100).toFixed(2)} мм` : '');
     }
+  }
+  const CURVE_PRESETS = [
+    { id: 0, name: 'Линейная', desc: 'Пропорционально ходу: 50% хода = 50% эффективной глубины.' },
+    { id: 1, name: 'Мягкая', desc: 'Быстрый рост в начале: порог достигается раньше, нажимать легче.' },
+    { id: 2, name: 'Жёсткая', desc: 'Медленный рост в начале: для порога нужно продавить глубже.' },
+    { id: 3, name: 'S-кривая', desc: 'Плавный старт и финиш, быстрый рост в середине хода.' },
+  ];
+  function curveName(c) { return (CURVE_PRESETS[c] || CURVE_PRESETS[0]).name; }
+  function curveEffective(d, curve) {
+    const x = Math.max(0, Math.min(1600, d));
+    if (curve === 1) return 1600 - (1600 - x) * (1600 - x) / 1600;
+    if (curve === 2) return x * x / 1600;
+    if (curve === 3) { const t = x / 1600; return (3 * t * t - 2 * t * t * t) * 1600; }
+    return x;
+  }
+  function drawCurvePreview() {
+    const cv = $('ke-curve-canvas'); if (!cv || !cv.getContext) return;
+    const curve = Math.max(0, Math.min(3, Number(($('ke-curve') || {}).value) || 0));
+    const ctx = cv.getContext('2d'), W = cv.width, H = cv.height;
+    const padL = 30, padR = 10, padT = 10, padB = 22;
+    const gw = W - padL - padR, gh = H - padT - padB;
+    const X = (d) => padL + d / 1600 * gw;
+    const Y = (v) => padT + gh - v / 1600 * gh;
+    ctx.clearRect(0, 0, W, H);
+    ctx.lineWidth = 1; ctx.strokeStyle = '#2a2f3a';
+    for (let k = 0; k <= 4; k++) {
+      const gx = padL + gw * k / 4, gy = padT + gh * k / 4;
+      ctx.beginPath(); ctx.moveTo(gx, padT); ctx.lineTo(gx, padT + gh); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(padL + gw, gy); ctx.stroke();
+    }
+    ctx.strokeStyle = '#8b93a3'; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
+    ctx.beginPath(); ctx.moveTo(X(0), Y(0)); ctx.lineTo(X(1600), Y(1600)); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.strokeStyle = '#4f8cff'; ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    for (let i = 0; i <= 64; i++) {
+      const d = i * 1600 / 64, v = curveEffective(d, curve);
+      if (i === 0) ctx.moveTo(X(d), Y(v)); else ctx.lineTo(X(d), Y(v));
+    }
+    ctx.stroke();
+    ctx.fillStyle = '#8b93a3'; ctx.font = '10px sans-serif';
+    ctx.fillText('ход', W / 2 - 10, H - 5);
+    ctx.save(); ctx.translate(10, H / 2 + 20); ctx.rotate(-Math.PI / 2); ctx.fillText('эфф. глубина', 0, 0); ctx.restore();
+    ctx.fillText('0', padL - 8, padT + gh + 11);
+    ctx.fillText('1600', padL - 4, padT - 2);
+    const desc = $('ke-curve-desc');
+    if (desc) desc.textContent = (CURVE_PRESETS[curve] || CURVE_PRESETS[0]).desc;
   }
 
   function fillKeUsageSelect(sel) {
@@ -612,6 +660,8 @@
     $('ke-act-n').value = c.act; $('ke-act-r').value = Math.min(1600, c.act);
     $('ke-rel-n').value = c.rel; $('ke-rel-r').value = Math.min(1600, c.rel);
     $('ke-range-n').value = c.range; $('ke-range-r').value = Math.min(4000, c.range);
+    $('ke-curve').value = String(c.curve || 0);
+    drawCurvePreview();
     $('ke-mode').value = String(c.mode || 0);
     setMmPair('ke-rt-down-n', 'ke-rt-down-r', c.rt_down != null ? c.rt_down : 30);
     setMmPair('ke-rt-up-n', 'ke-rt-up-r', c.rt_up != null ? c.rt_up : 30);
@@ -686,6 +736,7 @@
     const rt_up = getMmValue('ke-rt-up-n', 'ke-rt-up-r', 5, 255);
     const dz_top = getMmValue('ke-dz-top-n', 'ke-dz-top-r', 0, 255);
     const dz_bottom = getMmValue('ke-dz-bot-n', 'ke-dz-bot-r', 0, 255);
+    const curve = Math.max(0, Math.min(3, Number($('ke-curve').value) || 0));
     const adv_type = Math.max(0, Math.min(9, Number($('ke-adv-type').value) || 0));
     let adv_partner = 255, adv_mode = 0;
     let holdMods = 0;
@@ -715,7 +766,7 @@
     };
     const adv_tap2 = readPair('ke-adv-tap2', 'ke-adv-tap2-usage');
     const adv_tap3 = readPair('ke-adv-tap3', 'ke-adv-tap3-usage');
-    const base = { index: i, act, rel, range, mode, rt_down, rt_up, dz_top, dz_bottom,
+    const base = { index: i, act, rel, range, curve, mode, rt_down, rt_up, dz_top, dz_bottom,
                    adv_type, adv_partner, adv_mode, adv_hold, adv_time,
                    adv_dks_thr, adv_dks_actions, adv_tap2, adv_tap3 };
     const items = [base];
@@ -743,7 +794,7 @@
       updateKeysCards();
       const mname = ['обычный', 'Rapid Trigger', 'непрерывный RT'][mode];
       const aname = ['', ', Toggle', ', Mod-Tap', ', SOCD', ', DKS', ', Auto-Shift', ', One-Shot', ', Tap-Dance', ', RS', ', LT'][adv_type];
-      toast(`Клавиша #${i}: act=${act}, rel=${rel}, range=${range}, режим: ${mname}${aname} — сохранено`);
+      toast(`Клавиша #${i}: act=${act}, rel=${rel}, range=${range}, кривая: ${curveName(curve)}, режим: ${mname}${aname} — сохранено`);
     } else toast('Ошибка: ' + r.error, true);
   }
 
@@ -2950,7 +3001,9 @@
       $('ke-act-n').value = 416; $('ke-act-r').value = 416;
       $('ke-rel-n').value = 149; $('ke-rel-r').value = 149;
       $('ke-range-n').value = 1850; $('ke-range-r').value = 1850;
+      $('ke-curve').value = '0'; drawCurvePreview();
     });
+    $('ke-curve').addEventListener('change', drawCurvePreview);
     $('ke-rt-default').addEventListener('click', () => {
       $('ke-mode').value = '0';
       setMmPair('ke-rt-down-n', 'ke-rt-down-r', 30);

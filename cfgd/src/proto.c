@@ -667,6 +667,44 @@ int proto_set_combo_chunk( const profile_t *pf, int first, const uint8_t *recs8,
     return resp[ 1 ] == 0 ? 0 : -5;
 }
 
+int proto_get_key_curves( const profile_t *pf, uint8_t *out80 )
+{
+    int pos = 0;
+    while( pos < 80 )
+    {
+        int n = 80 - pos;
+        if( n > 20 ) n = 20;
+        uint8_t args[ 2 ];
+        args[ 0 ] = (uint8_t)pos;
+        args[ 1 ] = (uint8_t)n;
+        uint8_t resp[ 512 ];
+        int rc = proto_xfer( pf, pf->cmd_get_key_curve, args, 2, resp, pf->report_size );
+        if( rc != 0 ) return rc;
+        if( resp[ 1 ] != 0 ) return -5;
+        memcpy( out80 + pos, resp + 2, (size_t)n );
+        pos += n;
+    }
+    return 0;
+}
+
+int proto_set_key_curve_chunk( const profile_t *pf, int first, const uint8_t *curves, int count )
+{
+    if( first < 0 || count < 1 || count > 20 || first + count > 80 ) return -4;
+    for( int i = 0; i < count; i++ )
+    {
+        if( curves[ i ] > 3 ) return -4;
+    }
+    uint8_t args[ 64 ];
+    args[ 0 ] = (uint8_t)first;
+    args[ 1 ] = (uint8_t)count;
+    args[ 2 ] = 0;
+    memcpy( args + 3, curves, (size_t)count );
+    uint8_t resp[ 512 ];
+    int rc = proto_xfer( pf, pf->cmd_set_key_curve, args, 3 + count, resp, pf->report_size );
+    if( rc != 0 ) return rc;
+    return resp[ 1 ] == 0 ? 0 : -5;
+}
+
 int proto_live_frame( const profile_t *pf, const uint8_t *rgb80x3 )
 {
     for( int first = 0; first < 80; first += 20 )
