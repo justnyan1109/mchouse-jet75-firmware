@@ -71,6 +71,13 @@ All notable changes to this project are documented here. The format follows
   array, validates/sanitizes every step against the slot limits (≤32 steps, usage/mods/delay/
   mouse ranges, 16-byte name) and updates the editor (save still required); «Копировать» and
   «Вставить из буфера» buttons use the clipboard with textarea fallback.
+- LT (Lift-Tap) partner pair advanced key (`adv_type 9`): paired plain keys output normally while
+  held; releasing one while the partner is still physically held re-triggers the still-held
+  partner (25 ms output suppression gap, then resumed held action = fresh host keydown); releasing
+  both together does not trigger. Reuses existing `adv_partner` and Mod-Tap runtime arrays
+  (blob v7 now accepts types 0..9, no new RAM); cfgd option «LT — Lift-Tap» with shared
+  auto-paired partner selector and `LT` badge; `SET_ADV` accepts type 9 (clean rebuild required
+  when upgrading incrementally from the pre-RS build due to header macro count).
 - Idle resting-baseline auto-trim safeguard: when no key is down and all filtered depths stay
   ≤160 units (0.4 mm) for 1.5 s, `key_base[]` is re-anchored to current resting sensor values;
   absorbs slow Hall/thermal/mechanical drift that otherwise causes phantom depths or shifted

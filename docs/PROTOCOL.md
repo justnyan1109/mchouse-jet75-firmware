@@ -102,7 +102,7 @@ as JSON steps: `key{down,usage,mods}`, `delay{ms}`, `consumer/system{down,usage}
 
 `GET_ADV`/`SET_ADV` keep the 7-byte core record per scan key:
 `{type, partner, mode, hold[3], time10ms}`. `type`: 0 none, 1 Toggle, 2 Mod-Tap, 3 SOCD,
-4 DKS, 5 Auto-Shift, 6 One-Shot, 7 Tap-Dance, 8 RS (Rapid Strike). `hold[3]` is a 3-byte
+4 DKS, 5 Auto-Shift, 6 One-Shot, 7 Tap-Dance, 8 RS (Rapid Strike), 9 LT (Lift-Tap). `hold[3]` is a 3-byte
 keymap action (Mod-Tap and Tap-Dance hold), `time10ms` is the hold threshold / tap window in
 10 ms units (1..255; cfgd exposes milliseconds).
 
@@ -137,6 +137,12 @@ Behavior:
   key with the larger live Hall depth is active; equal depths fall back to the later-pressed
   key (`key_seq`). Crossing depths switches the active key immediately. No extra fields beyond
   `partner`; `mode`/`hold`/`time` are unused.
+- `type 9` **LT (Lift-Tap)**: partner pair (both keys configured with type 9 and partner index;
+  cfgd auto-pairs). Paired keys output their normal keymap actions while held; releasing one
+  key while the partner is still physically held re-triggers the partner — its output is
+  suppressed for a 25 ms release gap, then normal held output resumes, producing a fresh press
+  at the host. Releasing both keys together does not trigger. Uses only `partner`; plain keymap
+  actions (keyboard/media/system) are expected.
 
 ## Combos / chords (`0x4C`/`0x4D`, settings blob v7)
 

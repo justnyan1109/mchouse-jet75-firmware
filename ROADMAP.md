@@ -46,9 +46,12 @@ and cfgd changes go into `CHANGELOG.md`.
   and all filtered depths stay ≤160 units (0.4 mm) for 1.5 s, `key_base[]` is re-anchored to
   current resting values, absorbing slow Hall/thermal/mechanical drift that caused phantom
   depths; active typing resets the timer, no flash writes or protocol changes.
-- Remaining for 0.2: LT pairs (stock “release one → tap the other”; semantics not implemented),
-  profile slots (per-key profile switching) with cfgd UI; optional macro live recording/import-export
-  in the panel.
+- **LT (Lift-Tap) partner pairs** (implemented on `main`, unreleased): per-key `adv_type 9` with
+  `partner`; holding both keys and releasing one re-triggers the still-held partner via a 25 ms
+  release gap and resumed held output (fresh press at host); releasing both together does nothing.
+  cfgd shares the auto-paired partner selector with SOCD/RS, adds LT description and `LT` badge;
+  uses existing `adv_partner` (blob v7 accepts types 0..9), no new RAM arrays/protocol commands.
+- Remaining for 0.2: profile slots (per-key profile switching) with cfgd UI.
 
 ### 0.3 — Analog & lighting extras
 - Custom depth curves per switch, virtual analog axis (HID gamepad/mouse from key depth).
