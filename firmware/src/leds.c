@@ -250,14 +250,21 @@ static int send_chunk( uint8_t bank, uint8_t chunk )
     return led_i2c_write( addr7, pkt, (uint16_t)sizeof( pkt ) );
 }
 
-/* Call from main loop. Sends at most one chunk (~0.7 ms) per call; alternates banks. */
+/* Call from main loop. Sends at most one chunk (~0.7 ms) per call; alternates banks.
+ * Mirrors stock 0xaf4a: after the 0xFD commit of a bank wait 10 ms before the next
+ * bank/frame transfer, giving the LED controllers time to latch the frame. */
 void leds_service( void )
 {
+    static uint32_t ready_ms;
     if( !tx_active )
     {
         /* pick a dirty bank (prefer the one that has waited longer = alternate) */
         static uint8_t prefer;
         uint8_t b;
+        if( (int32_t)( api_time_ms( ) - ready_ms ) < 0 )
+        {
+            return;
+        }
         if( !frame_dirty[ prefer ] && !frame_dirty[ prefer ^ 1u ] )
         {
             return;
@@ -279,6 +286,7 @@ void leds_service( void )
         {
             frame_dirty[ tx_bank ] = 0;
             frames_sent++;
+            ready_ms = api_time_ms( ) + 10u;
         }
         tx_active = 0;
     }

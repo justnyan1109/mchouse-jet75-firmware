@@ -70,7 +70,11 @@ int api_i2c_write( uint8_t addr7, const uint8_t *buf, uint16_t len )
     for( i = 0; i < len; i++ )
     {
         I2C_SendData( s_i2c, buf[ i ] );
-        if( i2c_wait( I2C_EVENT_MASTER_BYTE_TRANSMITTING ) != 0 )
+        /* Stock 0xb384 waits for BTF (MASTER_BYTE_TRANSMITTED), not just TXE:
+         * waiting only for TXE leaves the last byte in flight when STOP is
+         * generated, so the tail of every transfer (mask values, frame data)
+         * was being truncated/aborted by the LED controllers. */
+        if( i2c_wait( I2C_EVENT_MASTER_BYTE_TRANSMITTED ) != 0 )
         {
             I2C_GenerateSTOP( s_i2c, ENABLE );
             return -1;
