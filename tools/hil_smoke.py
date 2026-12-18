@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Automated HID smoke test for the Jet75-II custom firmware (no key presses needed).
+
+Checks the healthy baseline after flashing: firmware identity/version, trial flag cleared,
+PING echo, flash READ, sensor scan progress/error counters, LED I2C error counter, lighting
+state/flags, keymap read, profile slot validity, macro capabilities and per-key colour read.
+
+Usage:
+  python tools/hil_smoke.py
+  python tools/hil_smoke.py --expect-version "jet75-fw 0.2"
+"""
+import argparse
+import os
+import re
+import struct
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import custom_hid  # noqa: E402
+
+
+def xf(cmd, payload=b"", timeout=0.8, expect_status=0):
+    r = custom_hid.xfer(cmd, payload, timeout)
+    if not isinstance(r, bytes):
+        raise RuntimeError("xfer 0x%02X failed: %r" % (cmd, r))
+    if r[0] != (cmd | 0x80):
+        raise RuntimeError("bad reply cmd 0x%02X for request 0x%02X" % (r[0], cmd))
+    if expect_status is not None and r[1] != expect_status:
+        raise RuntimeError("command 0x%02X status %d (expected %d)" % (cmd, r[1], expect_status))
+    return r
+
+
+def u32(b, off):
+    return struct.unpack_from("<I", b, off)[0]
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--expect-version", default="jet75-fw 0.2", help="expected GET_INFO prefix")
+    args = ap.parse_args()
+
+    results = []
+
+    def check(name, fn):
+        try:
+            detail = fn()
+            results.append((True, name, detail or "ok"))
+            print("PASS  %-28s %s" % (name, detail or ""))
+        except Exception as e:
+            results.append((False, name, str(e)))
+            print("FAIL  %-28s %s" % (name, e))
+
+    # 1) GET_INFO: command 0x01, ASCII "jet75-fw <ver> <date> <time> bf=<0|1>"
+    def c_info():
+        last = None
+        for _ in range(12):
+            r = xf(0x01)
+            text = r[2:].split(b"\0", 1)[0].decode("latin1", "replace")
+            last = text
+            m = re.search(r"\bbf=(\d)", text)
+            if m and m.group(1) == "0":
+                if not text.startswith(args.expect_version):
+                    raise RuntimeError("%r does not start with %r" % (text, args.expect_version))
+                return text
+            time.sleep(0.25)
+        raise RuntimeError("bf=0 not reached; last info: %r" % (last,))
+
+    check("GET_INFO + version + bf=0", c_info)
+
+    # 2) PING 0x02: request bytes 2..57 echoed at reply bytes 2..
+    def c_ping():
+        data = bytes(range(0x10, 0x20))
+        r = xf(0x02, b"\x00" + data)
+        if r[2:2 + len(data)] != data:
+            raise RuntimeError("echo mismatch: %s" % r[2:2 + len(data)].hex())
+        return "echo ok"
+
+    check("PING", c_ping)
+
+    # 3) READ_FLASH 0x10: read 16 bytes at app base 0x08005000
+    def c_read():
+        r = xf(0x10, bytes([0x00, 0x50, 0x00, 0x08, 16]))
+        if len(r) < 18:
+            raise RuntimeError("short reply")
+        return r[2:6].hex() + "..."
+
+    check("READ_FLASH app base", c_read)
+
+    # 4) Sensor scan progress + zero conversion timeouts (GET_SENSOR_DBG 0x22)
+    def c_sensor():
+        a = xf(0x22)
+        va = struct.unpack_from("<12I", a, 2)
+        time.sleep(0.3)
+        b = xf(0x22)
+        vb = struct.unpack_from("<12I", b, 2)
+        delta = (vb[0] - va[0]) & 0xFFFFFFFF
+        if delta < 20:
+            raise RuntimeError("scan counter stalled (delta=%d)" % delta)
+        if vb[1] != 0:
+            raise RuntimeError("sensor_errors=%d" % vb[1])
+        return "scans +%d in 0.3s, errors=0" % delta
+
+    check("Hall scan + errors", c_sensor)
+
+    # 5) GET_KEYSTATE 0x38: [2] calibrated, [3] settings loaded
+    def c_keystate():
+        r = xf(0x38)
+        if r[2] != 1:
+            raise RuntimeError("not calibrated (flag=%d)" % r[2])
+        if r[3] != 1:
+            raise RuntimeError("settings not loaded (flag=%d)" % r[3])
+        return "calibrated=1 settings_loaded=1"
+
+    check("key engine state", c_keystate)
+
+    # 6) GET_LEDSTATS 0x3B: frames u32, I2C errors u32
+    def c_leds():
+        r = xf(0x3B)
+        frames = u32(r, 2)
+        errs = u32(r, 6)
+        if errs != 0:
+            raise RuntimeError("I2C errors=%d (frames=%d)" % (errs, frames))
+        return "frames=%d errors=0" % frames
+
+    check("LED transport stats", c_leds)
+
+    # 7) GET_LIGHTING 0x40: [2] effect [3] brightness [4] speed [11] count [12] flags
+    def c_lighting():
+        r = xf(0x40)
+        eff, bright, speed, count, flags = r[2], r[3], r[4], r[11], r[12]
+        if count < 7:
+            raise RuntimeError("effects_count=%d (<7)" % count)
+        if not (0 <= eff < count) or bright > 100 or speed > 100 or flags > 3:
+            raise RuntimeError("bad state: effect=%d bright=%d speed=%d count=%d flags=%d" %
+                               (eff, bright, speed, count, flags))
+        return "effect=%d bright=%d speed=%d count=%d flags=%d" % (eff, bright, speed, count, flags)
+
+    check("GET_LIGHTING", c_lighting)
+
+    # 8) GET_LIGHT_PERKEY 0x42: 4 colours
+    def c_perkey():
+        r = xf(0x42, bytes([0, 4]))
+        if len(r) < 14:
+            raise RuntimeError("short reply")
+        return r[2:5].hex() + " ..."
+
+    check("GET_LIGHT_PERKEY", c_perkey)
+
+    # 9) GET_KEYMAP 0x32 layer 0 first key
+    def c_keymap():
+        r = xf(0x32, bytes([0, 0, 4]))
+        if len(r) < 14:
+            raise RuntimeError("short reply")
+        acts = [list(r[2 + 3 * i:5 + 3 * i]) for i in range(4)]
+        return "layer0[0..3]=%s" % acts
+
+    check("GET_KEYMAP layer 0", c_keymap)
+
+    # 10) Profiles 0x5C: exactly one active valid slot
+    def c_profiles():
+        active = []
+        for slot in range(8):
+            r = xf(0x5C, bytes([slot]))
+            if r[3]:
+                active.append(slot)
+        if not active:
+            raise RuntimeError("no valid profile slot")
+        if len(active) != 1:
+            raise RuntimeError("multiple valid slots: %s" % active)
+        if xf(0x5C, bytes([active[0]]))[2] != active[0]:
+            raise RuntimeError("active marker mismatch")
+        return "active valid slot=%d" % active[0]
+
+    check("profiles metadata", c_profiles)
+
+    # 11) Macro capabilities 0x5B: 8 slots, 32 steps, 276-byte def, 16-byte name
+    def c_macros():
+        r = xf(0x5B)
+        slots, steps = r[2], r[3]
+        def_size = r[4] | (r[5] << 8)
+        name_len = r[6]
+        if (slots, steps, def_size, name_len) != (8, 32, 276, 16):
+            raise RuntimeError("caps=%s" % ((slots, steps, def_size, name_len),))
+        return "8 slots x 32 steps"
+
+    check("MACRO_CAPS", c_macros)
+
+    failed = [x for x in results if not x[0]]
+    print("\n%d/%d checks passed" % (len(results) - len(failed), len(results)))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -14,6 +14,7 @@ pip install hid pyserial
 | `cdc_cli.py` | CDC ACM virtual COM host channel: `info`, `status`, `ping`, `bench`, `depth`, `raw`, `base`, `stream` (1..1000 Hz depth telemetry, CSV), `light` (PC-driven RGB animations at bulk speed). Also exports `CdcLink` for custom host scripts. |
 | `glw_hid.py` | Transport helpers for the GLW HID framing (imported by `glw_flash.py`). |
 | `hil_layout_check.py` | Guided physical-key → scan-index check: prompts for keys from the cfgd layout and fails if the ADC/DMA stream shifts (the old `asd → guo` mapping bug). |
+| `hil_smoke.py` | Automated HID smoke test after flashing (no key presses): version/bf=0, PING, flash read, Hall scan/errors, LED errors, lighting/flags, keymap, profile validity, macros/per-key colours. |
 | `gen_leds_inc.py` | Regenerate `firmware/boards/jet75ii/leds_map.inc` from the LED map JSON. |
 | `glw_ota_packets.py`, `ota_packets.py` | Protocol analysis helpers for GLW OTA frames (development). |
 
@@ -25,6 +26,7 @@ python tools/glw_flash.py flash --image firmware/build/jet75_fw.bin --allow-any-
 python tools/custom_hid.py enter-boot
 python tools/glw_flash.py flash --image firmware/stock/update_jet75II.bin --no-backup --yes
 python tools/hil_layout_check.py      # guided keyboard mapping check (press prompted keys)
+python tools/hil_smoke.py             # automated post-flash smoke checks (no key presses)
 ```
 
 Onboard macros from the command line (the same JSON step format is used by the cfgd API
