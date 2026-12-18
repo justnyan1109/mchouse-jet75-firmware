@@ -93,6 +93,7 @@ int profile_load( const char *path, profile_t *pf, char *err, size_t err_sz )
     pf->cmd_set_mode = (uint8_t)j_u32( j_get( cmds, "set_mode" ), 0x3A );
     pf->cmd_get_lighting = (uint8_t)j_u32( j_get( cmds, "get_lighting" ), 0x40 );
     pf->cmd_set_lighting = (uint8_t)j_u32( j_get( cmds, "set_lighting" ), 0x41 );
+    pf->cmd_set_light_flags = (uint8_t)j_u32( j_get( cmds, "set_light_flags" ), 0x49 );
     pf->cmd_get_perkey = (uint8_t)j_u32( j_get( cmds, "get_perkey" ), 0x42 );
     pf->cmd_set_perkey = (uint8_t)j_u32( j_get( cmds, "set_perkey" ), 0x43 );
     pf->cmd_get_trigger = (uint8_t)j_u32( j_get( cmds, "get_trigger" ), 0x44 );

@@ -44,6 +44,7 @@ typedef struct
     uint8_t cmd_set_mode;
     uint8_t cmd_get_lighting;
     uint8_t cmd_set_lighting;
+    uint8_t cmd_set_light_flags;
     uint8_t cmd_get_perkey;
     uint8_t cmd_set_perkey;
     uint8_t cmd_get_trigger;

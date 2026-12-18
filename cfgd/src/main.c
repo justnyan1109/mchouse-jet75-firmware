@@ -2109,10 +2109,10 @@ static void append_lighting_json( sb_t *j, const lighting_cfg_t *c )
 {
     sb_printf( j,
         "\"effect\":%d,\"brightness\":%d,\"speed\":%d,"
-        "\"color1\":[%u,%u,%u],\"color2\":[%u,%u,%u],\"effects_count\":%d",
+        "\"color1\":[%u,%u,%u],\"color2\":[%u,%u,%u],\"effects_count\":%d,\"flags\":%d",
         c->effect, c->brightness, c->speed,
         c->color1[ 0 ], c->color1[ 1 ], c->color1[ 2 ],
-        c->color2[ 0 ], c->color2[ 1 ], c->color2[ 2 ], c->effects_count );
+        c->color2[ 0 ], c->color2[ 1 ], c->color2[ 2 ], c->effects_count, c->flags );
 }
 
 static void api_lighting_get( http_req_t *r )
@@ -2148,7 +2148,8 @@ static void api_lighting_post( http_req_t *r )
         reply_proto_fail( r, rc );
         return;
     }
-    int maxeff = c.effects_count > 0 ? c.effects_count : 6;
+    int maxeff = c.effects_count > 0 ? c.effects_count : 7;
+    int flags_set = 0;
     const jval_t *v;
     if( ( v = j_get( j, "effect" ) ) != NULL )
     {
@@ -2176,9 +2177,21 @@ static void api_lighting_post( http_req_t *r )
     {
         if( parse_rgb_array( v, c.color2 ) != 0 ) { json_free( (jval_t *)j ); http_reply_error( r, 400, "bad 'color2' (array [r,g,b])" ); return; }
     }
+    if( ( v = j_get( j, "flags" ) ) != NULL )
+    {
+        long long f = j_int( v, -1 );
+        if( f < 0 || f > 3 ) { json_free( (jval_t *)j ); http_reply_error( r, 400, "bad 'flags' (0..3 bits: 1 Caps, 2 Fn)" ); return; }
+        c.flags = (int)f;
+        flags_set = 1;
+    }
     json_free( (jval_t *)j );
     rc = proto_set_lighting( pf, &c );
     if( rc != 0 ) { reply_proto_fail( r, rc ); return; }
+    if( flags_set )
+    {
+        rc = proto_set_light_flags( pf, c.flags );
+        if( rc != 0 ) { reply_proto_fail( r, rc ); return; }
+    }
     sb_t b;
     sb_init( &b );
     sb_printf( &b, "{\"ok\":true," );

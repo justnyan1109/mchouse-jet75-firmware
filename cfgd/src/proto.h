@@ -55,9 +55,11 @@ typedef struct
     uint8_t color1[ 3 ];
     uint8_t color2[ 3 ];
     int effects_count;
+    int flags;             /* bit0 Caps Lock indicator, bit1 Fn key indicator */
 } lighting_cfg_t;
 int proto_get_lighting( const profile_t *pf, lighting_cfg_t *out );
 int proto_set_lighting( const profile_t *pf, const lighting_cfg_t *cfg );
+int proto_set_light_flags( const profile_t *pf, int flags );
 int proto_get_perkey( const profile_t *pf, uint8_t *out80x3 );
 int proto_set_perkey_chunk( const profile_t *pf, int first, const uint8_t *rgb, int count );
 

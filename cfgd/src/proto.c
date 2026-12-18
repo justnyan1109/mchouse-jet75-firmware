@@ -460,7 +460,19 @@ int proto_get_lighting( const profile_t *pf, lighting_cfg_t *out )
     out->color1[ 0 ] = resp[ 5 ]; out->color1[ 1 ] = resp[ 6 ]; out->color1[ 2 ] = resp[ 7 ];
     out->color2[ 0 ] = resp[ 8 ]; out->color2[ 1 ] = resp[ 9 ]; out->color2[ 2 ] = resp[ 10 ];
     out->effects_count = resp[ 11 ];
+    out->flags = resp[ 12 ] & 0x03;
     return 0;
+}
+
+int proto_set_light_flags( const profile_t *pf, int flags )
+{
+    if( flags < 0 || flags > 3 ) return -4;
+    uint8_t args[ 1 ];
+    args[ 0 ] = (uint8_t)flags;
+    uint8_t resp[ 512 ];
+    int rc = proto_xfer( pf, pf->cmd_set_light_flags, args, 1, resp, pf->report_size );
+    if( rc != 0 ) return rc;
+    return resp[ 1 ] == 0 ? 0 : -5;
 }
 
 int proto_set_lighting( const profile_t *pf, const lighting_cfg_t *cfg )

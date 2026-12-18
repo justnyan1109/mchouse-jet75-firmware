@@ -586,11 +586,17 @@
           <span id="lt-effect-desc" class="muted small"></span>
         </div>
         <div class="row wrap">
+          <span class="muted">Индикаторы:</span>
+          <label class="lt-inline"><input id="lt-flag-caps" type="checkbox"> Caps Lock — подсвечивать клавишу Caps при включённом Caps Lock</label>
+          <label class="lt-inline"><input id="lt-flag-fn" type="checkbox"> Fn — подсвечивать клавишу Fn, пока активен слой Fn (удержание или one-shot)</label>
+        </div>
+        <div class="row wrap">
           <span class="muted">Палитры:</span>
           <div id="lt-presets" class="row wrap" style="margin-top:0"></div>
         </div>
         <p class="muted small">Настройки подсветки сохраняются во flash автоматически через ~0.5 с после изменения.
-          Базовый/активный цвета используются эффектами «Отклик на нажатие», «Дыхание», «Градиент» и «Радужная волна» (для вспышек осветления).</p>
+          Базовый/активный цвета используются эффектами «Отклик на нажатие», «Дыхание», «Градиент», «Радужная волна» (вспышки) и «Шлейф нажатий».
+          Индикаторы работают поверх любого включённого эффекта: клавиша Caps светится белым при Caps Lock, клавиша Fn — пока активен слой Fn.</p>
       </div>
 
       <div class="keys-layout">

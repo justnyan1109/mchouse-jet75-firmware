@@ -1818,6 +1818,7 @@
     { id: 2, name: 'Радужная волна', desc: 'Радуга бежит по клавиатуре.' },
     { id: 3, name: 'Дыхание', desc: 'Переливание между базовым и активным цветом.' },
     { id: 4, name: 'Градиент', desc: 'Переход слева направо между цветами.' },
+    { id: 6, name: 'Шлейф нажатий', desc: 'Нажатая клавиша вспыхивает и плавно гаснет к базовому цвету.' },
     { id: 5, name: 'Выключено', desc: 'Подсветка выключена.' },
   ];
   function lightingDefs() {
@@ -1896,6 +1897,9 @@
     const h1 = rgbToHex(cfg.color1), h2 = rgbToHex(cfg.color2);
     $('lt-c1').value = h1; $('lt-c1-hex').textContent = h1.toUpperCase();
     $('lt-c2').value = h2; $('lt-c2-hex').textContent = h2.toUpperCase();
+    const flags = Number(cfg.flags) || 0;
+    $('lt-flag-caps').checked = !!(flags & 1);
+    $('lt-flag-fn').checked = !!(flags & 2);
     const eff = defs.effects.find((x) => x.id === cfg.effect);
     $('lt-effect-desc').textContent = eff ? (eff.desc || '') : '';
     renderLtColors();
@@ -2869,6 +2873,9 @@
       $('lt-c2-hex').textContent = $('lt-c2').value.toUpperCase();
       queueLighting({ color2: hexToRgb($('lt-c2').value) });
     });
+    const ltFlags = () => (($('lt-flag-caps').checked) ? 1 : 0) | (($('lt-flag-fn').checked) ? 2 : 0);
+    $('lt-flag-caps').addEventListener('change', () => queueLighting({ flags: ltFlags() }));
+    $('lt-flag-fn').addEventListener('change', () => queueLighting({ flags: ltFlags() }));
     $('lt-key-color').addEventListener('input', () => { $('lt-key-hex').textContent = $('lt-key-color').value.toUpperCase(); });
     $('lt-key-apply').addEventListener('click', ltApplyKeyColor);
     $('lt-fill-btn').addEventListener('click', ltFillAll);
