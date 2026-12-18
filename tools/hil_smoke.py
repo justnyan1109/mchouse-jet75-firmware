@@ -186,6 +186,28 @@ def main():
 
     check("MACRO_CAPS", c_macros)
 
+    # 12) Virtual axes 0x51: 4 x 10-byte configs, all fields in valid ranges
+    def c_axes():
+        r = xf(0x51)
+        if len(r) < 42:
+            raise RuntimeError("short reply")
+        enabled = 0
+        for i in range(4):
+            c = r[2 + 10 * i:12 + 10 * i]
+            e, src, tgt, crv, inv, mx = c[0], c[1], c[2], c[3], c[4], c[5]
+            dz = c[6] | (c[7] << 8)
+            rng = c[8] | (c[9] << 8)
+            if e > 1 or (src >= 80 and src != 255) or tgt > 6 or crv > 3 or inv > 1:
+                raise RuntimeError("bad axis %d fields: %s" % (i, list(c)))
+            if not (1 <= mx <= 127 and dz <= 1600 and 1 <= rng <= 1600):
+                raise RuntimeError("bad axis %d range: dz=%d rng=%d mx=%d" % (i, dz, rng, mx))
+            if e and (src >= 80 or rng <= dz):
+                raise RuntimeError("enabled axis %d invalid source/range" % i)
+            enabled += e
+        return "4 axes valid (%d enabled)" % enabled
+
+    check("GET_AXES", c_axes)
+
     failed = [x for x in results if not x[0]]
     print("\n%d/%d checks passed" % (len(results) - len(failed), len(results)))
     return 1 if failed else 0

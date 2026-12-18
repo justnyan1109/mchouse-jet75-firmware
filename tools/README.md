@@ -14,7 +14,7 @@ pip install hid pyserial
 | `cdc_cli.py` | CDC ACM virtual COM host channel: `info`, `status`, `ping`, `bench`, `depth`, `raw`, `base`, `stream` (1..1000 Hz depth telemetry, CSV), `light` (PC-driven RGB animations at bulk speed). Also exports `CdcLink` for custom host scripts. |
 | `glw_hid.py` | Transport helpers for the GLW HID framing (imported by `glw_flash.py`). |
 | `hil_layout_check.py` | Guided physical-key → scan-index check: prompts for keys from the cfgd layout and fails if the ADC/DMA stream shifts (the old `asd → guo` mapping bug). |
-| `hil_smoke.py` | Automated HID smoke test after flashing (no key presses): version/bf=0, PING, flash read, Hall scan/errors, LED errors, lighting/flags, keymap, profile validity, macros/per-key colours. |
+| `hil_smoke.py` | Automated HID smoke test after flashing (no key presses): version/bf=0, PING, flash read, Hall scan/errors, LED errors, lighting/flags, keymap, profile validity, macros/per-key colours, virtual axes configs. |
 | `gen_leds_inc.py` | Regenerate `firmware/boards/jet75ii/leds_map.inc` from the LED map JSON. |
 | `glw_ota_packets.py`, `ota_packets.py` | Protocol analysis helpers for GLW OTA frames (development). |
 
