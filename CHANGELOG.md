@@ -34,6 +34,17 @@ All notable changes to this project are documented here. The format follows
   set/readback/save/reboot persistence, `J75A` size/CRC, restore to disabled defaults and
   Windows HID enumeration showing the new Game Pad collection alongside vendor/keyboard/
   mouse/consumer collections (physical axis movement awaits user feel check).
+- Host-fed lighting effects (0.3.3): cfgd Lua engine gains live `ctx.host.audio/cpu/temp`
+  metrics (0..1) updated via `POST /api/scripts/host {audio?,cpu?,temp?}`; added bundled
+  scripts `cfgd/scripts/audio_vu.lua`, `cpu_load.lua`, `temp_heat.lua` (vertical VU/heat
+  meters with depth-independent visual feedback and pressed-key highlight). Added
+  `tools/host_visualizer.py`: `--mode cpu` (Windows GetSystemTimes / Linux /proc/stat),
+  `--mode temp` (Linux thermal sysfs, psutil, Windows WMI fallback, or `--temp-file`/
+  `--temp-cmd`), `--mode audio` (`--wav` 8/16-bit PCM loop or live microphone via optional
+  sounddevice+numpy); `--sink cdc` renders 80-key frames from the profile layout over CDC
+  `HOST_FRAME`, `--sink cfgd` feeds `/api/scripts/host` for the Lua scripts. Verified CDC
+  sink for all three modes on device: 30 frames/s, 30/30 host frames applied, built-in
+  lighting returns after frames stop; cfgd Linux/Windows rebuilt.
 
 ## [0.2.0] - 2026-12-19
 

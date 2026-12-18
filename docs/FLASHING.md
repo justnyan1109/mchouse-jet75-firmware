@@ -135,6 +135,9 @@ Start `cfgd` (`cfgd.exe` or `./cfgd`). The panel tabs:
   (flags in `/api/lighting`), automatic backlight off while the host USB bus is suspended
   (PC sleep/hibernate) and full restore on resume, LIVE colour API;
 - **Lua-скрипты** — edit/run scripts from `cfgd/scripts/*.lua`, parameters, fps/status;
+  встроенные host-fed визуализаторы `audio_vu`, `cpu_load`, `temp_heat` (метрики через
+  `POST /api/scripts/host`, например `tools/host_visualizer.py --sink cfgd`, либо прямые
+  CDC-кадры `tools/host_visualizer.py --mode cpu|temp|audio`);
 - **Мышь / Mouse** — MCHOSE A7 Ultra configuration (optional second device, HID vendor
   protocol; macros/autoclicker presets, buttons, DPI etc.);
 - **RAW-консоль** — raw vendor protocol command console.

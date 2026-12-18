@@ -341,7 +341,10 @@ feed the keyboard live colours with a single 247-byte OUT transfer per frame, in
 64-byte HID chunks at ~25 fps. `STREAM_DEPTH` gives raw high-rate key telemetry for PC-side
 graphs, calibration analysis or custom host logic. Host client library/CLI: `tools/cdc_cli.py`
 (`info`, `status`, `ping`, `bench`, `depth`, `raw`, `base`, `stream`, `light`); import
-`CdcLink` for custom scripts.
+`CdcLink` for custom scripts. Packaged host-fed visualizers live in `tools/host_visualizer.py`
+(`--mode cpu|temp|audio`, CDC `HOST_FRAME` sink or `--sink cfgd` feeding
+`POST /api/scripts/host` for the bundled Lua scripts `audio_vu` / `cpu_load` / `temp_heat`,
+which read `ctx.host.audio/cpu/temp` 0..1).
 
 ## Flash layout / image format
 
@@ -365,7 +368,7 @@ Full list with examples is in `cfgd/README.md` and the route table in
 - combos: `GET /api/combos`, `POST /api/combo`;
 - lighting: `GET/POST /api/lighting`, `GET/POST /api/lighting/perkey`;
 - Lua scripts: `GET /api/scripts`, `GET/POST /api/scripts/file`, `POST /api/scripts/params`,
-  `/api/scripts/run`, `/api/scripts/stop`, `GET /api/scripts/status`;
+  `/api/scripts/host`, `/api/scripts/run`, `/api/scripts/stop`, `GET /api/scripts/status`;
 - host injection: `POST /api/inject/{kbd,consumer,mouse}`;
 - optional mouse (A7 Ultra): `/api/mouse*`.
 

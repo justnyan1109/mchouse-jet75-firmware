@@ -15,8 +15,9 @@ firmware and cfgd changes go into `CHANGELOG.md`.
    S-curve, protocol `0x4E/0x4F`, settings blob v8 migration, cfgd graph preview) and
    4 virtual analog axes (mouse X/Y/wheel or gamepad X/Y/Z/Rz report id 6, deadzone/range/
    curve/invert/max, `J75A` flash blob, `0x51..0x53`, cfgd «Оси» page).
-4. **0.3.3 Host-fed effects**: packaged Lua/CDC examples (audio/CPU/temperature), document
-   `HOST_FRAME`/`CdcLink` host-side visualizers.
+4. **0.3.3 Host-fed effects — done on `main`**: `tools/host_visualizer.py` (CPU / temperature /
+   audio VU, CDC `HOST_FRAME` or cfgd `--sink cfgd`), Lua scripts `audio_vu` / `cpu_load` /
+   `temp_heat` with `ctx.host.audio/cpu/temp` fed via `POST /api/scripts/host`.
 5. **0.4.1 Backup/restore**: full settings export/import covering all profile slots, profile
    metadata/names, active slot and macros, with JSON/binary validation and versioning.
 6. **0.4.2 Recovery & OTA**: boot recovery key combination, safe self-OTA over HID with image
@@ -103,8 +104,11 @@ firmware and cfgd changes go into `CHANGELOG.md`.
   mouse X/Y/wheel relative motion or HID gamepad X/Y/Z/Rz (report id 6) with deadzone,
   saturation range, curve, invert and max output; protocol `0x51..0x53`, dedicated `J75A`
   flash blob at `0x08033000`, cfgd «Оси» page with live preview and save.
-- **Host-fed effects**: bundled Lua/CDC presets for audio/CPU/temperature visualizers using
-  existing live colours and `HOST_FRAME`/`CdcLink`.
+- **Host-fed effects (done on `main`)**: bundled Lua scripts `audio_vu`, `cpu_load`,
+  `temp_heat` reading live `ctx.host.audio/cpu/temp` (fed via `POST /api/scripts/host`), plus
+  `tools/host_visualizer.py` for CPU load, temperature (sysfs/psutil/WMI/file/command) and
+  audio (WAV loop or optional microphone via sounddevice), rendering directly over CDC
+  `HOST_FRAME` or feeding cfgd with `--sink cfgd`.
 
 ### 0.4 — USB / OTA / release polish
 - Full settings export/import (all profiles + names/meta + active slot + macros) with
