@@ -267,6 +267,7 @@ footer { padding: 12px 22px 18px; text-align: center; }
 .kmac-mods label { font-size: 11px; gap: 3px; color: var(--text); white-space: nowrap; }
 .kmac-actions { display: flex; gap: 4px; margin-left: auto; }
 .kmac-actions button { padding: 3px 8px; font-size: 12px; }
+#kmac-record.recording { border-color: var(--red); color: #fff; background: rgba(231, 76, 60, .3); }
 
 /* advanced keys 2.0: DKS stage rows */
 .ke-dks-rows { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }

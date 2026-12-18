@@ -172,6 +172,7 @@
     mouse: null, mbtnKey: {}, mouseKeyCapture: -1,
     macros: {}, macroEditBtn: 3, macroEdit: null, macroKeyCapture: false, combo: null,
     combos: [], comboSlot: 0, comboEdit: null,
+    kmacRecording: false, kmacRecLast: 0, kmacRecMod: 0, kmacRecMap: {},
     kmac: null, kmacSlot: 0, kmacSlots: [], kmacCaps: { slots: 8, max_steps: 32, name_len: 16 },
     selKey: -1, selLayer: 0, selMapKey: -1,
     editor: { type: 0x10, mods: 0, usage: 0, media: 0xCD, fnLayer: 1, macroSlot: 0, macroMode: 0 },
@@ -1235,6 +1236,7 @@
     el.textContent = `Сохранено в слоте ${app.kmacSlot}: ${saved ? (saved.count + ' шаг.') : '—'} · слотов ${caps.slots}, до ${caps.max_steps} шагов, название до ${caps.name_len} байт`;
   }
   function selectKmacSlot(slot) {
+    if (app.kmacRecording) kmacRecordStop();
     const caps = kmacCap();
     if (slot < 0 || slot >= caps.slots) return;
     app.kmacSlot = slot;
@@ -1255,6 +1257,7 @@
     return false;
   }
   async function loadMacrosPage() {
+    if (app.kmacRecording) kmacRecordStop();
     updateKmacStatus('Чтение макросов из клавиатуры…');
     const r = await api('/api/macros');
     if (!r || !r.ok) {
@@ -1376,6 +1379,7 @@
   }
   function newKmac() {
     if (!app.kmac) return;
+    if (app.kmacRecording) kmacRecordStop();
     app.kmac.name = ''; app.kmac.steps = [];
     $('kmac-name').value = '';
     renderKmacSteps();
@@ -1503,6 +1507,73 @@
     const r = await post('/api/macro/stop', {});
     if (!r || !r.ok) { toast('Ошибка остановки: ' + ((r && r.error) || 'нет связи'), true); return; }
     toast('Макросы остановлены');
+  }
+
+  /* ---------- keyboard macro live recording ---------- */
+  function updateKmacRecordBtn() {
+    const b = $('kmac-record'); if (!b) return;
+    b.textContent = app.kmacRecording ? '■ Остановить запись' : '● Записать';
+    b.classList.toggle('recording', !!app.kmacRecording);
+  }
+  function kmacRecordStop(msg) {
+    if (!app.kmacRecording) return;
+    app.kmacRecording = false;
+    app.kmacRecMap = {};
+    app.kmacRecMod = 0;
+    app.kmacRecLast = 0;
+    updateKmacRecordBtn();
+    if (msg) toast(msg);
+  }
+  function toggleKmacRecord() {
+    if (app.kmacRecording) { kmacRecordStop('Запись макроса остановлена'); return; }
+    if (!app.kmac) return;
+    app.kmacRecording = true;
+    app.kmacRecLast = 0;
+    app.kmacRecMod = 0;
+    app.kmacRecMap = {};
+    updateKmacRecordBtn();
+    toast('Запись макроса: нажимайте клавиши; остановить — кнопка «Остановить запись»');
+  }
+  function kmacRecordPush(step, dt) {
+    const caps = kmacCap();
+    if (dt >= 25 && app.kmac.steps.length + 2 <= caps.max_steps) {
+      app.kmac.steps.push({ op: 'delay', ms: Math.max(1, Math.min(65535, Math.round(dt))) });
+    }
+    if (app.kmac.steps.length >= caps.max_steps) {
+      kmacRecordStop('Достигнут предел ' + caps.max_steps + ' шагов — запись остановлена');
+      return false;
+    }
+    app.kmac.steps.push(step);
+    renderKmacSteps();
+    app.kmacRecLast = performance.now();
+    return true;
+  }
+  function onKmacRecordKey(e, down) {
+    if (!app.kmacRecording) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.repeat) return;
+    const code = e.code || '';
+    const modBit = MOD_CODES[code];
+    if (modBit) {
+      if (down) app.kmacRecMod |= modBit;
+      else app.kmacRecMod &= ~modBit;
+      return;
+    }
+    const usage = CODE_USAGE[code];
+    if (usage === undefined) return;
+    const now = performance.now();
+    const dt = app.kmacRecLast ? (now - app.kmacRecLast) : 0;
+    if (down) {
+      const mods = app.kmacRecMod;
+      app.kmacRecMap[code] = mods;
+      kmacRecordPush({ op: 'key', down: true, usage, mods }, dt);
+    } else {
+      if (!Object.prototype.hasOwnProperty.call(app.kmacRecMap, code)) return;
+      const mods = app.kmacRecMap[code];
+      delete app.kmacRecMap[code];
+      kmacRecordPush({ op: 'key', down: false, usage, mods }, dt);
+    }
   }
 
   /* ---------- lighting page ---------- */
@@ -2650,7 +2721,10 @@
     $('kmac-new').addEventListener('click', newKmac);
     $('kmac-save').addEventListener('click', () => saveKmac({}));
     $('kmac-play').addEventListener('click', playKmac);
+    $('kmac-record').addEventListener('click', toggleKmacRecord);
     $('kmac-stop').addEventListener('click', stopKmac);
+    window.addEventListener('keydown', (e) => onKmacRecordKey(e, true), true);
+    window.addEventListener('keyup', (e) => onKmacRecordKey(e, false), true);
     $('kmac-refresh').addEventListener('click', async () => {
       const ok = await loadMacrosPage();
       if (ok) toast('Макросы перечитаны из клавиатуры');
