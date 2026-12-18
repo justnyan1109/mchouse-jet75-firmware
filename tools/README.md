@@ -1,9 +1,9 @@
 # Host tools
 
-Python 3 tools for the Jet75-II custom firmware. Install HID bindings first:
+Python 3 tools for the Jet75-II custom firmware. Install dependencies first:
 
 ```bash
-pip install hid
+pip install hid pyserial
 ```
 
 | Tool | Purpose |
@@ -11,6 +11,7 @@ pip install hid
 | `glw_flash.py` | Flash/backup/restore using the native GLW bootloader/Upgrader: `status`, `enter`, `exit`, `preflight`, `backup`, `restore`, `flash`. |
 | `custom_hid.py` | Direct vendor-protocol CLI for our firmware: `info`, `ping`, `read`, `sensor`, `depth`, `base`, `dbg`, `enter-boot`, `reboot`. |
 | `macro_cli.py` | Onboard keyboard macros: `caps`, `info [slot]`, `get SLOT [--raw]`, `set SLOT NAME STEPS.json`, `play SLOT`, `stop` (protocol `0x56..0x5B`). |
+| `cdc_cli.py` | CDC ACM virtual COM host channel: `info`, `status`, `ping`, `bench`, `depth`, `raw`, `base`, `stream` (1..1000 Hz depth telemetry, CSV), `light` (PC-driven RGB animations at bulk speed). Also exports `CdcLink` for custom host scripts. |
 | `glw_hid.py` | Transport helpers for the GLW HID framing (imported by `glw_flash.py`). |
 | `gen_leds_inc.py` | Regenerate `firmware/boards/jet75ii/leds_map.inc` from the LED map JSON. |
 | `glw_ota_packets.py`, `ota_packets.py` | Protocol analysis helpers for GLW OTA frames (development). |
@@ -45,5 +46,22 @@ Example `steps.json`:
   {"op": "key", "down": false, "usage": 6, "mods": 1}
 ]
 ```
+
+CDC ACM virtual COM port channel (independent of HID; auto-detects the COM port by VID/PID
+`0x41E4:0x211C`, override with `--port COMx`):
+
+```bash
+python tools/cdc_cli.py info
+python tools/cdc_cli.py status
+python tools/cdc_cli.py ping hello --count 3
+python tools/cdc_cli.py depth --first 0 --count 16
+python tools/cdc_cli.py stream --hz 250 --seconds 2 --csv depth.csv
+python tools/cdc_cli.py light --mode rainbow --fps 60 --seconds 5
+```
+
+`from cdc_cli import CdcLink` gives custom PC scripts a framed link: `request()`, `status()`,
+`send_frame()`, `poll()` for unsolicited depth telemetry, and `REQ_HOST_FRAME` for 80×RGB live
+frames. Frame format and commands are documented in
+[../docs/PROTOCOL.md](../docs/PROTOCOL.md#cdc-acm-host-channel-virtual-com-port).
 
 Full build/flash/rollback instructions: [../docs/FLASHING.md](../docs/FLASHING.md).
