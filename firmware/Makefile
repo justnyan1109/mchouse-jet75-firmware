@@ -12,7 +12,7 @@ STOCK     ?= stock/update_jet75II.bin
 BOARD_DIR := boards/$(BOARD)
 ARCH    := -march=rv32imc_zicsr_zifencei -mabi=ilp32
 CFLAGS  := $(ARCH) -Os -ffreestanding -fno-builtin -ffunction-sections -fdata-sections -fno-common \
-           -msmall-data-limit=8 -mno-save-restore -Wall -Wno-unused-parameter \
+           -msmall-data-limit=8 -mno-save-restore -MMD -MP -Wall -Wno-unused-parameter \
            -I . -I src -I $(BOARD_DIR) \
            -DBOARD_HEADER='"$(BOARD_DIR)/board.h"' \
            -I sdk/SRC/Peripheral/inc -I sdk/SRC/Core -I sdk/SRC/Debug
@@ -37,6 +37,9 @@ build:
 
 build/%.o: %.c | build
 	$(CC) $(CFLAGS) -c $< -o $@
+
+DEPS := $(OBJS:.o=.d)
+-include $(DEPS)
 
 build/%.o: %.S | build
 	$(CC) $(ARCH) -c $< -o $@
