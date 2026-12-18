@@ -970,7 +970,7 @@ void keys_poll( void )
             const uint8_t advt = settings_adv_type[ i ];
             if( advt == SETTINGS_ADV_TOGGLE || advt == SETTINGS_ADV_MODTAP ||
                 advt == SETTINGS_ADV_DKS || advt == SETTINGS_ADV_AUTOSHIFT ||
-                advt == SETTINGS_ADV_TAPDANCE ) continue;
+                advt == SETTINGS_ADV_TAPDANCE || advt == SETTINGS_ADV_LT ) continue;
         }
         int m = scan_to_key( i );
         const uint8_t *a = map[ m ];
@@ -1297,6 +1297,29 @@ void keys_poll( void )
                 else if( td_state[ i ] == 4u )
                 {
                     accumulate_action( settings_adv_hold[ i ], &mods, keys, &nkeys, all_usages, &nusages, &consumer, &system );
+                }
+            }
+            else if( type == SETTINGS_ADV_LT )
+            {
+                /* Lift-Tap pair: releasing one key while the partner is still held re-triggers the
+                 * held partner (25 ms release gap, then normal action resumes) via mt_state=5. */
+                uint8_t p = settings_adv_partner[ i ];
+                if( !key_down[ i ] && key_prev[ i ] && p < (uint8_t)SENSOR_KEYS && p != (uint8_t)i && key_down[ p ] )
+                {
+                    mt_state[ p ] = 5u;
+                    mt_tap_until[ p ] = now + 25u;
+                }
+                if( !key_down[ i ] )
+                {
+                    mt_state[ i ] = 0u;
+                }
+                else
+                {
+                    if( mt_state[ i ] == 5u && (int32_t)( now - mt_tap_until[ i ] ) >= 0 ) mt_state[ i ] = 0u;
+                    if( mt_state[ i ] == 0u )
+                    {
+                        accumulate_action( resolve_action( fn_layer, m ), &mods, keys, &nkeys, all_usages, &nusages, &consumer, &system );
+                    }
                 }
             }
         }
