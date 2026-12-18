@@ -581,6 +581,39 @@ void proto_poll( void )
             }
             break;
         }
+        case 0x4E:                                  /* GET_KEY_CURVE: [first,count] -> count x preset id */
+        {
+            uint8_t first = req[ 1 ];
+            uint8_t count = req[ 2 ];
+            uint8_t i;
+            if( first >= (uint8_t)SETTINGS_KEYS ) { resp[ 1 ] = 4; break; }
+            if( count > 20u ) count = 20u;
+            if( (uint16_t)first + count > SETTINGS_KEYS ) count = (uint8_t)( SETTINGS_KEYS - first );
+            for( i = 0; i < count; i++ )
+            {
+                resp[ 2 + i ] = settings_key_curve[ first + i ];
+            }
+            break;
+        }
+        case 0x4F:                                  /* SET_KEY_CURVE: [first,count,pad, count x preset id] */
+        {
+            uint8_t first = req[ 1 ];
+            uint8_t count = req[ 2 ];
+            uint8_t i;
+            if( first >= (uint8_t)SETTINGS_KEYS ) { resp[ 1 ] = 4; break; }
+            if( count < 1u || count > 20u ) { resp[ 1 ] = 4; break; }
+            if( (uint16_t)first + count > SETTINGS_KEYS ) { resp[ 1 ] = 4; break; }
+            for( i = 0; i < count; i++ )
+            {
+                if( req[ 4 + i ] >= SETTINGS_CURVE_COUNT ) { resp[ 1 ] = 4; break; }
+            }
+            if( resp[ 1 ] != 0 ) break;
+            for( i = 0; i < count; i++ )
+            {
+                settings_key_curve[ first + i ] = req[ 4 + i ];
+            }
+            break;
+        }
         case 0x50:                                  /* LIVE_SET: host live colours chunk */
         {
             uint8_t first = req[ 1 ];

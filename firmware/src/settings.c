@@ -1,6 +1,7 @@
-/* Persistent keyboard settings: per-key thresholds, 4 keymap layers, lighting, RT and
- * advanced keys, stored as a CRC-protected blob in internal flash at BOARD_SETTINGS_FLASH_ADDR
- * (version 6, 16 pages; older v2..v5 blobs are migrated automatically). */
+/* Persistent keyboard settings: per-key thresholds, 4 keymap layers, lighting, RT, advanced
+ * keys and per-key depth curves, stored as a CRC-protected blob in internal flash at
+ * BOARD_SETTINGS_FLASH_ADDR (version 8, 16 pages; older v2..v7 blobs are migrated
+ * automatically). */
 #include <string.h>
 #include "ch32v30x.h"
 #include "board.h"
@@ -42,10 +43,52 @@ typedef struct
     uint8_t  adv_tap3[ SETTINGS_KEYS ][ 2 ];
     settings_combo_t combos[ SETTINGS_COMBOS ];
     uint32_t crc32;
+} __attribute__((packed)) settings_blob_v7_t;
+
+/* version 8 adds 2-bit depth-curve presets per key (80 keys -> 20 packed bytes).
+ * All v7 fields keep identical offsets before the curve area; crc32 moves to the end. */
+#define SETTINGS_CURVE_PACKED_LEN ( ( SETTINGS_KEYS + 3u ) / 4u )
+typedef struct
+{
+    uint32_t magic;                              /* 'J75S' */
+    uint16_t version;
+    uint16_t size;                               /* sizeof( settings_blob_t ) */
+    uint16_t act[ SETTINGS_KEYS ];
+    uint16_t rel[ SETTINGS_KEYS ];
+    uint16_t range[ SETTINGS_KEYS ];
+    uint8_t  keymap[ SETTINGS_LAYERS ][ SETTINGS_KEYS ][ 3 ];
+    uint8_t  sensor_mode;
+    uint8_t  light_effect;
+    uint8_t  light_brightness;
+    uint8_t  light_speed;
+    uint8_t  light_c1[ 3 ];
+    uint8_t  light_c2[ 3 ];
+    uint8_t  light_flags;
+    uint8_t  light_pad;
+    uint8_t  light_perkey[ SETTINGS_KEYS ][ 3 ];
+    uint8_t  key_mode[ SETTINGS_KEYS ];
+    uint8_t  rt_down[ SETTINGS_KEYS ];
+    uint8_t  rt_up[ SETTINGS_KEYS ];
+    uint8_t  dz_top[ SETTINGS_KEYS ];
+    uint8_t  dz_bottom[ SETTINGS_KEYS ];
+    uint8_t  adv_type[ SETTINGS_KEYS ];
+    uint8_t  adv_partner[ SETTINGS_KEYS ];
+    uint8_t  adv_mode[ SETTINGS_KEYS ];
+    uint8_t  adv_hold[ SETTINGS_KEYS ][ 3 ];
+    uint8_t  adv_time[ SETTINGS_KEYS ];
+    uint8_t  adv_dks_thr[ SETTINGS_KEYS ][ SETTINGS_DKS_STAGES ];
+    uint8_t  adv_dks_key[ SETTINGS_KEYS ][ SETTINGS_DKS_STAGES ][ 2 ];
+    uint8_t  adv_tap2[ SETTINGS_KEYS ][ 2 ];
+    uint8_t  adv_tap3[ SETTINGS_KEYS ][ 2 ];
+    settings_combo_t combos[ SETTINGS_COMBOS ];
+    uint8_t  curve_packed[ SETTINGS_CURVE_PACKED_LEN ];
+    uint32_t crc32;
 } __attribute__((packed)) settings_blob_t;
 
 typedef char settings_blob_size_check[ ( sizeof( settings_blob_t ) <= BOARD_SETTINGS_FLASH_LEN ) ? 1 : -1 ];
-typedef char settings_blob_v7_size_check[ ( sizeof( settings_blob_t ) == 4072 ) ? 1 : -1 ];
+typedef char settings_blob_v7_size_check[ ( sizeof( settings_blob_v7_t ) == 4072 ) ? 1 : -1 ];
+typedef char settings_blob_v8_size_check[ ( sizeof( settings_blob_t ) == 4092 ) ? 1 : -1 ];
+typedef char settings_curve_packed_check[ ( SETTINGS_CURVE_PACKED_LEN == 20u ) ? 1 : -1 ];
 typedef char settings_combo_size_check[ ( sizeof( settings_combo_t ) == 8 ) ? 1 : -1 ];
 
 /* version 6 layout (advanced keys incl. DKS / tap-dance extras, no combos) for migration */
@@ -177,7 +220,7 @@ typedef struct
 } __attribute__((packed)) settings_blob_v2_t;
 
 #define SETTINGS_MAGIC   0x5335374Au             /* "J75S" (LE bytes 'J','7','5','S') */
-#define SETTINGS_VERSION 7u
+#define SETTINGS_VERSION 8u
 
 #include "keys_map.inc"
 #include "leds.h"
@@ -209,9 +252,31 @@ uint8_t  settings_adv_dks_key[ SETTINGS_KEYS ][ SETTINGS_DKS_STAGES ][ 2 ];
 uint8_t  settings_adv_tap2[ SETTINGS_KEYS ][ 2 ];
 uint8_t  settings_adv_tap3[ SETTINGS_KEYS ][ 2 ];
 settings_combo_t settings_combos[ SETTINGS_COMBOS ];
+uint8_t  settings_key_curve[ SETTINGS_KEYS ];
 
 static uint8_t blob_buf[ BOARD_SETTINGS_FLASH_LEN ] __attribute__((aligned(4)));
 static uint8_t blob_loaded_ok;
+
+static void settings_pack_curves( uint8_t out[ SETTINGS_CURVE_PACKED_LEN ] )
+{
+    int i;
+    memset( out, 0, SETTINGS_CURVE_PACKED_LEN );
+    for( i = 0; i < (int)SETTINGS_KEYS; i++ )
+    {
+        uint8_t c = settings_key_curve[ i ] & 0x03u;
+        out[ i >> 2 ] |= (uint8_t)( c << ( ( i & 3 ) * 2 ) );
+    }
+}
+
+static void settings_unpack_curves( const uint8_t in[ SETTINGS_CURVE_PACKED_LEN ] )
+{
+    int i;
+    for( i = 0; i < (int)SETTINGS_KEYS; i++ )
+    {
+        uint8_t c = (uint8_t)( ( in[ i >> 2 ] >> ( ( i & 3 ) * 2 ) ) & 0x03u );
+        settings_key_curve[ i ] = ( c < SETTINGS_CURVE_COUNT ) ? c : SETTINGS_CURVE_LINEAR;
+    }
+}
 
 static uint32_t crc32_calc( const uint8_t *p, uint32_t len )
 {
@@ -258,6 +323,7 @@ void settings_defaults( void )
         settings_rt_up[ i ] = 30;                /* 0.30 mm */
         settings_dz_top[ i ] = 0;
         settings_dz_bottom[ i ] = 0;
+        settings_key_curve[ i ] = SETTINGS_CURVE_LINEAR;
         settings_adv_type[ i ] = SETTINGS_ADV_NONE;
         settings_adv_partner[ i ] = 0xFF;
         settings_adv_mode[ i ] = 0;
@@ -303,16 +369,10 @@ static uint32_t settings_active_addr( void )
     return addr ? addr : BOARD_SETTINGS_FLASH_ADDR;
 }
 
-static int settings_apply_v7( const uint8_t *buf )
+/* Copy and sanitize all common v7/v8 fields (identical offsets before the curve area). */
+static void settings_apply_common_v7( const settings_blob_v7_t *b )
 {
-    const settings_blob_t *b = (const settings_blob_t *)buf;
     int i;
-    if( b->magic != SETTINGS_MAGIC || b->version != SETTINGS_VERSION ||
-        b->size != (uint16_t)sizeof( settings_blob_t ) ||
-        b->crc32 != crc32_calc( buf, (uint32_t)sizeof( settings_blob_t ) - 4u ) )
-    {
-        return 0;
-    }
     memcpy( settings_act, b->act, sizeof( settings_act ) );
     memcpy( settings_rel, b->rel, sizeof( settings_rel ) );
     memcpy( settings_range, b->range, sizeof( settings_range ) );
@@ -380,7 +440,31 @@ static int settings_apply_v7( const uint8_t *buf )
         }
     }
     blob_loaded_ok = 1;
+}
+
+static int settings_apply_v8( const uint8_t *buf )
+{
+    const settings_blob_t *b = (const settings_blob_t *)buf;
+    if( b->magic != SETTINGS_MAGIC || b->version != SETTINGS_VERSION ||
+        b->size != (uint16_t)sizeof( settings_blob_t ) ||
+        b->crc32 != crc32_calc( buf, (uint32_t)sizeof( settings_blob_t ) - 4u ) )
+    {
+        return 0;
+    }
+    settings_apply_common_v7( (const settings_blob_v7_t *)buf );
+    settings_unpack_curves( b->curve_packed );
     return 1;
+}
+
+static int settings_v7_blob_valid( const uint8_t *buf )
+{
+    const settings_blob_v7_t *b = (const settings_blob_v7_t *)buf;
+    if( b->magic != SETTINGS_MAGIC || b->version != 7u ||
+        b->size != (uint16_t)sizeof( settings_blob_v7_t ) )
+    {
+        return 0;
+    }
+    return ( b->crc32 == crc32_calc( buf, (uint32_t)sizeof( settings_blob_v7_t ) - 4u ) ) ? 1 : 0;
 }
 
 void settings_init( void )
@@ -390,7 +474,16 @@ void settings_init( void )
     int i;
     memcpy( blob_buf, (const void *)saddr, BOARD_SETTINGS_FLASH_LEN );
     blob_loaded_ok = 0;
-    if( settings_apply_v7( blob_buf ) ) return;
+    if( settings_apply_v8( blob_buf ) ) return;
+    /* migrate v7 blob (adds per-key depth-curve presets, defaults to linear) */
+    if( settings_v7_blob_valid( blob_buf ) )
+    {
+        const settings_blob_v7_t *o = (const settings_blob_v7_t *)blob_buf;
+        settings_defaults( );
+        settings_apply_common_v7( o );
+        settings_save( );
+        return;
+    }
     /* migrate v6 blob (advanced keys 2.0, no combos) */
     if( b->magic == SETTINGS_MAGIC && b->version == 6u &&
         b->size == (uint16_t)sizeof( settings_blob_v6_t ) )
@@ -634,6 +727,7 @@ static uint32_t settings_build_blob( void )
     memcpy( b->adv_tap2, settings_adv_tap2, sizeof( settings_adv_tap2 ) );
     memcpy( b->adv_tap3, settings_adv_tap3, sizeof( settings_adv_tap3 ) );
     memcpy( b->combos, settings_combos, sizeof( settings_combos ) );
+    settings_pack_curves( b->curve_packed );
     b->crc32 = crc32_calc( blob_buf, (uint32_t)sizeof( settings_blob_t ) - 4u );
     return b->crc32;
 }
@@ -675,12 +769,12 @@ int settings_blob_valid_at( uint32_t addr )
 {
     const settings_blob_t *b = (const settings_blob_t *)addr;
     if( addr == 0u ) return 0;
-    if( b->magic != SETTINGS_MAGIC || b->version != SETTINGS_VERSION ||
-        b->size != (uint16_t)sizeof( settings_blob_t ) )
+    if( b->magic == SETTINGS_MAGIC && b->version == SETTINGS_VERSION &&
+        b->size == (uint16_t)sizeof( settings_blob_t ) )
     {
-        return 0;
+        return ( b->crc32 == crc32_calc( (const uint8_t *)addr, (uint32_t)sizeof( settings_blob_t ) - 4u ) ) ? 1 : 0;
     }
-    return ( b->crc32 == crc32_calc( (const uint8_t *)addr, (uint32_t)sizeof( settings_blob_t ) - 4u ) ) ? 1 : 0;
+    return settings_v7_blob_valid( (const uint8_t *)addr );
 }
 
 int settings_reload_active( void )
@@ -689,5 +783,14 @@ int settings_reload_active( void )
     blob_loaded_ok = 0;
     if( addr == 0u ) return 0;
     memcpy( blob_buf, (const void *)addr, BOARD_SETTINGS_FLASH_LEN );
-    return settings_apply_v7( blob_buf );
+    if( settings_apply_v8( blob_buf ) ) return 1;
+    if( settings_v7_blob_valid( blob_buf ) )
+    {
+        const settings_blob_v7_t *o = (const settings_blob_v7_t *)blob_buf;
+        settings_defaults( );
+        settings_apply_common_v7( o );
+        if( settings_save( ) == 0 ) return 1;
+        return 1;   /* RAM state is loaded even if flash rewrite failed */
+    }
+    return 0;
 }

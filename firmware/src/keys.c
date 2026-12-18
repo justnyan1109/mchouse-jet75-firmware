@@ -221,6 +221,30 @@ static int scan_to_key( int k )
     return k;
 }
 
+/* Per-key depth response curve: maps physical depth 0..1600 to effective depth
+ * 0..1600 before trigger/RT/DKS/lighting logic (presets in settings.h). */
+static uint32_t curve_apply( uint32_t d, uint8_t curve )
+{
+    if( d >= 1600u ) return 1600u;
+    switch( curve )
+    {
+        case SETTINGS_CURVE_SOFT:                 /* ease-out: faster rise (lighter press) */
+        {
+            uint32_t e = 1600u - d;
+            return 1600u - ( e * e ) / 1600u;
+        }
+        case SETTINGS_CURVE_HARD:                 /* ease-in: slower rise (deeper press) */
+            return ( d * d ) / 1600u;
+        case SETTINGS_CURVE_SCURVE:               /* smoothstep: 3x^2 - 2x^3 */
+        {
+            uint32_t t2 = ( d * d ) / 1600u;
+            return ( t2 * ( 4800u - 2u * d ) ) / 1600u;
+        }
+        default:
+            return d;
+    }
+}
+
 /* resolved keymap action for scan key m, with transparent fallback to the base layer */
 static const uint8_t *resolve_action( uint8_t layer, int m )
 {
@@ -566,7 +590,7 @@ void keys_poll( void )
             depth = ( (uint32_t)delta * 4096u ) / settings_range[ i ];
             if( depth > 1600u ) depth = 1600u;
         }
-        key_depth[ i ] = (uint16_t)depth;
+        key_depth[ i ] = (uint16_t)curve_apply( depth, settings_key_curve[ i ] );
 
         if( cal_full_active )
         {

@@ -37,6 +37,14 @@ extern uint8_t  settings_rt_up[ SETTINGS_KEYS ];     /* 0.01 mm: release sensiti
 extern uint8_t  settings_dz_top[ SETTINGS_KEYS ];    /* 0.01 mm: top dead zone (forces rest below it) */
 extern uint8_t  settings_dz_bottom[ SETTINGS_KEYS ]; /* 0.01 mm: bottom dead zone (clamps peak near bottom) */
 
+/* ---- per-key depth curve presets (indexed by scan index, 2 bits packed in blob v8) ---- */
+#define SETTINGS_CURVE_LINEAR  0   /* effective depth = raw depth */
+#define SETTINGS_CURVE_SOFT    1   /* ease-out: faster rise, lighter press */
+#define SETTINGS_CURVE_HARD    2   /* ease-in: slower rise, deeper press */
+#define SETTINGS_CURVE_SCURVE  3   /* smoothstep: soft start and end, fast middle */
+#define SETTINGS_CURVE_COUNT   4
+extern uint8_t  settings_key_curve[ SETTINGS_KEYS ];
+
 /* ---- advanced keys (per physical scan index) ----
  * adv_type: 0 none,
  *           1 toggle (latch),
