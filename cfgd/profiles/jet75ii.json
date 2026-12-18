@@ -41,6 +41,8 @@
       "fullcal_start": 70,
       "fullcal_finish": 71,
       "get_fullcal": 72,
+      "get_adv2": 74,
+      "set_adv2": 75,
       "live_set": 80,
       "get_adv": 84,
       "set_adv": 85,

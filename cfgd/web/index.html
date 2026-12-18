@@ -169,20 +169,32 @@
                   <option value="1">Toggle — залипание (нажал — держится, ещё раз — отпустилось)</option>
                   <option value="2">Mod-Tap — tap: обычное действие, hold: другое действие</option>
                   <option value="3">SOCD / Snap Tap — пара клавиш</option>
+                  <option value="4">DKS — динамическое срабатывание (до 4 действий по глубине)</option>
+                  <option value="5">Auto-Shift — удержание клавиши = Shift + клавиша</option>
+                  <option value="6">One-Shot — мод или слой на следующую клавишу</option>
+                  <option value="7">Tap-Dance — 1 / 2 / 3 нажатия или удержание</option>
                 </select>
               </label>
-              <div id="ke-adv-modtap" hidden>
-                <div class="muted small" style="margin:6px 0 2px">Удерживаемая клавиша (hold):</div>
+
+              <div id="ke-adv-hold" hidden>
+                <div class="muted small" style="margin:6px 0 2px">Клавиша удержания (hold):</div>
                 <div id="ke-adv-hold-mods" class="mods"></div>
                 <label class="field">Клавиша удержания (HID usage)
                   <select id="ke-adv-hold-usage"></select>
                 </label>
-                <label class="field">Порог удержания, мс
+              </div>
+
+              <div id="ke-adv-time-wrap" hidden>
+                <label class="field"><span id="ke-adv-time-label">Порог удержания, мс</span>
                   <input id="ke-adv-time" type="number" min="20" max="2000" step="10">
                 </label>
-                <p class="muted small">Короткое нажатие (быстрее порога) отправит обычное действие клавиши;
-                  удержание дольше порога — выбранную здесь клавишу/модификатор до отпускания.</p>
               </div>
+
+              <div id="ke-adv-modtap" hidden>
+                <p class="muted small">Короткое нажатие (быстрее порога) отправит обычное действие клавиши;
+                  удержание дольше порога — выбранную выше клавишу/модификатор до отпускания.</p>
+              </div>
+
               <div id="ke-adv-socd" hidden>
                 <div class="ke-rt-grid">
                   <label class="field">Парная клавиша
@@ -198,6 +210,52 @@
                 </div>
                 <p class="muted small">Snap Tap: при одновременном нажатии пары активна только последняя нажатая клавиша.
                   Для режимов «последнее нажатие» и «отмена обоих» вторая клавиша пары настраивается автоматически.</p>
+              </div>
+
+              <div id="ke-adv-dks" hidden>
+                <p class="muted small">DKS (Dynamic Keystroke): до четырёх действий на разных глубинах нажатия.
+                  Каждая ступень срабатывает при достижении своего порога (мм) и отпускается при подъёме чуть выше него
+                  (гистерезис 0.04 мм). Порог 0 или пустое действие (usage 0 и без модификаторов) выключает ступень.
+                  Действия — клавиши HID с модификаторами; действие клавиши в раскладке для DKS не используется.</p>
+                <div id="ke-adv-dks-rows" class="ke-dks-rows"></div>
+              </div>
+
+              <div id="ke-adv-autoshift" hidden>
+                <p class="muted small">Auto-Shift: короткое нажатие (быстрее порога) отправляет обычную клавишу,
+                  удержание дольше порога — ту же клавишу с Shift (к модификаторам действия добавляется LShift).
+                  Вывод задерживается до решения «tap или hold», чтобы медленное нажатие не печатало лишний символ.
+                  Для удержания используйте порог 100–200 мс.</p>
+              </div>
+
+              <div id="ke-adv-oneshot" hidden>
+                <p class="muted small">One-Shot: короткое нажатие «взводит» действие клавиши из раскладки на следующую
+                  физическую клавишу: для модификатора (Shift/Ctrl/Alt/Win) модификатор применится к следующему нажатию
+                  и снимется после его отпускания; для Fn-клавиши (удержание слоя) слой применится к следующей клавише.
+                  Удержание этой клавиши работает как обычно. Пример: назначьте One-Shot на правый Shift и привяжите
+                  в раскладке действие LShift — нажатие Shift, затем A даст «A».</p>
+              </div>
+
+              <div id="ke-adv-tapdance" hidden>
+                <p class="muted small">Tap-Dance: 1 нажатие — обычное действие клавиши из раскладки, 2 быстрых нажатия —
+                  второе действие, 3 нажатия — третье, удержание дольше порога — действие удержания. Пауза между нажатиями
+                  и порог удержания задаются одним значением времени (окно ожидания). Одиночное нажатие отправится после
+                  истечения окна.</p>
+                <div class="ke-rt-grid">
+                  <div>
+                    <div class="muted small" style="margin:6px 0 2px">Двойное нажатие (2 taps):</div>
+                    <div id="ke-adv-tap2-mods" class="mods"></div>
+                    <label class="field">Клавиша двойного нажатия
+                      <select id="ke-adv-tap2-usage"></select>
+                    </label>
+                  </div>
+                  <div>
+                    <div class="muted small" style="margin:6px 0 2px">Тройное нажатие (3 taps):</div>
+                    <div id="ke-adv-tap3-mods" class="mods"></div>
+                    <label class="field">Клавиша тройного нажатия
+                      <select id="ke-adv-tap3-usage"></select>
+                    </label>
+                  </div>
+                </div>
               </div>
             </div>
 

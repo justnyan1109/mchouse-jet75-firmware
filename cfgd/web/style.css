@@ -267,3 +267,12 @@ footer { padding: 12px 22px 18px; text-align: center; }
 .kmac-mods label { font-size: 11px; gap: 3px; color: var(--text); white-space: nowrap; }
 .kmac-actions { display: flex; gap: 4px; margin-left: auto; }
 .kmac-actions button { padding: 3px 8px; font-size: 12px; }
+
+/* advanced keys 2.0: DKS stage rows */
+.ke-dks-rows { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.ke-dks-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+.ke-dks-row .ke-dks-num { font-family: var(--mono); color: var(--muted); font-size: 12px; min-width: 58px; }
+.ke-dks-row input[type=number] { width: 78px; }
+.ke-dks-row select { min-width: 160px; }
+.ke-dks-row .mods { margin: 0; display: inline-flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.ke-dks-row .mods label { font-size: 11px; gap: 2px; white-space: nowrap; }

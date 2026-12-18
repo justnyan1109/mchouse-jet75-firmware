@@ -54,6 +54,8 @@ typedef struct
     uint8_t cmd_live_set;
     uint8_t cmd_get_adv;
     uint8_t cmd_set_adv;
+    uint8_t cmd_get_adv2;
+    uint8_t cmd_set_adv2;
     uint8_t cmd_inject_kbd;
     uint8_t cmd_inject_consumer;
     uint8_t cmd_inject_mouse;

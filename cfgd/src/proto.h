@@ -73,6 +73,10 @@ int proto_fullcal_status( const profile_t *pf, int *active, int *done, uint8_t m
 /* Advanced keys: 7-byte records {type, partner, mode, hold[3], time10ms} per scan index */
 int proto_get_adv( const profile_t *pf, uint8_t *out80x7 );
 int proto_set_adv_chunk( const profile_t *pf, int first, const uint8_t *recs7, int count );
+/* Extended advanced keys: 16-byte records per key
+ * {dks_thr[4], dks_key[4][mods,usage], tap2[mods,usage], tap3[mods,usage]} */
+int proto_get_adv2( const profile_t *pf, uint8_t *out80x16 );
+int proto_set_adv2_chunk( const profile_t *pf, int first, const uint8_t *recs16, int count );
 
 /* Live colours: set all 80 matrix LEDs (RGB triplets) on the keyboard (RAM, ~1 s timeout) */
 int proto_live_frame( const profile_t *pf, const uint8_t *rgb80x3 );

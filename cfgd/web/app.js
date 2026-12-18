@@ -113,7 +113,9 @@
     CONSUMER_NAMES[code] = name.split(' (')[0];
   }));
   const KEYCFG_DEFAULTS = { act: 416, rel: 149, range: 1850, mode: 0, rt_down: 30, rt_up: 30, dz_top: 0, dz_bottom: 0,
-                            adv_type: 0, adv_partner: 255, adv_mode: 0, adv_hold: [0, 0], adv_time: 200 };
+                            adv_type: 0, adv_partner: 255, adv_mode: 0, adv_hold: [0, 0], adv_time: 200,
+                            adv_dks_thr: [10, 20, 30, 35], adv_dks_actions: [[0, 0], [0, 0], [0, 0], [0, 0]],
+                            adv_tap2: [0, 0], adv_tap3: [0, 0] };
 
   function usageName(u) {
     return USAGE[u] || ('0x' + u.toString(16).toUpperCase().padStart(2, '0'));
@@ -403,7 +405,8 @@
       const meta = $('kmeta-' + i);
       const fc = app.fullcal && app.fullcal.active && app.fullcal.keys && app.fullcal.keys[i];
       const atype = c ? (c.adv_type || 0) : 0;
-      const abadge = atype === 1 ? 'TGL' : (atype === 2 ? 'MT' : (atype === 3 ? 'SOCD' : ''));
+      const abadge = atype === 1 ? 'TGL' : (atype === 2 ? 'MT' : (atype === 3 ? 'SOCD' :
+        (atype === 4 ? 'DKS' : (atype === 5 ? 'AS' : (atype === 6 ? 'OS' : (atype === 7 ? 'TD' : ''))))));
       if (meta) {
         meta.innerHTML = '#' + i + (mode === 1 ? '<span class="rtbadge">RT</span>' :
           (mode === 2 ? '<span class="rtbadge">RT∞</span>' : '')) +
@@ -416,6 +419,16 @@
     }
   }
 
+  function fillKeUsageSelect(sel) {
+    if (!sel || sel.options.length) return;
+    sel.innerHTML = '<option value="0">0 (пусто / только модификаторы)</option>';
+    Object.keys(USAGE).map(Number).sort((a, b) => a - b).forEach((u) => {
+      if (u < 0x04 || u > 0x73) return;
+      const o = document.createElement('option'); o.value = String(u);
+      o.textContent = `${usageName(u)} (0x${u.toString(16)})`;
+      sel.appendChild(o);
+    });
+  }
   function setupAdvUi() {
     const ps = $('ke-adv-partner');
     if (ps && !ps.options.length) {
@@ -427,16 +440,7 @@
         ps.appendChild(o);
       }));
     }
-    const us = $('ke-adv-hold-usage');
-    if (us && !us.options.length) {
-      us.innerHTML = '<option value="0">0 (только модификатор)</option>';
-      Object.keys(USAGE).map(Number).sort((a, b) => a - b).forEach((u) => {
-        if (u < 0x04 || u > 0x65) return;
-        const o = document.createElement('option'); o.value = String(u);
-        o.textContent = `${usageName(u)} (0x${u.toString(16)})`;
-        us.appendChild(o);
-      });
-    }
+    ['ke-adv-hold-usage', 'ke-adv-tap2-usage', 'ke-adv-tap3-usage'].forEach((id) => fillKeUsageSelect($(id)));
     const mb = $('ke-adv-hold-mods');
     if (mb && !mb.children.length) {
       MODBITS.forEach(([bit, name]) => {
@@ -446,11 +450,54 @@
         mb.appendChild(l);
       });
     }
+    ['ke-adv-tap2', 'ke-adv-tap3'].forEach((prefix) => {
+      const box = $(prefix + '-mods'); if (!box || box.children.length) return;
+      MODBITS.forEach(([bit, name]) => {
+        const l = document.createElement('label');
+        const cb = document.createElement('input'); cb.type = 'checkbox'; cb.value = bit; cb.id = prefix + '-mod-' + bit;
+        l.appendChild(cb); l.appendChild(document.createTextNode(' ' + name));
+        box.appendChild(l);
+      });
+    });
+    const rows = $('ke-adv-dks-rows');
+    if (rows && !rows.children.length) {
+      for (let s = 0; s < 4; s++) {
+        const row = document.createElement('div'); row.className = 'ke-dks-row';
+        const num = document.createElement('span'); num.className = 'ke-dks-num'; num.textContent = 'Ступень ' + (s + 1);
+        row.appendChild(num);
+        const thrLabel = document.createElement('label'); thrLabel.appendChild(document.createTextNode('Порог, мм '));
+        const thr = document.createElement('input'); thr.type = 'number'; thr.id = 'ke-dks-thr-' + s;
+        thr.min = '0'; thr.max = '4'; thr.step = '0.1'; thr.value = '0';
+        thrLabel.appendChild(thr); row.appendChild(thrLabel);
+        const usLabel = document.createElement('label'); usLabel.appendChild(document.createTextNode('Клавиша '));
+        const us = document.createElement('select'); us.id = 'ke-dks-usage-' + s;
+        fillKeUsageSelect(us);
+        usLabel.appendChild(us); row.appendChild(usLabel);
+        const mods = document.createElement('div'); mods.className = 'mods';
+        MODBITS.forEach(([bit, name]) => {
+          const l = document.createElement('label');
+          const cb = document.createElement('input'); cb.type = 'checkbox'; cb.value = bit; cb.id = 'ke-dks-mod-' + s + '-' + bit;
+          l.appendChild(cb); l.appendChild(document.createTextNode(' ' + name));
+          mods.appendChild(l);
+        });
+        row.appendChild(mods);
+        rows.appendChild(row);
+      }
+    }
   }
   function updateAdvUi() {
     const t = Number($('ke-adv-type').value) || 0;
+    const showHold = (t === 2 || t === 7);
+    const showTime = (t === 2 || t === 5 || t === 7);
+    $('ke-adv-hold').hidden = !showHold;
+    $('ke-adv-time-wrap').hidden = !showTime;
+    if ($('ke-adv-time-label')) $('ke-adv-time-label').textContent = t === 7 ? 'Порог удержания и окно между тапами, мс' : 'Порог удержания, мс';
     $('ke-adv-modtap').hidden = t !== 2;
     $('ke-adv-socd').hidden = t !== 3;
+    $('ke-adv-dks').hidden = t !== 4;
+    $('ke-adv-autoshift').hidden = t !== 5;
+    $('ke-adv-oneshot').hidden = t !== 6;
+    $('ke-adv-tapdance').hidden = t !== 7;
   }
   async function loadKeysPage() {
     await ensureLayer(0);
@@ -567,6 +614,23 @@
     MODBITS.forEach(([bit]) => { const cb = $('ke-adv-mod-' + bit); if (cb) cb.checked = !!(hold[0] & bit); });
     $('ke-adv-hold-usage').value = String(hold[1] || 0);
     $('ke-adv-time').value = c.adv_time || 200;
+    const dksThr = Array.isArray(c.adv_dks_thr) ? c.adv_dks_thr : KEYCFG_DEFAULTS.adv_dks_thr;
+    const dksAct = Array.isArray(c.adv_dks_actions) ? c.adv_dks_actions : KEYCFG_DEFAULTS.adv_dks_actions;
+    for (let s = 0; s < 4; s++) {
+      const thr = $('ke-dks-thr-' + s);
+      if (thr) thr.value = ((Number(dksThr[s]) || 0) / 10).toFixed(1);
+      const act = (dksAct && dksAct[s]) || [0, 0];
+      const us = $('ke-dks-usage-' + s); if (us) us.value = String(act[1] || 0);
+      MODBITS.forEach(([bit]) => { const cb = $('ke-dks-mod-' + s + '-' + bit); if (cb) cb.checked = !!(act[0] & bit); });
+    }
+    const tap2 = Array.isArray(c.adv_tap2) ? c.adv_tap2 : [0, 0];
+    const tap3 = Array.isArray(c.adv_tap3) ? c.adv_tap3 : [0, 0];
+    $('ke-adv-tap2-usage').value = String(tap2[1] || 0);
+    $('ke-adv-tap3-usage').value = String(tap3[1] || 0);
+    MODBITS.forEach(([bit]) => {
+      const c2 = $('ke-adv-tap2-mod-' + bit); if (c2) c2.checked = !!(tap2[0] & bit);
+      const c3 = $('ke-adv-tap3-mod-' + bit); if (c3) c3.checked = !!(tap3[0] & bit);
+    });
     updateAdvUi();
   }
   function keyTitle(i) {
@@ -610,7 +674,7 @@
     const rt_up = getMmValue('ke-rt-up-n', 'ke-rt-up-r', 5, 255);
     const dz_top = getMmValue('ke-dz-top-n', 'ke-dz-top-r', 0, 255);
     const dz_bottom = getMmValue('ke-dz-bot-n', 'ke-dz-bot-r', 0, 255);
-    const adv_type = Math.max(0, Math.min(3, Number($('ke-adv-type').value) || 0));
+    const adv_type = Math.max(0, Math.min(7, Number($('ke-adv-type').value) || 0));
     let adv_partner = 255, adv_mode = 0;
     let holdMods = 0;
     MODBITS.forEach(([bit]) => { const cb = $('ke-adv-mod-' + bit); if (cb && cb.checked) holdMods |= bit; });
@@ -621,8 +685,27 @@
       if (adv_partner === i) { toast('Парная клавиша не может совпадать с выбранной', true); return; }
       adv_mode = Number($('ke-adv-mode').value) || 0;
     }
+    const adv_dks_thr = [];
+    const adv_dks_actions = [];
+    for (let s = 0; s < 4; s++) {
+      const mm = Number(($('ke-dks-thr-' + s) || {}).value) || 0;
+      adv_dks_thr.push(Math.max(0, Math.min(40, Math.round(mm * 10))));
+      let stageMods = 0;
+      MODBITS.forEach(([bit]) => { const cb = $('ke-dks-mod-' + s + '-' + bit); if (cb && cb.checked) stageMods |= bit; });
+      const stageUsage = Number(($('ke-dks-usage-' + s) || {}).value) || 0;
+      adv_dks_actions.push([stageMods, Math.max(0, Math.min(127, stageUsage))]);
+    }
+    const readPair = (prefix, usageId) => {
+      let m = 0;
+      MODBITS.forEach(([bit]) => { const cb = $(prefix + '-mod-' + bit); if (cb && cb.checked) m |= bit; });
+      const u = Math.max(0, Math.min(127, Number(($(usageId) || {}).value) || 0));
+      return [m, u];
+    };
+    const adv_tap2 = readPair('ke-adv-tap2', 'ke-adv-tap2-usage');
+    const adv_tap3 = readPair('ke-adv-tap3', 'ke-adv-tap3-usage');
     const base = { index: i, act, rel, range, mode, rt_down, rt_up, dz_top, dz_bottom,
-                   adv_type, adv_partner, adv_mode, adv_hold, adv_time };
+                   adv_type, adv_partner, adv_mode, adv_hold, adv_time,
+                   adv_dks_thr, adv_dks_actions, adv_tap2, adv_tap3 };
     const items = [base];
     const old = app.keycfg[i] || {};
     if (adv_type === 3 && adv_partner >= 0 && adv_partner < 80) {
@@ -643,7 +726,7 @@
       fillKeyEditor(i);
       updateKeysCards();
       const mname = ['обычный', 'Rapid Trigger', 'непрерывный RT'][mode];
-      const aname = ['', ', Toggle', ', Mod-Tap', ', SOCD'][adv_type];
+      const aname = ['', ', Toggle', ', Mod-Tap', ', SOCD', ', DKS', ', Auto-Shift', ', One-Shot', ', Tap-Dance'][adv_type];
       toast(`Клавиша #${i}: act=${act}, rel=${rel}, range=${range}, режим: ${mname}${aname} — сохранено`);
     } else toast('Ошибка: ' + r.error, true);
   }

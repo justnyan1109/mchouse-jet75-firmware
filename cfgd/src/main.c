@@ -541,10 +541,11 @@ static void api_keys_config_get( http_req_t *r )
     app_t *app = (app_t *)r->user;
     const profile_t *pf = &app->profile;
     uint16_t acts[ 80 ], rels[ 80 ], ranges[ 80 ];
-    uint8_t trg[ 80 * 5 ], adv[ 80 * 7 ];
+    uint8_t trg[ 80 * 5 ], adv[ 80 * 7 ], adv2[ 80 * 16 ];
     int rc = proto_get_keycfg( pf, 0, 80, acts, rels, ranges );
     if( rc == 0 ) rc = proto_get_trigger( pf, trg );
     if( rc == 0 ) rc = proto_get_adv( pf, adv );
+    if( rc == 0 ) rc = proto_get_adv2( pf, adv2 );
     if( rc != 0 )
     {
         reply_proto_fail( r, rc );
@@ -557,13 +558,20 @@ static void api_keys_config_get( http_req_t *r )
     {
         const uint8_t *t = trg + i * 5;
         const uint8_t *a = adv + i * 7;
+        const uint8_t *e = adv2 + i * 16;
         sb_printf( &j,
                    "%s{\"index\":%d,\"act\":%u,\"rel\":%u,\"range\":%u,\"mode\":%u,\"rt_down\":%u,\"rt_up\":%u,\"dz_top\":%u,\"dz_bottom\":%u,"
-                   "\"adv_type\":%u,\"adv_partner\":%u,\"adv_mode\":%u,\"adv_hold\":[%u,%u],\"adv_time\":%u}",
+                   "\"adv_type\":%u,\"adv_partner\":%u,\"adv_mode\":%u,\"adv_hold\":[%u,%u],\"adv_time\":%u,"
+                   "\"adv_dks_thr\":[%u,%u,%u,%u],"
+                   "\"adv_dks_actions\":[[%u,%u],[%u,%u],[%u,%u],[%u,%u]],"
+                   "\"adv_tap2\":[%u,%u],\"adv_tap3\":[%u,%u]}",
                    i ? "," : "", i,
                    (unsigned)acts[ i ], (unsigned)rels[ i ], (unsigned)ranges[ i ],
                    t[ 0 ], t[ 1 ], t[ 2 ], t[ 3 ], t[ 4 ],
-                   a[ 0 ], a[ 1 ], a[ 2 ], a[ 4 ], a[ 5 ], (unsigned)a[ 6 ] * 10u );
+                   a[ 0 ], a[ 1 ], a[ 2 ], a[ 4 ], a[ 5 ], (unsigned)a[ 6 ] * 10u,
+                   e[ 0 ], e[ 1 ], e[ 2 ], e[ 3 ],
+                   e[ 4 ], e[ 5 ], e[ 6 ], e[ 7 ], e[ 8 ], e[ 9 ], e[ 10 ], e[ 11 ],
+                   e[ 12 ], e[ 13 ], e[ 14 ], e[ 15 ] );
     }
     sb_puts( &j, "]}" );
     http_reply_json( r, 200, j.p );
@@ -589,14 +597,16 @@ static void api_keys_config_post( http_req_t *r )
         http_reply_error( r, 400, "nothing to update" );
         return;
     }
-    uint8_t all_trg[ 80 * 5 ], all_adv[ 80 * 7 ];
-    int trg_loaded = 0, adv_loaded = 0;
-    int need_adv = 0;
+    uint8_t all_trg[ 80 * 5 ], all_adv[ 80 * 7 ], all_adv2[ 80 * 16 ];
+    int trg_loaded = 0, adv_loaded = 0, adv2_loaded = 0;
+    int need_adv = 0, need_adv2 = 0;
     for( int k = 0; k < n; k++ )
     {
         const jval_t *it = items ? j_at( items, k ) : j;
         if( j_get( it, "adv_type" ) || j_get( it, "adv_partner" ) || j_get( it, "adv_mode" ) ||
-            j_get( it, "adv_hold" ) || j_get( it, "adv_time" ) ) { need_adv = 1; break; }
+            j_get( it, "adv_hold" ) || j_get( it, "adv_time" ) ) need_adv = 1;
+        if( j_get( it, "adv_dks_thr" ) || j_get( it, "adv_dks_actions" ) ||
+            j_get( it, "adv_tap2" ) || j_get( it, "adv_tap3" ) ) need_adv2 = 1;
     }
     int rc = 0;
     for( int k = 0; k < n && rc == 0; k++ )
@@ -613,6 +623,8 @@ static void api_keys_config_post( http_req_t *r )
                        j_get( it, "dz_top" ) || j_get( it, "dz_bottom" );
         int has_adv = j_get( it, "adv_type" ) || j_get( it, "adv_partner" ) || j_get( it, "adv_mode" ) ||
                       j_get( it, "adv_hold" ) || j_get( it, "adv_time" );
+        int has_adv2 = j_get( it, "adv_dks_thr" ) || j_get( it, "adv_dks_actions" ) ||
+                       j_get( it, "adv_tap2" ) || j_get( it, "adv_tap3" );
         rc = proto_get_keycfg( pf, index, 1, &cur_act, &cur_rel, &cur_range );
         if( rc != 0 ) break;
         if( j_get( it, "act" ) ) cur_act = (uint16_t)j_int( j_get( it, "act" ), cur_act );
@@ -655,6 +667,55 @@ static void api_keys_config_post( http_req_t *r )
                 a[ 6 ] = (uint8_t)u;
             }
             rc = proto_set_adv_chunk( pf, index, a, 1 );
+            if( rc != 0 ) break;
+        }
+        if( has_adv2 )
+        {
+            if( !adv2_loaded ) { if( need_adv2 ) { rc = proto_get_adv2( pf, all_adv2 ); if( rc != 0 ) break; adv2_loaded = 1; } }
+            uint8_t *e = all_adv2 + index * 16;
+            const jval_t *dt = j_get( it, "adv_dks_thr" );
+            if( dt && j_type( dt ) == J_ARR )
+            {
+                int m = j_len( dt );
+                if( m > 4 ) m = 4;
+                for( int s = 0; s < m; s++ )
+                {
+                    long long v = j_int( j_at( dt, s ), e[ s ] );
+                    if( v < 0 ) v = 0;
+                    if( v > 40 ) v = 40;
+                    e[ s ] = (uint8_t)v;
+                }
+            }
+            const jval_t *da = j_get( it, "adv_dks_actions" );
+            if( da && j_type( da ) == J_ARR )
+            {
+                int m = j_len( da );
+                if( m > 4 ) m = 4;
+                for( int s = 0; s < m; s++ )
+                {
+                    const jval_t *pair = j_at( da, s );
+                    if( !pair || j_type( pair ) != J_ARR || j_len( pair ) < 2 ) continue;
+                    long long md = j_int( j_at( pair, 0 ), 0 );
+                    long long us = j_int( j_at( pair, 1 ), 0 );
+                    if( md < 0 ) md = 0; if( md > 255 ) md = 255;
+                    if( us < 0 ) us = 0; if( us > 255 ) us = 255;
+                    e[ 4 + 2 * s ] = (uint8_t)md;
+                    e[ 5 + 2 * s ] = (uint8_t)us;
+                }
+            }
+            const jval_t *tp = j_get( it, "adv_tap2" );
+            if( tp && j_type( tp ) == J_ARR && j_len( tp ) >= 2 )
+            {
+                e[ 12 ] = (uint8_t)j_int( j_at( tp, 0 ), 0 );
+                e[ 13 ] = (uint8_t)j_int( j_at( tp, 1 ), 0 );
+            }
+            tp = j_get( it, "adv_tap3" );
+            if( tp && j_type( tp ) == J_ARR && j_len( tp ) >= 2 )
+            {
+                e[ 14 ] = (uint8_t)j_int( j_at( tp, 0 ), 0 );
+                e[ 15 ] = (uint8_t)j_int( j_at( tp, 1 ), 0 );
+            }
+            rc = proto_set_adv2_chunk( pf, index, e, 1 );
             if( rc != 0 ) break;
         }
     }
