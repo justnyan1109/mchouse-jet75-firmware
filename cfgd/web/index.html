@@ -173,8 +173,15 @@
                   <option value="5">Auto-Shift — удержание клавиши = Shift + клавиша</option>
                   <option value="6">One-Shot — мод или слой на следующую клавишу</option>
                   <option value="7">Tap-Dance — 1 / 2 / 3 нажатия или удержание</option>
+                  <option value="8">RS — Rapid Strike (пара клавиш: побеждает более глубокая)</option>
                 </select>
               </label>
+
+              <div id="ke-adv-pair-wrap" hidden>
+                <label class="field">Парная клавиша
+                  <select id="ke-adv-partner"></select>
+                </label>
+              </div>
 
               <div id="ke-adv-hold" hidden>
                 <div class="muted small" style="margin:6px 0 2px">Клавиша удержания (hold):</div>
@@ -197,9 +204,6 @@
 
               <div id="ke-adv-socd" hidden>
                 <div class="ke-rt-grid">
-                  <label class="field">Парная клавиша
-                    <select id="ke-adv-partner"></select>
-                  </label>
                   <label class="field">Режим SOCD
                     <select id="ke-adv-mode">
                       <option value="0">Последнее нажатие (Snap Tap)</option>
@@ -210,6 +214,13 @@
                 </div>
                 <p class="muted small">Snap Tap: при одновременном нажатии пары активна только последняя нажатая клавиша.
                   Для режимов «последнее нажатие» и «отмена обоих» вторая клавиша пары настраивается автоматически.</p>
+              </div>
+
+              <div id="ke-adv-rs" hidden>
+                <p class="muted small">RS (Rapid Strike) — аналоговая пара клавиш: пока обе клавиши нажаты, активна только
+                  та, что нажата глубже по Холлу (при равной глубине — нажатая позже). Стоит чуть отпустить одну или
+                  нажать вторую глубже — активной сразу становится другая. Вторая клавиша пары настраивается автоматически;
+                  для пары используйте обычные клавиши без других доп. функций.</p>
               </div>
 
               <div id="ke-adv-dks" hidden>

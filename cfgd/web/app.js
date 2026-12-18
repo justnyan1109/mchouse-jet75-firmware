@@ -408,7 +408,7 @@
       const fc = app.fullcal && app.fullcal.active && app.fullcal.keys && app.fullcal.keys[i];
       const atype = c ? (c.adv_type || 0) : 0;
       const abadge = atype === 1 ? 'TGL' : (atype === 2 ? 'MT' : (atype === 3 ? 'SOCD' :
-        (atype === 4 ? 'DKS' : (atype === 5 ? 'AS' : (atype === 6 ? 'OS' : (atype === 7 ? 'TD' : ''))))));
+        (atype === 4 ? 'DKS' : (atype === 5 ? 'AS' : (atype === 6 ? 'OS' : (atype === 7 ? 'TD' : (atype === 8 ? 'RS' : '')))))));
       if (meta) {
         meta.innerHTML = '#' + i + (mode === 1 ? '<span class="rtbadge">RT</span>' :
           (mode === 2 ? '<span class="rtbadge">RT∞</span>' : '')) +
@@ -494,12 +494,14 @@
     $('ke-adv-hold').hidden = !showHold;
     $('ke-adv-time-wrap').hidden = !showTime;
     if ($('ke-adv-time-label')) $('ke-adv-time-label').textContent = t === 7 ? 'Порог удержания и окно между тапами, мс' : 'Порог удержания, мс';
+    $('ke-adv-pair-wrap').hidden = !(t === 3 || t === 8);
     $('ke-adv-modtap').hidden = t !== 2;
     $('ke-adv-socd').hidden = t !== 3;
     $('ke-adv-dks').hidden = t !== 4;
     $('ke-adv-autoshift').hidden = t !== 5;
     $('ke-adv-oneshot').hidden = t !== 6;
     $('ke-adv-tapdance').hidden = t !== 7;
+    $('ke-adv-rs').hidden = t !== 8;
   }
   async function loadKeysPage() {
     await ensureLayer(0);
@@ -676,16 +678,16 @@
     const rt_up = getMmValue('ke-rt-up-n', 'ke-rt-up-r', 5, 255);
     const dz_top = getMmValue('ke-dz-top-n', 'ke-dz-top-r', 0, 255);
     const dz_bottom = getMmValue('ke-dz-bot-n', 'ke-dz-bot-r', 0, 255);
-    const adv_type = Math.max(0, Math.min(7, Number($('ke-adv-type').value) || 0));
+    const adv_type = Math.max(0, Math.min(8, Number($('ke-adv-type').value) || 0));
     let adv_partner = 255, adv_mode = 0;
     let holdMods = 0;
     MODBITS.forEach(([bit]) => { const cb = $('ke-adv-mod-' + bit); if (cb && cb.checked) holdMods |= bit; });
     const adv_hold = [holdMods, Number($('ke-adv-hold-usage').value) || 0];
     let adv_time = Math.max(20, Math.min(2000, Math.round((Number($('ke-adv-time').value) || 200) / 10) * 10));
-    if (adv_type === 3) {
+    if (adv_type === 3 || adv_type === 8) {
       adv_partner = Number($('ke-adv-partner').value);
       if (adv_partner === i) { toast('Парная клавиша не может совпадать с выбранной', true); return; }
-      adv_mode = Number($('ke-adv-mode').value) || 0;
+      adv_mode = adv_type === 3 ? (Number($('ke-adv-mode').value) || 0) : 0;
     }
     const adv_dks_thr = [];
     const adv_dks_actions = [];
@@ -710,16 +712,20 @@
                    adv_dks_thr, adv_dks_actions, adv_tap2, adv_tap3 };
     const items = [base];
     const old = app.keycfg[i] || {};
-    if (adv_type === 3 && adv_partner >= 0 && adv_partner < 80) {
-      if (adv_mode === 0 || adv_mode === 1) {
-        items.push({ index: adv_partner, adv_type: 3, adv_partner: i, adv_mode });
-      } else {
-        const pc = app.keycfg[adv_partner];
-        if (pc && pc.adv_type === 3 && pc.adv_partner === i) items.push({ index: adv_partner, adv_type: 0, adv_partner: 255, adv_mode: 0 });
+    const pairType = (adv_type === 3 || adv_type === 8);
+    const needNewPair = pairType && adv_partner >= 0 && adv_partner < 80 && !(adv_type === 3 && adv_mode === 2);
+    if (needNewPair) {
+      items.push({ index: adv_partner, adv_type, adv_partner: i, adv_mode });
+    } else if (adv_type === 3 && adv_mode === 2 && adv_partner >= 0 && adv_partner < 80) {
+      const pc = app.keycfg[adv_partner];
+      if (pc && pc.adv_type === 3 && pc.adv_partner === i) items.push({ index: adv_partner, adv_type: 0, adv_partner: 255, adv_mode: 0 });
+    }
+    if ((old.adv_type === 3 || old.adv_type === 8) && old.adv_partner >= 0 && old.adv_partner < 80) {
+      const oldp = old.adv_partner;
+      const pc = app.keycfg[oldp];
+      if (pc && (pc.adv_type === 3 || pc.adv_type === 8) && pc.adv_partner === i && !(needNewPair && oldp === adv_partner)) {
+        items.push({ index: oldp, adv_type: 0, adv_partner: 255, adv_mode: 0 });
       }
-    } else if (old.adv_type === 3 && old.adv_partner >= 0 && old.adv_partner < 80) {
-      const pc = app.keycfg[old.adv_partner];
-      if (pc && pc.adv_type === 3 && pc.adv_partner === i) items.push({ index: old.adv_partner, adv_type: 0, adv_partner: 255, adv_mode: 0 });
     }
     const r = await post('/api/keys/config', { items });
     if (r.ok) {
@@ -728,7 +734,7 @@
       fillKeyEditor(i);
       updateKeysCards();
       const mname = ['обычный', 'Rapid Trigger', 'непрерывный RT'][mode];
-      const aname = ['', ', Toggle', ', Mod-Tap', ', SOCD', ', DKS', ', Auto-Shift', ', One-Shot', ', Tap-Dance'][adv_type];
+      const aname = ['', ', Toggle', ', Mod-Tap', ', SOCD', ', DKS', ', Auto-Shift', ', One-Shot', ', Tap-Dance', ', RS'][adv_type];
       toast(`Клавиша #${i}: act=${act}, rel=${rel}, range=${range}, режим: ${mname}${aname} — сохранено`);
     } else toast('Ошибка: ' + r.error, true);
   }
