@@ -1,0 +1,126 @@
+# Flashing, configurator and rollback
+
+## Prerequisites
+
+- Python 3 with HID bindings: `pip install hid` (used by `tools/glw_flash.py`,
+  `tools/custom_hid.py` and other probe tools).
+- Firmware build: xPack `riscv-none-elf-gcc` 15.2.
+  Put its `bin/` at `~/.local/tools/riscv-xpack/bin` or run
+  `make -C firmware TOOLCHAIN=/path/to/xpack/bin`.
+- cfgd build: `gcc` + `make` (Linux) or MinGW-w64 GCC (Windows).
+- A USB **data** cable (not charge-only). The native bootloader/Upgrader lives on the
+  keyboard and is never overwritten.
+
+## Build firmware
+
+```bash
+# from repo root
+make -C firmware -j4
+# with the official stock image for the info page + rollback:
+make -C firmware -j4 STOCK=/path/to/update_jet75II.bin
+```
+
+Put the official stock V1.16 update file at `firmware/stock/update_jet75II.bin` or pass
+`STOCK=...` (the file is not redistributed). Expected SHA-256 of `update_jet75II.bin`:
+
+```
+5f2d85621ef24b38858bebf8797361309885c4b987aba4e84e0abd533bed7a4a
+```
+
+Output: `firmware/build/jet75_fw.bin` (110,880 bytes, `0x1B120`, flag chunk `0x50`).
+Without a stock image `mkimage.py` warns and leaves the info page zero; that image is only
+for compile/CI checks.
+
+## Build cfgd
+
+Linux:
+
+```bash
+make -C cfgd -j4        # -> cfgd/cfgd
+```
+
+Windows (MinGW-w64, e.g. MSYS2 `C:\msys64\mingw64\bin\gcc.exe`):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File cfgd\build_win.ps1
+# optional: -Gcc C:\path\to\gcc.exe
+```
+
+Run `cfgd.exe` from `cfgd/` (it resolves `web/`, `profiles/`, `scripts/`, `token.txt` next to
+the binary/exe directory; `--help` lists options). On Windows the panel opens in an embedded
+WebView2 window; `cfgd/WebView2Loader.dll` must stay next to `cfgd.exe`. A token (32 hex) is
+generated in `token.txt`; API requests need `X-CFGD-Token`, `Authorization: Bearer` or
+`?token=`. For phone/LAN access run `cfgd.exe --bind 0.0.0.0` and open
+`http://<PC-IP>:8756/?token=<token>` (never expose without the token).
+
+## Flash custom firmware
+
+1. Check the device / bootloader state:
+
+   ```bash
+   python tools/glw_flash.py status
+   ```
+
+2. Flash the image (normal app or Upgrader; the tool enters the Upgrader through the
+   bootloader protocol and verifies writes):
+
+   ```bash
+   python tools/glw_flash.py flash --image firmware/build/jet75_fw.bin --allow-any-image --no-backup --yes
+   ```
+
+   On success the keyboard re-enumerates as `0x41E4:0x211C` (`Jet75-Custom`), and the
+   trial-boot flag is cleared after USB configuration + ~1 s.
+
+3. Optional: low-level probe/config helper:
+
+   ```bash
+   python tools/custom_hid.py info
+   python tools/custom_hid.py ping 00112233
+   python tools/custom_hid.py depth
+   ```
+
+## Rollback to stock V1.16
+
+Always keep the official stock image. From custom firmware or Upgrader:
+
+```bash
+python tools/glw_flash.py flash --image firmware/stock/update_jet75II.bin --no-backup --yes
+```
+
+If the custom app is not responding, request the Upgrader explicitly first:
+
+```bash
+python tools/custom_hid.py enter-boot    # sends vendor command 0xFE; device resets to Upgrader
+python tools/glw_flash.py flash --image firmware/stock/update_jet75II.bin --no-backup --yes
+```
+
+Recovery guarantees:
+
+- Native bootloader is at `0x0–0x4FFF` and is never erased/written by our images.
+- Trial flag at `0x08020100` bit0 forces the native Upgrader on reset while set; firmware
+  sets it before init and only clears it after USB has enumerated for ~1 s.
+- IWDG (~2 s) and HardFault/NMI handlers reset back into the Upgrader if anything goes wrong
+  before confirmation.
+- If USB is not enumerated within ~3 s of boot, the MCU resets itself with the trial bit
+  still set, landing in the Upgrader.
+- `0xFE ENTER_BOOT` from our vendor protocol sets the flag and resets on demand.
+- Flashing stock V1.16 never depends on our app working (works from the Upgrader directly).
+
+## cfgd usage quick tour
+
+Start `cfgd` (`cfgd.exe` or `./cfgd`). The panel tabs:
+
+- **Клавиши / Keys** — live depth/value readout, per-key act/rel/range, per-key Rapid Trigger
+  mode and parameters, dead zones, guided full-travel calibration, sensor precision mode,
+  recalibration/reset;
+- **Раскладка / Keymap** — 4 layers, physical layout editor, action types (HID key/mod,
+  consumer/system, Fn, proxy, toggle, Mod-Tap, SOCD), key capture;
+- **Подсветка / Lighting** — effects, brightness/speed/colours, per-key static colours,
+  presets, LIVE colour API;
+- **Lua-скрипты** — edit/run scripts from `cfgd/scripts/*.lua`, parameters, fps/status;
+- **Мышь / Mouse** — MCHOSE A7 Ultra configuration (optional second device, HID vendor
+  protocol; macros/autoclicker presets, buttons, DPI etc.);
+- **RAW-консоль** — raw vendor protocol command console.
+
+Linux notes: HID access needs permissions for `/dev/hidraw*` (udev rule for VID `0x41E4`
+or `plugdev`/`hidraw` group); on WSL use the Windows `cfgd.exe` for real USB access.

@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  firmware:
+    name: Firmware (CH32V307)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install xPack RISC-V GCC 15.2
+        run: |
+          set -e
+          url="https://github.com/xpack-dev-tools/riscv-none-elf-gcc-xpack/releases/download/v15.2.0-1/xpack-riscv-none-elf-gcc-15.2.0-1-linux-x64.tar.gz"
+          curl -fsSL "$url" -o /tmp/xpack.tar.gz
+          tar -xzf /tmp/xpack.tar.gz -C "$RUNNER_TEMP"
+          echo "TOOLCHAIN=$RUNNER_TEMP/xpack-riscv-none-elf-gcc-15.2.0-1/bin" >> "$GITHUB_ENV"
+      - name: Build firmware (compile-check image, no stock info page)
+        run: make -C firmware -j"$(nproc)" STOCK=/dev/null TOOLCHAIN="$TOOLCHAIN"
+      - name: Report size
+        run: ls -l firmware/build/jet75_fw.bin firmware/build/jet75_fw.raw.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jet75-fw-ci
+          path: firmware/build/jet75_fw.bin
+
+  cfgd-linux:
+    name: cfgd (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build cfgd
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc make
+          make -C cfgd -j"$(nproc)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cfgd-linux
+          path: cfgd/cfgd
+
+  cfgd-windows:
+    name: cfgd (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: mingw-w64-x86_64-gcc
+      - name: Build cfgd.exe
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File cfgd\build_win.ps1 -Gcc C:\msys64\mingw64\bin\gcc.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cfgd-windows
+          path: |
+            cfgd/cfgd.exe
+            cfgd/WebView2Loader.dll

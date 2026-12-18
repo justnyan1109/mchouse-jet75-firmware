@@ -1,0 +1,77 @@
+# Hardware and board profile
+
+## MCU
+
+| Parameter | Value |
+|---|---|
+| Part | **WCH CH32V307** (CH32V30x family) |
+| Core | QingKe V4F, 32-bit RISC-V (RV32IMC + single-precision FPU; firmware built with `rv32imc_zicsr_zifencei`) |
+| Clock | 96 MHz system clock in the current setup; up to 144 MHz device rating |
+| Flash | 256 KB internal (`0x08000000`), 256-byte pages |
+| SRAM | 64 KB total on the die; board linker uses the 32 KB SRAM configuration (`0x20000000`, `BOARD_RAM_SIZE = 0x8000`) |
+| USB | USBHS High-Speed 480 Mbps device controller (+ USBFS) |
+| Analog | 2 × 12-bit ADC, 16 channels each, dual regular simultaneous mode, DMA |
+| Timers | TIM1..TIM4, general-purpose timers; TIM2 = 1 ms tick, TIM4 CC4 = ADC trigger |
+| Serial | I2C1/I2C2, SPI, USART, CAN, etc. (board uses I2C2 for LEDs) |
+
+The WCH EVT startup/StdPeriph subset (`firmware/sdk/SRC`) is vendored for the build. The
+QingKe V4 core stays in M-mode (`mstatus = 0x7888` in `startup_ch32v30x.S`); the stock WCH
+template value `0x6088` drops to U-mode where machine CSR access traps (see
+`firmware/src/api/api_irq.h`).
+
+## Board profile: `jet75ii`
+
+All board-specific constants live in [`firmware/boards/jet75ii/board.h`](../firmware/boards/jet75ii/board.h)
+and [`Link.ld`](../firmware/boards/jet75ii/Link.ld). Add a new board by creating
+`boards/<name>/{board.h,Link.ld,leds_map.inc}` and building with `make -C firmware BOARD=<name>`.
+
+### Flash layout
+
+| Region | Address | Notes |
+|---|---|---|
+| Native GLW bootloader | `0x08000000–0x08004FFF` | never written by custom firmware |
+| Custom app | `0x08005000` | linked here; max code+data `0x1B100` bytes (before flag page) |
+| Image info page | `0x08020000` (`0x100` bytes) | board identity/version page copied from stock image by `mkimage.py` |
+| Boot flag page | `0x08020100` | byte0 bit0 = trial/force-Upgrader flag; stock bootloader checks it |
+| OTA image flag chunk | offset `0x1B100` | 32-byte chunk in `jet75_fw.bin`, byte0 = `0x50` (bit0 = 0) |
+| Settings blob | `0x08028000` (`0xC00` bytes = 12 pages) | magic `J75S`, versioned, CRC32; key thresholds, keymaps, lighting, RT/advanced keys |
+
+Total OTA image length: `0x1B120` bytes (`110,880`).
+
+### Hall sensor matrix
+
+- **80 keys** = 8 mux banks (PC0..PC2 select bank 0..7) × 5 ranks × 2 ADCs.
+- ADC1 ranks 1..5: channels `14, 0, 4, 6, 3` (PC4, PA0, PA4, PA6, PA3).
+- ADC2 ranks 1..5: channels `7, 1, 15, 2, 8` (PA7, PA1, PC5, PA2, PB0).
+- ADC1 + ADC2 dual regular simultaneous scan, one conversion sequence per TIM4 CC4
+  trigger; DMA1 Channel 1 moves 5 packed u32 words (`ADC1 low16 | ADC2 high16`).
+- Key index mapping: `2 * (bank * 5 + rank) + half` (half 0 = ADC1/low, 1 = ADC2/high),
+  with the stock ADC2 lag compensated in the key engine (`(k - 2) mod 80`).
+- The 4-sample moving average gives the filtered value used for depth:
+  `depth = clamp((baseline - value) * 4096 / range, 0..1600)`.
+
+### LEDs
+
+- Two I2C LED controllers on **I2C2** (PB10 = SCL, PB11 = SDA, 400 kHz): 7-bit addresses
+  `0x6C` and `0x63`.
+- 82 mapped LEDs (80 keys + 2 extras), on-mask and frame layout ported from stock init
+  sequence; generated map lives in `boards/jet75ii/leds_map.inc` (via
+  `tools/gen_leds_inc.py`).
+- Frame transfer is chunked in `leds_service()` (one ~0.7 ms chunk per main-loop call) so
+  Hall polling is not blocked.
+
+### USB composite device (custom firmware)
+
+| Interface | Function | Endpoints |
+|---|---|---|
+| 0 | HID keyboard: boot keyboard + NKRO report + consumer + system | EP3 IN |
+| 1 | Vendor HID config protocol (usage page `0xFF00`, usage 1, report ID 0, 64 bytes) | EP1 OUT / EP2 IN |
+| 2 | Extended HID reports for injected mouse (report ID 5, X/Y/wheel) | IN |
+
+PID map for this board:
+
+| Mode | VID:PID | Notes |
+|---|---|---|
+| Stock app | `0x41E4:0x211A` | ignored by custom tools |
+| Native Upgrader | `0x41E4:0x211B` | recovery / stock flashing |
+| Custom firmware | `0x41E4:0x211C` | own protocol, cfgd |

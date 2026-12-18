@@ -1,0 +1,172 @@
+# Firmware API — modular abstractions over chip and peripherals
+
+The firmware is organized as **HAL API modules** (`firmware/src/api/`) plus **feature/service
+modules** (`firmware/src/`). High-level code never pokes chip registers directly outside the
+API layer, so new features can be written in a few lines instead of repeating ADC/I2C/flash/USB
+init sequences.
+
+```
+firmware/src/
+  api/                     hardware abstraction layer (include "api/api.h")
+  board.h                  includes boards/<board>/board.h (selected by -DBOARD_HEADER)
+  sensor.c/.h              Hall matrix acquisition (uses api_gpio + api_adc)
+  keys.c/.h                key engine, layers/keymap, RT/Toggle/Mod-Tap/SOCD, HID reports, injection
+  settings.c/.h            persistent settings blob (uses api_flash) + defaults
+  bootflag.c/.h            trial-boot/force-Upgrader flag RMW (uses api_flash)
+  leds.c/.h                two I2C LED controllers (uses api_i2c)
+  lighting.c/.h            lighting effects engine, live colours, deferred save
+  hid.c/.h                 USB HID endpoint send wrappers (EP2 config, EP3 keyboard, EP4 extra)
+  usb_desc.c/.h            composite USB descriptors/string building
+  proto.c/.h               vendor HID protocol command dispatcher + READ_FLASH etc.
+  main.c                   boot/safety sequence + super-loop orchestration
+```
+
+Dependency rules:
+
+- `api/*` depends only on WCH StdPeriph/board macros. It knows nothing about keys/lighting.
+- Feature modules may use `api/*` and other feature modules, never chip registers directly
+  (except the SDK USB device stack invoked through `api_usb`).
+- Board differences are only `boards/<board>/board.h`, `Link.ld`, `leds_map.inc`.
+- Add new source files to `API_OBJS` (if in `api/`) or `OBJS` in `firmware/Makefile`.
+
+## HAL API reference (`include "api/api.h"`)
+
+### `api_system.h` — core clock, reset, watchdog
+```c
+void api_system_init(void);                          // clock cache + cycle/delay init; call first
+void api_system_watchdog_init(uint8_t prescaler, uint16_t reload);
+void api_system_watchdog_feed(void);
+void api_system_reset(void) __attribute__((noreturn)); // PFIC reset (0xBEEF0080), no return
+void api_system_wfi(void);                           // wait for interrupt (low-power hint)
+```
+Use `BOARD_IWDG_PRESCALER` / `BOARD_IWDG_RELOAD` from the board profile.
+
+### `api_time.h` — time base
+```c
+void     api_time_init(void);          // TIM2 1 ms update interrupt
+uint32_t api_time_ms(void);            // uptime in ms (wraps ~49.7 days)
+void     api_time_delay_us(uint32_t us);
+void     api_time_delay_ms(uint32_t ms);
+```
+Use `api_time_ms()` in a loop (non-blocking timeouts) rather than `delay_ms` where possible.
+
+### `api_gpio.h` — pin helpers
+```c
+void     api_gpio_config_ain(GPIO_TypeDef *port, uint32_t pins);
+void     api_gpio_config_out_pp(GPIO_TypeDef *port, uint32_t pins,
+                                uint32_t initial_high, int fast); // fast=0 2MHz, !=0 50MHz
+void     api_gpio_config_af_od(GPIO_TypeDef *port, uint32_t pins, int fast);
+void     api_gpio_write_masked(GPIO_TypeDef *port, uint32_t mask, uint32_t value);
+uint32_t api_gpio_read(GPIO_TypeDef *port, uint32_t mask);
+```
+
+### `api_adc.h` — dual ADC regular-simultaneous scanner
+```c
+typedef struct {
+    uint8_t ranks;                 // 1..8 ranked pairs
+    const uint8_t *ch_primary;     // ADC1 channels, ranks entries
+    const uint8_t *ch_secondary;   // ADC2 channels, ranks entries
+} api_adc_dual_cfg_t;
+
+void api_adc_dual_init(const api_adc_dual_cfg_t *cfg);
+void api_adc_dual_scan_start(uint32_t *dst_words); // arm DMA + one-shot TIM4 CC4 trigger
+int  api_adc_dual_scan_done(void);                 // 1 when DMA TCIF1 is set
+void api_adc_dual_scan_abort(void);                // stop DMA + clear flags
+void api_adc_dual_debug(uint32_t out[12]);        // raw register snapshot for diagnostics
+```
+Each completed scan writes `ranks` packed 32-bit words: `ADC1 low16 | ADC2 high16`.
+`sensor.c` is a reference user: it configures rank tables, sequences 8 banks and filters results.
+
+### `api_i2c.h` — blocking I2C master
+```c
+typedef struct {
+    I2C_TypeDef *inst; uint32_t rcc_i2c, rcc_gpio; GPIO_TypeDef *gpio;
+    uint32_t scl_pin, sda_pin, speed_hz; uint8_t own_addr7;
+} api_i2c_cfg_t;
+
+void api_i2c_init(const api_i2c_cfg_t *cfg);
+int  api_i2c_write(uint8_t addr7, const uint8_t *buf, uint16_t len); // 0 ok, -1 error
+```
+
+### `api_flash.h` — internal flash (FPEC)
+```c
+int  api_flash_prepare(void);     // unlock if locked, wait idle; 0 ok
+void api_flash_finish(void);      // relock + clear EOP
+int  api_flash_erase_page(uint32_t addr);
+int  api_flash_prog_page(uint32_t addr, const void *buf);
+int  api_flash_write(uint32_t addr, const void *data, uint32_t len); // IRQ-safe page write
+```
+Notes: FPEC keys are only written when the corresponding lock bit is set (writing to an
+already-unlocked FPEC faults on CH32V30x); `api_flash_write` masks interrupts while erasing/
+programming a page, so do not call it from an ISR and keep heavy saves deferred (`lighting`
+saves after release, settings save via protocol command).
+
+### `api_usb.h` — USBHS composite bring-up
+```c
+int api_usb_init(void);       // board string descriptors + USBHS_RCC_Init + Device_Init(ENABLE)
+int api_usb_enumerated(void); // 1 once host has configured the device
+```
+HID report transport is in `hid.h` (`hid_send`, `hid_kbd_send`, `hid_ext_send`).
+
+### `api_irq.h` — critical sections
+```c
+uint32_t irq_save(void);       // disable maskable IRQs, return previous mstatus
+void     irq_restore(uint32_t mstatus);
+void     irq_disable(void);
+```
+Keeps `mstatus` M-mode assumptions documented in one place.
+
+## Feature/service module APIs
+
+| Header | Key entry points | Purpose |
+|---|---|---|
+| `sensor.h` | `sensor_init`, `sensor_task`, `sensor_ready`, `sensor_debug`; globals `sensor_val[]`, `sensor_raw[]`, `sensor_scans`, `sensor_errors` | Hall matrix sampling, 4-sample filter, DMA bank sequencing |
+| `keys.h` | `keys_init`, `keys_poll`, `keys_recalibrate`, `keys_reset_state`, `keys_calibrated`, `keys_any_down`; full-cal (`keys_full_cal_*`); injection (`keys_inject_kbd/consumer/mouse`); `keys_get_depth/_base` | Depth→trigger→keymap→layers; RT/Toggle/Mod-Tap/SOCD; HID reports; host injection |
+| `settings.h` | RAM arrays `settings_act/rel/range/keymap/...`; `settings_defaults`, `settings_init`, `settings_save`, `settings_loaded_ok` | Persistent blob v5 (thresholds, keymap, lighting, RT, advanced keys) |
+| `lighting.h` | `lighting_init`, `lighting_tick`, `lighting_notify_changed`, `lighting_live_set`; Fn helpers `lighting_effect_step/...` | Effect renderer + deferred save + live colour stream |
+| `leds.h` | `leds_init`, `leds_set`, `leds_set_all`, `leds_service`, `leds_busy`, `leds_error_count`, `leds_frames_sent` | LED frame transport to two I2C controllers |
+| `bootflag.h` | `bootflag_get`, `bootflag_write_bit0` | Trial-boot / Upgrader flag RMW |
+| `hid.h` | `hid_send` (config EP2), `hid_kbd_send` (EP3), `hid_ext_send` (EP4) | USB HID endpoint send wrappers |
+| `proto.h` | `proto_poll` | Vendor HID command dispatcher (see `proto.c` header comment) |
+
+## Adding a new feature module (template)
+
+1. Create `firmware/src/feature_x.c` + `feature_x.h`.
+2. Include only `api/api.h` and the feature headers you need (e.g. `keys.h`, `settings.h`).
+3. Keep init separated from tick/poll:
+   ```c
+   #include "api/api.h"
+   #include "feature_x.h"
+
+   static uint32_t last_ms;
+   static uint16_t gpio_counter;
+
+   void feature_x_init(void) { last_ms = api_time_ms(); /* api_i2c_init / ... */ }
+   void feature_x_tick(void) {
+       uint32_t now = api_time_ms();
+       if (now - last_ms < 10) return;
+       last_ms = now;
+       /* read inputs with api_gpio_read / api_adc, drive outputs with api_gpio_write_masked */
+   }
+   int feature_x_read_button(void) {
+       return (api_gpio_read(GPIOB, GPIO_Pin_12) != 0) ? 1 : 0;
+   }
+   ```
+4. Register `feature_x.o` in `firmware/Makefile` (`OBJS`), call `feature_x_init()` from
+   `main()` after `api_time_init()`/`settings_init()`, and call `feature_x_tick()` in the
+   super-loop (it must be non-blocking; long I2C/flash work should be chunked like
+   `leds_service()`/`lighting_tick()`).
+5. If it persists config, add fields to the versioned `settings` blob with migration instead
+   of a separate flash region. If it needs host control, add a protocol command in `proto.c`
+   and a route in `cfgd/src/main.c` + panel UI/API docs.
+6. Update `docs/FIRMWARE_API.md`, `docs/PROTOCOL.md` and `CHANGELOG.md` in the same commit.
+
+## Error handling and conventions
+
+- `api_*` functions return 0 on success, negative on failure unless documented otherwise.
+- Blocking delays are acceptable only at init/recovery; the main loop must stay responsive
+  (Hall scans are serviced from `sensor_task()`).
+- Flash writes lock interrupts for a page (~ms): schedule them from the loop, not from an ISR.
+- Use `irq_save()`/`irq_restore()` around short shared-state snapshots only; never around
+  code that calls `api_flash_write()`.
+- Board-specific pins/constants belong in `board.h` macros, not hard-coded in drivers.

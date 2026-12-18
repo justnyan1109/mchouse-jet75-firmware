@@ -1,0 +1,111 @@
+# Architecture and boot/safety model
+
+## Layers
+
+```
+                 +------------------------------------------------------------+
+  host PC  <---->| USB HID composite (api_usb / usb_desc / hid)              |
+                 |   if0 keyboard (EP3)   if1 vendor cfg (EP1 OUT/EP2 IN)   |
+                 +-----------------------------+------------------------------+
+                                               |
+             +---------------------------------v-------------------------------+
+             | proto.c  (64-byte vendor protocol, 0x01..0xFE)                  |
+             +----+-----------------+------------------+---------------------+
+                  |                 |                  |           cfgd (C):
+                  v                 v                  v           HTTP JSON API
+        +---------+------+  +-------+--------+  +------+-------+   + web panel
+        | keys.c         |  | lighting.c     |  | settings.c   |   | (WebView2 /
+        | depth/trigger  |  | effects/live   |  | blob v5 flash|   |  browser)
+        | layers/actions |  | deferred save  |  | defaults     |
+        | RT/adv keys    |  +-------+--------+  +------+-------+   + Lua 5.4
+        | HID injection  |          |                  |             scripts
+        +---+--------+---+          v                  v
+            |        |        +-----+------+     +-----+--------+
+            v        v        | leds.c     |     | api_flash    |
+        +---+--+ +---+----+   | I2C2 x2    |     +--------------+
+        |sensor| | keys   |   | LED ctrl   |
+        | matrix| | report |   +-----+------+
+        +---+---+ +--------+         v
+            v                 +------+------+
+        +---+------+           | api_i2c     |
+        | api_adc  |           +-------------+
+        | ADC1+2   |
+        | DMA1 Ch1 |
+        | TIM4 CC4 |
+        +----------+
+```
+
+All chip/peripheral register access is concentrated in `src/api/` (see
+[FIRMWARE_API.md](FIRMWARE_API.md)). `main.c` only wires init and the super-loop.
+
+## Super-loop order
+
+1. `api_system_watchdog_feed()`
+2. `sensor_task()` — one ADC bank step / collect DMA results and filter
+3. `keys_poll()` — compute depths, triggers, advanced keys, layers, send HID reports on change
+4. `leds_service()` — send at most one LED I2C chunk
+5. `lighting_tick(now)` — render effect frame if due, deferred settings save
+6. Trial-boot confirmation / USB enumeration deadline check
+7. `proto_poll()` if `hid_rx_flag` is set (vendor protocol command handler)
+
+Everything is non-blocking; long transfers are chunked (`leds_service`, lighting deferred
+save) to keep Hall scan latency low.
+
+## Boot / safety / rollback flow
+
+1. **Trial flag**: before touching peripherals, `main()` writes `flash[0x08020100] bit0 = 1`
+   via `bootflag_write_bit0(1)` (uses `api_flash` page RMW). If this fails it resets.
+2. **Peripherals**: `api_system_init()` (clock + cycle counter), watchdog init (IWDG ~2 s),
+   `api_time_init()` (TIM2 1 ms), `settings_init()`, `sensor_init()`, `keys_init()`,
+   `leds_init()`, `lighting_init()`, `api_usb_init()`.
+3. **Confirmation**: every loop feeds IWDG; once `api_usb_enumerated()` has been true for
+   `BOARD_CONFIRM_ENUM_MS` (~1 s), the trial bit is cleared (`bootflag_write_bit0(0)`) and
+   `confirmed = 1`.
+4. **Deadline**: if USB never enumerates within `BOARD_CONFIRM_DEADLINE_MS` (~3 s), the MCU
+   resets itself while the trial bit is still 1.
+5. **Any crash**: `HardFault_Handler`/`NMI_Handler` set the trial bit (if needed) and reset via
+   `api_system_reset()`; unrecoverable hangs hit IWDG and reset with the trial bit still 1.
+6. **Native bootloader behaviour** (stock, untouched at `0x0–0x4FFF`): on reset with trial
+   bit 1 it starts the Upgrader (`0x41E4:0x211B`, 512-byte reports), where stock V1.16 or the
+   custom image can be flashed with `tools/glw_flash.py`. With bit 0 it jumps to `0x08005000`
+   (our app).
+7. **On-demand**: vendor command `0xFE ENTER_BOOT` responds, writes trial bit 1, delays ~5 ms
+   and resets to Upgrader. Command `0xFD REBOOT` resets without forcing Upgrader.
+
+The custom image is linked at `0x5000`; `mkimage.py` pads code/data to the fixed
+`0x1B120` layout, copies the stock info page (`0x08020000`, 0x100 bytes) and sets the flag
+chunk at offset `0x1B100` (`BOARD_BOOTFLAG_BYTE = 0x50`, bit0 = 0) so a freshly flashed
+image boots into the app after the `succRom` handshake.
+
+## Storage
+
+- **App image**: `0x08005000..0x080200FF` (code+data up to `0x1B100` bytes; info page at
+  `0x1B000` offset; flag chunk at `0x1B100` offset).
+- **Settings blob**: `0x08028000`, length `0xC00` (12 pages), magic `J75S`, versioned (v5:
+  thresholds, keymap, lighting, per-key RT, advanced keys), CRC32, defaults written on first
+  boot or invalid blob. Deferred lighting saves and explicit SAVE/RESET commands commit RAM →
+  flash.
+- **Boot flag page**: `0x08020100`, 256 bytes RMW; only byte0 bit0 is used.
+
+## Host side (`cfgd`)
+
+- Local HTTP server (`127.0.0.1:8756` default; `--bind 0.0.0.0` for LAN/phone with token auth),
+  JSON API + static web panel; on Windows a native Win32 window hosts WebView2 (no browser
+  tab), on Linux the server runs standalone.
+- Device profile JSON (`cfgd/profiles/jet75ii.json`) describes VID/PID, command map, UI pages
+  and Chinese/Russian labels; `cfgd/src/proto.c` speaks the 64-byte vendor protocol via
+  `hid_win.c` / `hid_linux.c`.
+- The panel exposes keys/calibration/RT/advanced keys, keymap 4 layers, lighting per-key +
+  effects, Lua 5.4 scripts (25 fps live frames), HID injection, RAW console and (for a second
+  supported device) the MCHOSE A7 Ultra mouse page. See `cfgd/README.md` and
+  [PROTOCOL.md](PROTOCOL.md).
+
+## Repository / module boundaries
+
+- `firmware/boards/<board>/` — all board constants, linker script, LED map.
+- `firmware/src/api/` — HAL modules; no feature logic.
+- `firmware/src/*.c/.h` — independent feature modules with explicit `*_init/*_task/*_poll` APIs.
+- `firmware/tools/mkimage.py` — OTA image builder (board.h driven).
+- `tools/` — host flashing/probe/rollback Python tools.
+- `cfgd/` — config server, panel, Lua engine, profile JSON; buildable independently.
+- `.github/workflows/ci.yml` — firmware + cfgd Linux/Windows builds.

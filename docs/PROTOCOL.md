@@ -1,0 +1,82 @@
+# Vendor HID protocol (custom firmware)
+
+Transport: vendor HID collection on interface 1 (`usage page 0xFF00`, usage 1), report ID 0,
+64-byte reports. Host → device: EP1 OUT (response IN EP2). Every request/reply starts with a
+command byte; replies use `cmd | 0x80`, `status` byte at offset 1 (`0` = OK). All multibyte
+values are little-endian unless noted.
+
+`cfgd` wraps these commands in JSON HTTP endpoints (`cfgd/src/main.c`) and a web panel;
+`tools/custom_hid.py` is a direct low-level CLI.
+
+## Commands
+
+| Cmd | Name | Request | Reply payload |
+|---|---|---|---|
+| `0x01` | GET_INFO | — | ASCII `jet75-fw <ver> <date> <time> bf=<0/1>` |
+| `0x02` | PING | bytes 2..57 | echo bytes 2..57 |
+| `0x10` | READ_FLASH | addr u32, len u8 (≤48) | flash/RAM bytes; status 2 if out of range |
+| `0x20` | GET_SENSOR | first u8, count u8 | count × u16 filtered Hall values |
+| `0x21` | GET_RAW | first u8, count u8 | count × u16 latest raw ADC values |
+| `0x22` | GET_SENSOR_DBG | — | 12 × u32 sensor/ADC/DMA register snapshot |
+| `0x23` | GET_KEYDEPTH | first u8, count u8 | count × u16 depth (0..1600) |
+| `0x24` | GET_KEYBASE | first u8, count u8 | count × u16 boot baseline ADC values |
+| `0x30` | GET_KEYCFG | first u8, count u8 | count × `{u16 act, u16 rel, u16 range}` |
+| `0x31` | SET_KEYCFG | first, count, count × 6 B | RAM only; save with `0x35` |
+| `0x32` | GET_KEYMAP | layer u8, first u8, count u8 | count × 3-byte actions `(type, a, b)` |
+| `0x33` | SET_KEYMAP | layer, first, count, count × 3 B | RAM only; save with `0x35` |
+| `0x35` | SAVE_SETTINGS | — | write RAM settings blob to flash |
+| `0x36` | RESET_SETTINGS | — | stock defaults + save |
+| `0x37` | RECALIBRATE | — | restart resting-baseline calibration |
+| `0x38` | GET_KEYSTATE | — | flags: [2] calibrated, [3] settings loaded, [4..7] scan counter u32, [8] sensor mode |
+| `0x39` | GET_SENSOR_MODE | — | [2] mode: 0 precise/raw, 1 balanced, 2 quiet |
+| `0x3A` | SET_SENSOR_MODE | mode u8 | RAM only; save with `0x35` |
+| `0x3B` | GET_LEDSTATS | — | [2..5] frames u32, [6..9] I2C errors u32 |
+| `0x40` | GET_LIGHTING | — | [2] effect, [3] brightness, [4] speed, [5..7] c1 RGB, [8..10] c2 RGB, [11] effects count |
+| `0x41` | SET_LIGHTING | effect, brightness, speed, c1[3], c2[3] | RAM; deferred save by lighting_tick |
+| `0x42` | GET_LIGHT_PERKEY | first u8, count u8 (≤20) | count × RGB (matrix indices) |
+| `0x43` | SET_LIGHT_PERKEY | first, count, pad, count × RGB | deferred save |
+| `0x44` | GET_TRIGGER | first u8, count u8 (≤12) | count × `{mode, rt_down, rt_up, dz_top, dz_bottom}` |
+| `0x45` | SET_TRIGGER | first, count, pad, count × 5 B | per-key RT/dead-zone; RAM only; save `0x35` |
+| `0x46` | FULLCAL_START | — | start guided full-travel calibration (typing suppressed) |
+| `0x47` | FULLCAL_FINISH | — | apply ranges + save; [2] calibrated count |
+| `0x48` | GET_FULLCAL | — | [2] active, [3] done count, [4..13] 10-byte done mask |
+| `0x50` | LIVE_SET | first, count (≤20), count × RGB | host live colours (matrix idx), 1 s timeout |
+| `0x54` | GET_ADV | first u8, count u8 (≤8) | count × `{type, partner, mode, hold[3], time10ms}` |
+| `0x55` | SET_ADV | first, count, pad, count × 7 B | advanced keys (Toggle/Mod-Tap/SOCD); RAM only; save `0x35` |
+| `0x60` | INJECT_KBD | mods u8, 16-byte usage bitmap | merge host-injected keys into keyboard report |
+| `0x61` | INJECT_CONSUMER | consumer u16, system u16 | injected consumer/system usages |
+| `0x62` | INJECT_MOUSE | buttons u8, dx i8, dy i8, wheel i8 | injected relative mouse report |
+| `0xFD` | REBOOT | — | reset without setting trial flag |
+| `0xFE` | ENTER_BOOT | — | set trial flag + reset → native Upgrader (`0x41E4:0x211B`) |
+
+Keymap action types: `0x10` mod/usage (`a`=mods, `b`=HID usage; `a=0,b=0` empty),
+`0x30` consumer usage (`a|b<<8`), `0x40` system usage (`a|b<<8`), `0xF0` Fn/special
+(`a=0xFF,b=layer` selects layer while held; other values are Fn lighting/Win/Mac shortcuts),
+`0x00:0:0` empty. See `firmware/src/keys.c` for the exact dispatcher.
+
+## Flash layout / image format
+
+OTA image `jet75_fw.bin` is 0x1B120 bytes, built by `firmware/tools/mkimage.py` from a raw
+linked binary: code+data from `0x08005000`, info page chunk at offset `0x1B000` (0x100 bytes
+copied from stock V1.16), 32-byte boot-flag chunk at `0x1B100` with byte0 `0x50` (bit0=0).
+`tools/glw_flash.py` speaks the stock GLW framing to the app/Upgrader (see its `--help`
+docstring for the 512-byte Upgrader erase/write/verify/end/succ frames).
+
+## cfgd JSON API (summary)
+
+Full list with examples is in `cfgd/README.md` and the route table in
+`cfgd/src/main.c`. Main groups:
+
+- system: `GET /api/status`, `/api/info`, `/api/profile`; `POST /api/ping`, `/api/read`,
+  `/api/raw`, `/api/reboot`, `/api/enter_boot`;
+- keys: `GET/POST /api/keys/config`, `POST /api/keys/{mode,calibrate,reset,save}`,
+  `GET/POST /api/keys/fullcal*`, `GET /api/keys/state`;
+- keymap: `GET/POST /api/keymap`;
+- lighting: `GET/POST /api/lighting`, `GET/POST /api/lighting/perkey`;
+- Lua scripts: `GET /api/scripts`, `GET/POST /api/scripts/file`, `POST /api/scripts/params`,
+  `/api/scripts/run`, `/api/scripts/stop`, `GET /api/scripts/status`;
+- host injection: `POST /api/inject/{kbd,consumer,mouse}`;
+- optional mouse (A7 Ultra): `/api/mouse*`.
+
+All `/api/*` requests require the token from `token.txt` (`X-CFGD-Token`, Bearer, or
+`?token=`).
