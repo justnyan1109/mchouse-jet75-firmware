@@ -549,8 +549,8 @@ void USBHS_IRQHandler( void )
                                         case HID_SET_REPORT:
                                             if( (uint8_t)( USBHS_SetupReqIndex & 0xFF ) == DEF_USB_IFNUM_KBD )
                                             {
-                                                /* keyboard LED output report (1 byte) */
-                                                if( len > 0 && USBHS_SetupReqLen == 0 ) hid_kbd_leds = USBHS_EP0_Buf[ 0 ];
+                                                /* keyboard LED output report (1 byte, wLength=1) */
+                                                if( len > 0 ) hid_kbd_leds = USBHS_EP0_Buf[ 0 ];
                                                 USBHS_SetupReqLen = 0;
                                             }
                                             else if( (uint8_t)( USBHS_SetupReqIndex & 0xFF ) == DEF_USB_IFNUM_EXTRA )
@@ -599,6 +599,14 @@ void USBHS_IRQHandler( void )
 							{
 								/* Standard request end-point 0 Data download */
 							}
+                        }
+                        /* Control write: once all OUT data is consumed, arm the IN status
+                         * stage ZLP. Without this the host's SET_REPORT (e.g. Caps Lock LED
+                         * output report) never completes and the whole USB device wedges. */
+                        if( USBHS_SetupReqLen == 0 )
+                        {
+                            USBHSD->UEP0_TX_LEN = 0;
+                            USBHSD->UEP0_TX_CTRL = USBHS_UEP_T_TOG_DATA1 | USBHS_UEP_T_RES_ACK;
                         }
                         break;
 
