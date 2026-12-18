@@ -31,6 +31,7 @@
 #include "leds.h"
 #include "lighting.h"
 #include "profiles.h"
+#include "axes.h"
 #include "cdc.h"
 
 void NMI_Handler( void ) __attribute__( ( interrupt( "machine" ) ) );
@@ -79,6 +80,7 @@ int main( void )
     macros_init( );
     sensor_init( );
     keys_init( );
+    axes_init( );
     leds_init( );
     lighting_init( );
     cdc_init( );
@@ -97,6 +99,7 @@ int main( void )
         leds_service( );
 
         now = api_time_ms( );
+        axes_tick( now );
         lighting_tick( now );
         dt = now - last_ms;
         if( dt != 0 )

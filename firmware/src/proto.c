@@ -34,7 +34,12 @@
  *   0x4B SET_ADV2 -> req[1]=first, req[2]=count (<=3), req[3]=pad, req[4..]=count x 16 bytes (RAM only; 0x35 saves)
  *   0x4C GET_COMBO -> req[1]=first, req[2]=count (<=7) -> count x 8 bytes {keys[4], action[3], window10ms}
  *   0x4D SET_COMBO -> req[1]=first, req[2]=count (<=7), req[3]=pad, req[4..]=count x 8 bytes (RAM only; 0x35 saves)
+ *   0x4E GET_KEY_CURVE -> req[1]=first scan idx, req[2]=count (<=20) -> count x preset id
+ *   0x4F SET_KEY_CURVE -> req[1]=first, req[2]=count (<=20), req[3]=pad, req[4..]=count x preset id (0..3; RAM only; 0x35 saves)
  *   0x50 LIVE_SET -> req[1]=first matrix idx, req[2]=count (<=20), req[3..]=count x RGB; RAM live frame (~1 s timeout)
+ *   0x51 GET_AXES -> 4 x 10-byte virtual axis configs at resp[2..41]
+ *   0x52 SET_AXIS -> req[1]=index (0..3), req[2..11]=10-byte axis config (RAM only; 0x53 saves)
+ *   0x53 SAVE_AXES -> write virtual axis blob (J75A v1 at 0x08033000); status 3 on flash error
  *   0x54 GET_ADV -> req[1]=first scan idx, req[2]=count (<=8) -> count x 7 bytes {type,partner,mode,hold[3],time10ms}
  *   0x55 SET_ADV -> req[1]=first, req[2]=count (<=8), req[3]=pad, req[4..]=count x 7 bytes (RAM only; 0x35 saves)
  *   0x5C GET_PROFILE -> req[1]=slot -> [2]=active, [3]=valid, [4..19]=name (16 bytes, zero-padded)
@@ -69,6 +74,7 @@
 #include "api/api_system.h"
 #include "macros.h"
 #include "profiles.h"
+#include "axes.h"
 
 #define PROTO_REPORT_SIZE   64u
 #define PROTO_PING_LEN      56u
@@ -612,6 +618,31 @@ void proto_poll( void )
             {
                 settings_key_curve[ first + i ] = req[ 4 + i ];
             }
+            break;
+        }
+        case 0x51:                                  /* GET_AXES: all virtual axis configs */
+        {
+            uint8_t i;
+            axis_cfg_t c;
+            for( i = 0; i < (uint8_t)AXES_COUNT; i++ )
+            {
+                if( axes_get_config( i, &c ) != 0 ) { resp[ 1 ] = 4; break; }
+                memcpy( resp + 2 + sizeof( axis_cfg_t ) * i, &c, sizeof( axis_cfg_t ) );
+            }
+            break;
+        }
+        case 0x52:                                  /* SET_AXIS: [index, 10-byte config] RAM only */
+        {
+            axis_cfg_t c;
+            uint8_t index = req[ 1 ];
+            if( index >= (uint8_t)AXES_COUNT ) { resp[ 1 ] = 4; break; }
+            memcpy( &c, req + 2, sizeof( axis_cfg_t ) );
+            if( axes_set_config( index, &c ) != 0 ) resp[ 1 ] = 4;
+            break;
+        }
+        case 0x53:                                  /* SAVE_AXES: write J75A blob to flash */
+        {
+            if( axes_save( ) != 0 ) resp[ 1 ] = 3;
             break;
         }
         case 0x50:                                  /* LIVE_SET: host live colours chunk */

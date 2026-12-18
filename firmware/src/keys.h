@@ -26,6 +26,7 @@ void keys_full_cal_mask( uint8_t mask[ 10 ] );
 void keys_inject_kbd( uint8_t mods, const uint8_t bitmap[ 16 ] ); /* usages 0..127 bitmap; clear with zeros */
 void keys_inject_consumer( uint16_t consumer, uint16_t system );
 void keys_inject_mouse( uint8_t buttons, int8_t dx, int8_t dy, int8_t wheel );
+void keys_mouse_add_delta( int dx, int dy, int wheel ); /* add relative motion (virtual axes) */
 uint16_t keys_get_depth( int key );     /* last depth (0..1600) for debug */
 uint16_t keys_get_base( int key );      /* boot baseline ADC value */
 uint16_t keys_get_depth_matrix( int matrix ); /* depth by stock keymap matrix index */

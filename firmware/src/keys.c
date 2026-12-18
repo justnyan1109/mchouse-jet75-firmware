@@ -109,9 +109,9 @@ void keys_inject_consumer( uint16_t consumer, uint16_t system )
     inj_system = system;
 }
 
-void keys_inject_mouse( uint8_t buttons, int8_t dx, int8_t dy, int8_t wheel )
+void keys_mouse_add_delta( int dx, int dy, int wheel )
 {
-    inj_mouse_buttons = buttons;
+    if( dx == 0 && dy == 0 && wheel == 0 ) return;
     inj_dx += dx;
     inj_dy += dy;
     inj_wheel += wheel;
@@ -122,6 +122,12 @@ void keys_inject_mouse( uint8_t buttons, int8_t dx, int8_t dy, int8_t wheel )
     if( inj_wheel > 512 ) inj_wheel = 512;
     if( inj_wheel < -512 ) inj_wheel = -512;
     inj_mouse_dirty = 1;
+}
+
+void keys_inject_mouse( uint8_t buttons, int8_t dx, int8_t dy, int8_t wheel )
+{
+    inj_mouse_buttons = buttons;
+    keys_mouse_add_delta( dx, dy, wheel );
 }
 
 /* Fn special codes (F0 xx yy) executed once on press. */

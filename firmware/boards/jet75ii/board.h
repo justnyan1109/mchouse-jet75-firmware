@@ -77,6 +77,9 @@
 #define BOARD_PROFILE_META_LEN      0x100UL
 #define BOARD_PROFILE_SLOTS_ADDR    0x0802C000UL   /* slot 1..7, each BOARD_SETTINGS_FLASH_LEN */
 #define BOARD_PROFILE_NAME_LEN      16u
+/* ---- virtual analog axes config blob (shared across profiles) ---- */
+#define BOARD_AXES_FLASH_ADDR       0x08033000UL
+#define BOARD_AXES_FLASH_LEN        0x100UL        /* one flash page, blob uses 44 B */
 
 /* ---- key engine defaults (stock trigger defaults: press 0x1a0, release 0x95, range 0x73a) ---- */
 #define BOARD_KEY_CAL_SCANS         128u            /* scans averaged for rest baseline at boot */
