@@ -1,0 +1,84 @@
+﻿/* USB descriptors (board identity comes from boards/<board>/board.h)
+ *
+ * Composite device:
+ *   Interface 0: HID keyboard (boot keyboard + NKRO report id 1 + consumer id 3 + system id 4), EP3 IN
+ *   Interface 1: HID vendor config (usage 0xFF00:0001, 64-byte IN/OUT), EP1 OUT / EP2 IN
+ */
+#ifndef _USB_DESC_H_
+#define _USB_DESC_H_
+
+#include "debug.h"
+#include "board.h"
+
+#define DEF_USB_VID                  BOARD_USB_VID
+#define DEF_USB_PID                  BOARD_USB_PID
+#define DEF_IC_PRG_VER               BOARD_USB_BCD_DEVICE
+
+#define DEF_USBD_UEP0_SIZE           64
+#define DEF_USBD_HS_PACK_SIZE        64
+#define DEF_USBD_HS_ISO_PACK_SIZE    1024
+#define DEF_USBD_FS_PACK_SIZE        64
+#define DEF_USBD_FS_ISO_PACK_SIZE    1023
+#define DEF_USBD_LS_UEP0_SIZE        8
+#define DEF_USBD_LS_PACK_SIZE        64
+
+#define DEF_USB_EP1_HS_SIZE          BOARD_USB_HID_REPORT_SIZE
+#define DEF_USB_EP2_HS_SIZE          BOARD_USB_HID_REPORT_SIZE
+#define DEF_USB_EP3_HS_SIZE          64
+#define DEF_USB_EP4_HS_SIZE          64
+#define DEF_USB_EP5_HS_SIZE          64
+#define DEF_USB_EP6_HS_SIZE          64
+#define DEF_USB_EP1_FS_SIZE          BOARD_USB_HID_REPORT_SIZE
+#define DEF_USB_EP2_FS_SIZE          BOARD_USB_HID_REPORT_SIZE
+#define DEF_USB_EP3_FS_SIZE          64
+#define DEF_USB_EP4_FS_SIZE          64
+#define DEF_USB_EP5_FS_SIZE          64
+#define DEF_USB_EP6_FS_SIZE          64
+
+#define DEF_USB_IFNUM_KBD            0
+#define DEF_USB_IFNUM_CFG            1
+#define DEF_USB_IFNUM_EXTRA          2
+
+/* offsets inside MyCfgDescr_HS / MyCfgDescr_FS */
+#define USB_CFG_HID0_DESC_OFF        18
+#define USB_CFG_HID1_DESC_OFF        43
+#define USB_CFG_HID2_DESC_OFF        75
+
+/* DEF_STRING_DESC_* are defined in ch32v30x_usb.h */
+#define DEF_USBD_DEVICE_DESC_LEN     ((uint8_t)MyDevDescr[0])
+#define DEF_USBD_CONFIG_FS_DESC_LEN  ((uint16_t)MyCfgDescr_FS[2] + (uint16_t)(MyCfgDescr_FS[3] << 8))
+#define DEF_USBD_CONFIG_HS_DESC_LEN  ((uint16_t)MyCfgDescr_HS[2] + (uint16_t)(MyCfgDescr_HS[3] << 8))
+#define DEF_USBD_KBD_REPORT_DESC_LEN ((uint16_t)MyHIDReportDesc_KBD_Len)
+#define DEF_USBD_CFG_REPORT_DESC_LEN ((uint16_t)MyHIDReportDesc_CFG_Len)
+#define DEF_USBD_EXTRA_REPORT_DESC_LEN ((uint16_t)MyHIDReportDesc_EXTRA_Len)
+#define DEF_USBD_LANG_DESC_LEN       ((uint16_t)MyLangDescr[0])
+#define DEF_USBD_MANU_DESC_LEN       ((uint16_t)MyManuInfo[0])
+#define DEF_USBD_PROD_DESC_LEN       ((uint16_t)MyProdInfo[0])
+#define DEF_USBD_SN_DESC_LEN         ((uint16_t)MySerNumInfo[0])
+#define DEF_USBD_QUALFY_DESC_LEN     ((uint16_t)MyQuaDesc[0])
+#define DEF_USBD_BOS_DESC_LEN        ((uint16_t)MyBOSDesc[2] + (uint16_t)(MyBOSDesc[3] << 8))
+#define DEF_USBD_FS_OTH_DESC_LEN     (DEF_USBD_CONFIG_HS_DESC_LEN)
+#define DEF_USBD_HS_OTH_DESC_LEN     (DEF_USBD_CONFIG_FS_DESC_LEN)
+
+extern const uint8_t MyDevDescr[ ];
+extern uint8_t MyCfgDescr_FS[ ];
+extern uint8_t MyCfgDescr_HS[ ];
+extern const uint8_t MyLangDescr[ ];
+extern uint8_t MyManuInfo[ 2 + 2 * ( sizeof( BOARD_USB_MANUFACTURER ) - 1 ) ];
+extern uint8_t MyProdInfo[ 2 + 2 * ( sizeof( BOARD_USB_PRODUCT ) - 1 ) ];
+extern uint8_t MySerNumInfo[ 2 + 2 * ( sizeof( BOARD_USB_SERIAL ) - 1 ) ];
+extern const uint8_t MyQuaDesc[ ];
+extern const uint8_t MyBOSDesc[ ];
+extern const uint8_t MyHIDReportDesc_KBD[ ];
+extern const uint16_t MyHIDReportDesc_KBD_Len;
+extern const uint8_t MyHIDReportDesc_CFG[ ];
+extern const uint16_t MyHIDReportDesc_CFG_Len;
+extern const uint8_t MyHIDReportDesc_EXTRA[ ];   /* interface 2: consumer id 3 + system id 4 */
+extern const uint16_t MyHIDReportDesc_EXTRA_Len;
+extern uint8_t TAB_USB_FS_OSC_DESC[ ];
+extern uint8_t TAB_USB_HS_OSC_DESC[ ];
+
+/* fill UTF-16LE string descriptors from the board identity (call before USB init) */
+void usb_desc_init( void );
+
+#endif /* _USB_DESC_H_ */

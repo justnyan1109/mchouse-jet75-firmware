@@ -1,0 +1,89 @@
+/* cfgd - cfgd-v1 device protocol over HID: request [cmd,args...] -> reply [cmd|0x80,status,payload...] */
+#ifndef CFGD_PROTO_H
+#define CFGD_PROTO_H
+
+#include <stddef.h>
+#include <stdint.h>
+#include "profile.h"
+
+#define DEV_STATE_DISCONNECTED 0
+#define DEV_STATE_CUSTOM       1
+#define DEV_STATE_UPGRADER     2
+#define DEV_STATE_STOCK        3
+
+typedef struct
+{
+    int state;
+    const char *state_name;
+    int connected;        /* custom firmware device present */
+    int info_ok;
+    char info[ 128 ];     /* GET_INFO text */
+    int has_bootflag;
+    int bootflag;         /* trial boot flag parsed from "bf=<0|1>" */
+    char product[ 128 ];
+} dev_status_t;
+
+/* Generic request/response. Returns 0 on success, negative on error:
+ *  -1 device not found/open failed, -2 timeout, -3 write failed, -4 bad args */
+int proto_xfer( const profile_t *pf, uint8_t cmd, const uint8_t *args, int args_len,
+                uint8_t *resp, int resp_len );
+
+/* Detect state (custom / upgrader / stock / disconnected); for custom also queries GET_INFO. */
+void proto_status( const profile_t *pf, dev_status_t *st );
+
+/* Convenience wrappers (all return 0 on success). */
+int proto_get_info( const profile_t *pf, char *out, size_t out_sz, int *bootflag );
+int proto_ping( const profile_t *pf, const uint8_t *data, int n, uint8_t *out, int *out_n );
+int proto_read( const profile_t *pf, uint32_t addr, int len, uint8_t *out, int *out_n );
+int proto_enter_boot( const profile_t *pf );
+int proto_reboot( const profile_t *pf );
+
+/* Hall sensor / key engine */
+int proto_get_u16_array( const profile_t *pf, uint8_t cmd, uint16_t *out, int count ); /* chunks of 24 */
+int proto_get_key_state( const profile_t *pf, int *calibrated, int *settings_ok, uint32_t *scans, int *mode, int *leds );
+int proto_set_sensor_mode( const profile_t *pf, int mode );
+int proto_get_keycfg( const profile_t *pf, int first, int count, uint16_t *acts, uint16_t *rels, uint16_t *ranges );
+int proto_set_keycfg_one( const profile_t *pf, int index, uint16_t act, uint16_t rel, uint16_t range );
+int proto_get_keymap( const profile_t *pf, int layer, uint8_t *out80x3 );
+int proto_set_keymap_chunk( const profile_t *pf, int layer, int first, const uint8_t *acts3, int count );
+/* Lighting */
+typedef struct
+{
+    int effect;
+    int brightness;
+    int speed;
+    uint8_t color1[ 3 ];
+    uint8_t color2[ 3 ];
+    int effects_count;
+} lighting_cfg_t;
+int proto_get_lighting( const profile_t *pf, lighting_cfg_t *out );
+int proto_set_lighting( const profile_t *pf, const lighting_cfg_t *cfg );
+int proto_get_perkey( const profile_t *pf, uint8_t *out80x3 );
+int proto_set_perkey_chunk( const profile_t *pf, int first, const uint8_t *rgb, int count );
+
+/* Per-key trigger / rapid trigger settings (5 bytes per key: mode, rt_down, rt_up, dz_top, dz_bottom) */
+int proto_get_trigger( const profile_t *pf, uint8_t *out80x5 );
+int proto_set_trigger_one( const profile_t *pf, int index, int mode, int rt_down, int rt_up, int dz_top, int dz_bottom );
+
+/* Guided full-travel calibration */
+int proto_fullcal_start( const profile_t *pf );
+int proto_fullcal_finish( const profile_t *pf, int *calibrated );
+int proto_fullcal_status( const profile_t *pf, int *active, int *done, uint8_t mask[ 10 ] );
+
+/* Advanced keys: 7-byte records {type, partner, mode, hold[3], time10ms} per scan index */
+int proto_get_adv( const profile_t *pf, uint8_t *out80x7 );
+int proto_set_adv_chunk( const profile_t *pf, int first, const uint8_t *recs7, int count );
+
+/* Live colours: set all 80 matrix LEDs (RGB triplets) on the keyboard (RAM, ~1 s timeout) */
+int proto_live_frame( const profile_t *pf, const uint8_t *rgb80x3 );
+
+/* Host HID injection: the keyboard emits these as normal HID reports to the PC */
+int proto_inject_kbd( const profile_t *pf, uint8_t mods, const uint8_t bitmap[ 16 ] );
+int proto_inject_consumer( const profile_t *pf, uint16_t consumer, uint16_t system );
+int proto_inject_mouse( const profile_t *pf, uint8_t buttons, int dx, int dy, int wheel );
+
+int proto_cmd_save( const profile_t *pf );
+int proto_cmd_reset( const profile_t *pf );
+int proto_cmd_recalibrate( const profile_t *pf );
+
+#endif /* CFGD_PROTO_H */

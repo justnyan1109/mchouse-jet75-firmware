@@ -1,0 +1,23 @@
+﻿# build outputs
+firmware/build/
+cfgd/cfgd
+cfgd/cfgd.exe
+cfgd/*.o
+cfgd/token.txt
+cfgd/cfgd_crash.log
+cfgd/mouse_macros.json
+cfgd/mouse_combo.txt
+cfgd_out.txt
+cfgd_err.txt
+
+# local vendor/stock firmware (not redistributed)
+firmware/stock/
+*.bin
+!cfgd/WebView2Loader.dll
+*.log
+__pycache__/
+*.pyc
+*.o
+*.elf
+*.map
+.DS_Store

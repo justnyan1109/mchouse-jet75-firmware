@@ -1,0 +1,584 @@
+/* Custom firmware - simple own HID protocol (64-byte reports, no report id)
+ *
+ * Request:  [cmd, args...]                                   (host -> EP1 OUT)
+ * Response: [cmd | 0x80, status, payload...]                 (EP2 IN, 64 bytes)
+ *
+ *   0x01 GET_INFO   -> ASCII BOARD_PROTO_INFO_PREFIX + "<date> <time> bf=<0|1>"
+ *   0x02 PING       -> payload bytes 2..57 echoed
+ *   0x10 READ_FLASH -> req[1..4]=addr LE, req[5]=len (<= BOARD_PROTO_READ_MAX) -> resp[2..]=flash/RAM bytes
+ *   0x20 GET_SENSOR -> req[1]=first key, req[2]=count -> count x u16 LE filtered Hall values
+ *   0x21 GET_RAW    -> same, but the latest raw ADC samples
+ *   0x22 GET_SENSOR_DBG -> 12 x u32 sensor/ADC/DMA debug snapshot
+ *   0x23 GET_KEYDEPTH -> req[1]=first key, req[2]=count -> count x u16 LE depth (0..1600)
+ *   0x24 GET_KEYBASE  -> same, boot baseline ADC values (average counts)
+ *   0x30 GET_KEYCFG -> [first,count] -> count x {u16 act, u16 rel, u16 range}
+ *   0x31 SET_KEYCFG -> [first,count, count x 6 bytes] (RAM only; 0x35 saves)
+ *   0x32 GET_KEYMAP -> [layer,first,count] -> count x 3-byte actions (type,a,b)
+ *   0x33 SET_KEYMAP -> [layer,first,count, count x 3 bytes] (RAM only)
+ *   0x38 GET_KEYSTATE -> flags: [2]=calibrated, [3]=settings loaded ok, [4..7]=scan counter u32, [8]=sensor mode
+ *   0x39 GET_SENSOR_MODE -> [2]=mode (0 precise/raw, 1 balanced, 2 quiet)
+ *   0x3A SET_SENSOR_MODE -> req[1]=mode (RAM only; save with 0x35)
+ *   0x3B GET_LEDSTATS -> [2..5]=frames u32, [6..9]=i2c errors u32
+ *   0x40 GET_LIGHTING -> [2]=effect, [3]=brightness, [4]=speed, [5..7]=c1 RGB, [8..10]=c2 RGB, [11]=effects count
+ *   0x41 SET_LIGHTING -> req[1]=effect, [2]=brightness, [3]=speed, [4..6]=c1, [7..9]=c2 (deferred save)
+ *   0x42 GET_LIGHT_PERKEY -> req[1]=first matrix idx, req[2]=count (<=20) -> count x RGB (3 bytes at resp[2..])
+ *   0x43 SET_LIGHT_PERKEY -> req[1]=first, req[2]=count, req[3]=pad, req[4..]=count x RGB (deferred save)
+ *   0x44 GET_TRIGGER -> req[1]=first scan idx, req[2]=count (<=12) -> count x {mode, rt_down, rt_up, dz_top, dz_bottom}
+ *   0x45 SET_TRIGGER -> req[1]=first, req[2]=count (<=12), req[3]=pad, req[4..]=count x 5 bytes (RAM only; 0x35 saves)
+ *   0x46 FULLCAL_START  -> begin guided full-travel calibration (typing suppressed)
+ *   0x47 FULLCAL_FINISH -> apply calibrated ranges + save; resp[2]=number of keys calibrated
+ *   0x48 GET_FULLCAL   -> [2]=active, [3]=done count, [4..13]=10-byte done bitmask (scan indices)
+ *   0x50 LIVE_SET -> req[1]=first matrix idx, req[2]=count (<=20), req[3..]=count x RGB; RAM live frame (~1 s timeout)
+ *   0x54 GET_ADV -> req[1]=first scan idx, req[2]=count (<=8) -> count x 7 bytes {type,partner,mode,hold[3],time10ms}
+ *   0x55 SET_ADV -> req[1]=first, req[2]=count (<=8), req[3]=pad, req[4..]=count x 7 bytes (RAM only; 0x35 saves)
+ *   0x60 INJECT_KBD -> req[1]=mods, req[2..17]=16-byte usage bitmap (injected keys merged with physical)
+ *   0x61 INJECT_CONSUMER -> req[1..2]=consumer usage LE, req[3..4]=system usage LE
+ *   0x62 INJECT_MOUSE -> req[1]=buttons bitmask, req[2]=dx int8, req[3]=dy int8, req[4]=wheel int8
+ *   0x35 SAVE_SETTINGS -> write RAM settings to flash
+ *   0x36 RESET_SETTINGS -> stock defaults + save
+ *   0x37 RECALIBRATE -> restart resting baseline calibration
+ *   0xFD REBOOT     -> reset without setting boot flag
+ *   0xFE ENTER_BOOT -> set boot flag and reset -> native Upgrader
+ */
+#include <string.h>
+#include "ch32v30x.h"
+#include "ch32v30x_usbhs_device.h"
+#include "debug.h"
+#include "hid.h"
+#include "bootflag.h"
+#include "proto.h"
+#include "irq.h"
+#include "board.h"
+#include "sensor.h"
+#include "keys.h"
+#include "settings.h"
+#include "leds.h"
+#include "lighting.h"
+
+#define PROTO_REPORT_SIZE   64u
+#define PROTO_PING_LEN      56u
+
+static void send_resp( const uint8_t *resp )
+{
+    int i;
+    for( i = 0; i < 100; i++ )
+    {
+        if( hid_send( resp, PROTO_REPORT_SIZE ) == 0 )
+        {
+            return;
+        }
+        Delay_Us( 50 );
+    }
+}
+
+void proto_poll( void )
+{
+    uint8_t req[ PROTO_REPORT_SIZE ];
+    uint8_t resp[ PROTO_REPORT_SIZE ];
+    uint16_t len;
+    uint8_t cmd;
+    uint32_t mstatus;
+
+    mstatus = irq_save( );
+    len = hid_rx_len;
+    if( len > PROTO_REPORT_SIZE ) len = PROTO_REPORT_SIZE;
+    memcpy( req, hid_rx_dma, PROTO_REPORT_SIZE );
+    if( len < PROTO_REPORT_SIZE )
+    {
+        memset( req + len, 0, PROTO_REPORT_SIZE - len );
+    }
+    hid_rx_flag = 0;
+    irq_restore( mstatus );
+
+    memset( resp, 0, sizeof( resp ) );
+    cmd = req[ 0 ];
+    resp[ 0 ] = (uint8_t)( cmd | 0x80 );
+    resp[ 1 ] = 0;
+
+    switch( cmd )
+    {
+        case 0x01:                                  /* GET_INFO */
+        {
+            const char *s = BOARD_PROTO_INFO_PREFIX __DATE__ " " __TIME__ " bf=";
+            int k = 0;
+            while( s[ k ] && k < (int)( PROTO_REPORT_SIZE - 4u ) )
+            {
+                resp[ 2 + k ] = (uint8_t)s[ k ];
+                k++;
+            }
+            resp[ 2 + k ] = (uint8_t)( '0' + ( bootflag_get( ) & 1 ) );
+            break;
+        }
+        case 0x02:                                  /* PING / echo */
+        {
+            memcpy( resp + 2, req + 2, PROTO_PING_LEN );
+            break;
+        }
+        case 0x10:                                  /* READ_FLASH */
+        {
+            uint32_t addr = (uint32_t)req[ 1 ] | ( (uint32_t)req[ 2 ] << 8 ) |
+                            ( (uint32_t)req[ 3 ] << 16 ) | ( (uint32_t)req[ 4 ] << 24 );
+            uint8_t n = req[ 5 ];
+            uint8_t i;
+            if( n > BOARD_PROTO_READ_MAX ) n = (uint8_t)BOARD_PROTO_READ_MAX;
+            if( ( addr >= BOARD_FLASH_BASE && addr + n <= BOARD_FLASH_BASE + BOARD_FLASH_SIZE ) ||
+                ( addr >= BOARD_RAM_BASE && addr + n <= BOARD_RAM_BASE + BOARD_RAM_SIZE ) )
+            {
+                for( i = 0; i < n; i++ )
+                {
+                    resp[ 2 + i ] = *(volatile uint8_t *)( addr + i );
+                }
+            }
+            else
+            {
+                resp[ 1 ] = 2;
+            }
+            break;
+        }
+        case 0x20:                                  /* GET_SENSOR: filtered values */
+        case 0x21:                                  /* GET_RAW: latest raw samples */
+        {
+            uint8_t first = req[ 1 ];
+            uint8_t count = req[ 2 ];
+            uint8_t i;
+            if( count > BOARD_PROTO_SENSOR_MAX ) count = (uint8_t)BOARD_PROTO_SENSOR_MAX;
+            if( first >= SENSOR_KEYS )
+            {
+                resp[ 1 ] = 2;
+                break;
+            }
+            if( (unsigned)first + count > SENSOR_KEYS ) count = (uint8_t)( SENSOR_KEYS - first );
+            for( i = 0; i < count; i++ )
+            {
+                uint16_t v = ( cmd == 0x20 ) ? sensor_val[ first + i ] : sensor_raw[ first + i ];
+                resp[ 2 + 2 * i ] = (uint8_t)( v & 0xFF );
+                resp[ 3 + 2 * i ] = (uint8_t)( v >> 8 );
+            }
+            break;
+        }
+        case 0x23:                                  /* GET_KEYDEPTH: per-key depth (0..1600) */
+        case 0x24:                                  /* GET_KEYBASE: per-key boot baseline ADC value */
+        {
+            uint8_t first = req[ 1 ];
+            uint8_t count = req[ 2 ];
+            uint8_t i;
+            if( count > BOARD_PROTO_SENSOR_MAX ) count = (uint8_t)BOARD_PROTO_SENSOR_MAX;
+            if( first >= SENSOR_KEYS )
+            {
+                resp[ 1 ] = 2;
+                break;
+            }
+            if( (unsigned)first + count > SENSOR_KEYS ) count = (uint8_t)( SENSOR_KEYS - first );
+            for( i = 0; i < count; i++ )
+            {
+                uint16_t v = ( cmd == 0x23 ) ? keys_get_depth( first + i ) : keys_get_base( first + i );
+                resp[ 2 + 2 * i ] = (uint8_t)( v & 0xFF );
+                resp[ 3 + 2 * i ] = (uint8_t)( v >> 8 );
+            }
+            break;
+        }
+        case 0x22:                                  /* GET_SENSOR_DBG */
+        {
+            uint32_t d[ 12 ];
+            uint8_t i;
+            sensor_debug( d );
+            for( i = 0; i < 12; i++ )
+            {
+                resp[ 2 + 4 * i ] = (uint8_t)( d[ i ] & 0xFF );
+                resp[ 3 + 4 * i ] = (uint8_t)( ( d[ i ] >> 8 ) & 0xFF );
+                resp[ 4 + 4 * i ] = (uint8_t)( ( d[ i ] >> 16 ) & 0xFF );
+                resp[ 5 + 4 * i ] = (uint8_t)( ( d[ i ] >> 24 ) & 0xFF );
+            }
+            break;
+        }
+        case 0x30:                                  /* GET_KEYCFG: first, count -> count x {act,rel,range} u16 */
+        {
+            uint8_t first = req[ 1 ];
+            uint8_t count = req[ 2 ];
+            uint8_t i;
+            if( count > 10u ) count = 10u;
+            if( first >= SETTINGS_KEYS || (unsigned)first + count > SETTINGS_KEYS )
+            {
+                resp[ 1 ] = 2;
+                break;
+            }
+            for( i = 0; i < count; i++ )
+            {
+                uint16_t a = settings_act[ first + i ];
+                uint16_t r = settings_rel[ first + i ];
+                uint16_t g = settings_range[ first + i ];
+                uint8_t *p = &resp[ 2 + 6u * i ];
+                p[ 0 ] = (uint8_t)a; p[ 1 ] = (uint8_t)( a >> 8 );
+                p[ 2 ] = (uint8_t)r; p[ 3 ] = (uint8_t)( r >> 8 );
+                p[ 4 ] = (uint8_t)g; p[ 5 ] = (uint8_t)( g >> 8 );
+            }
+            break;
+        }
+        case 0x31:                                  /* SET_KEYCFG: first, count, count x {act,rel,range} */
+        {
+            uint8_t first = req[ 1 ];
+            uint8_t count = req[ 2 ];
+            uint8_t i;
+            if( count > 9u || first >= SETTINGS_KEYS || (unsigned)first + count > SETTINGS_KEYS )
+            {
+                resp[ 1 ] = 2;
+                break;
+            }
+            for( i = 0; i < count; i++ )
+            {
+                const uint8_t *p = &req[ 4 + 6u * i ];
+                uint16_t a = (uint16_t)( p[ 0 ] | ( p[ 1 ] << 8 ) );
+                uint16_t r = (uint16_t)( p[ 2 ] | ( p[ 3 ] << 8 ) );
+                uint16_t g = (uint16_t)( p[ 4 ] | ( p[ 5 ] << 8 ) );
+                if( g < 200u ) g = 200u;
+                if( r > a ) r = a;
+                settings_act[ first + i ] = a;
+                settings_rel[ first + i ] = r;
+                settings_range[ first + i ] = g;
+            }
+            break;
+        }
+        case 0x32:                                  /* GET_KEYMAP: layer, first, count -> count x 3 bytes */
+        {
+            uint8_t layer = req[ 1 ];
+            uint8_t first = req[ 2 ];
+            uint8_t count = req[ 3 ];
+            uint8_t i;
+            if( count > 20u ) count = 20u;
+            if( layer >= SETTINGS_LAYERS || first >= SETTINGS_KEYS || (unsigned)first + count > SETTINGS_KEYS )
+            {
+                resp[ 1 ] = 2;
+                break;
+            }
+            for( i = 0; i < count; i++ )
+            {
+                const uint8_t *a = settings_keymap[ layer ][ first + i ];
+                resp[ 2 + 3u * i ] = a[ 0 ];
+                resp[ 3 + 3u * i ] = a[ 1 ];
+                resp[ 4 + 3u * i ] = a[ 2 ];
+            }
+            break;
+        }
+        case 0x33:                                  /* SET_KEYMAP: layer, first, count, count x 3 bytes */
+        {
+            uint8_t layer = req[ 1 ];
+            uint8_t first = req[ 2 ];
+            uint8_t count = req[ 3 ];
+            uint8_t i;
+            if( count > 20u || layer >= SETTINGS_LAYERS || first >= SETTINGS_KEYS ||
+                (unsigned)first + count > SETTINGS_KEYS )
+            {
+                resp[ 1 ] = 2;
+                break;
+            }
+            for( i = 0; i < count; i++ )
+            {
+                uint8_t *a = settings_keymap[ layer ][ first + i ];
+                a[ 0 ] = req[ 4 + 3u * i ];
+                a[ 1 ] = req[ 5 + 3u * i ];
+                a[ 2 ] = req[ 6 + 3u * i ];
+            }
+            break;
+        }
+        case 0x38:                                  /* GET_KEYSTATE: flags + scan rate info */
+        {
+            resp[ 2 ] = keys_calibrated( ) ? 1 : 0;
+            resp[ 3 ] = settings_loaded_ok( ) ? 1 : 0;
+            resp[ 4 ] = (uint8_t)( sensor_scans & 0xFF );
+            resp[ 5 ] = (uint8_t)( ( sensor_scans >> 8 ) & 0xFF );
+            resp[ 6 ] = (uint8_t)( ( sensor_scans >> 16 ) & 0xFF );
+            resp[ 7 ] = (uint8_t)( ( sensor_scans >> 24 ) & 0xFF );
+            resp[ 8 ] = settings_sensor_mode;
+            resp[ 9 ] = (uint8_t)hid_kbd_leds;
+            break;
+        }
+        case 0x3B:                                  /* GET_LEDSTATS: frames u32, i2c errors u32 */
+        {
+            uint32_t f = leds_frames_sent( );
+            uint32_t e = leds_error_count( );
+            resp[ 2 ] = (uint8_t)( f & 0xFF );
+            resp[ 3 ] = (uint8_t)( ( f >> 8 ) & 0xFF );
+            resp[ 4 ] = (uint8_t)( ( f >> 16 ) & 0xFF );
+            resp[ 5 ] = (uint8_t)( ( f >> 24 ) & 0xFF );
+            resp[ 6 ] = (uint8_t)( e & 0xFF );
+            resp[ 7 ] = (uint8_t)( ( e >> 8 ) & 0xFF );
+            resp[ 8 ] = (uint8_t)( ( e >> 16 ) & 0xFF );
+            resp[ 9 ] = (uint8_t)( ( e >> 24 ) & 0xFF );
+            break;
+        }
+        case 0x39:                                  /* GET_SENSOR_MODE: 0=precise,1=balanced,2=quiet */
+        {
+            resp[ 2 ] = settings_sensor_mode;
+            break;
+        }
+        case 0x3A:                                  /* SET_SENSOR_MODE: req[1]=mode (RAM only; 0x35 saves) */
+        {
+            uint8_t mode = req[ 1 ];
+            if( mode > 2u )
+            {
+                resp[ 1 ] = 2;
+                break;
+            }
+            settings_sensor_mode = mode;
+            keys_reset_state( );
+            break;
+        }
+        case 0x40:                                  /* GET_LIGHTING */
+        {
+            resp[ 2 ] = settings_light_effect;
+            resp[ 3 ] = settings_light_brightness;
+            resp[ 4 ] = settings_light_speed;
+            resp[ 5 ] = settings_light_c1[ 0 ];
+            resp[ 6 ] = settings_light_c1[ 1 ];
+            resp[ 7 ] = settings_light_c1[ 2 ];
+            resp[ 8 ] = settings_light_c2[ 0 ];
+            resp[ 9 ] = settings_light_c2[ 1 ];
+            resp[ 10 ] = settings_light_c2[ 2 ];
+            resp[ 11 ] = (uint8_t)SETTINGS_LIGHT_EFFECTS;
+            break;
+        }
+        case 0x41:                                  /* SET_LIGHTING (RAM; deferred save by lighting_tick) */
+        {
+            if( req[ 1 ] >= (uint8_t)SETTINGS_LIGHT_EFFECTS ) { resp[ 1 ] = 4; break; }
+            if( req[ 2 ] > 100u || req[ 3 ] > 100u ) { resp[ 1 ] = 4; break; }
+            settings_light_effect = req[ 1 ];
+            settings_light_brightness = req[ 2 ];
+            settings_light_speed = req[ 3 ];
+            settings_light_c1[ 0 ] = req[ 4 ];
+            settings_light_c1[ 1 ] = req[ 5 ];
+            settings_light_c1[ 2 ] = req[ 6 ];
+            settings_light_c2[ 0 ] = req[ 7 ];
+            settings_light_c2[ 1 ] = req[ 8 ];
+            settings_light_c2[ 2 ] = req[ 9 ];
+            lighting_notify_changed( );
+            break;
+        }
+        case 0x42:                                  /* GET_LIGHT_PERKEY: [first,count] -> count x RGB */
+        {
+            uint8_t first = req[ 1 ];
+            uint8_t count = req[ 2 ];
+            uint8_t i;
+            if( first >= (uint8_t)SETTINGS_KEYS ) { resp[ 1 ] = 4; break; }
+            if( count > 20u ) count = 20u;
+            if( (uint16_t)first + count > SETTINGS_KEYS ) count = (uint8_t)( SETTINGS_KEYS - first );
+            for( i = 0; i < count; i++ )
+            {
+                resp[ 2 + 3u * i ] = settings_light_perkey[ first + i ][ 0 ];
+                resp[ 3 + 3u * i ] = settings_light_perkey[ first + i ][ 1 ];
+                resp[ 4 + 3u * i ] = settings_light_perkey[ first + i ][ 2 ];
+            }
+            break;
+        }
+        case 0x43:                                  /* SET_LIGHT_PERKEY: [first,count,pad, count x RGB] */
+        {
+            uint8_t first = req[ 1 ];
+            uint8_t count = req[ 2 ];
+            uint8_t i;
+            if( first >= (uint8_t)SETTINGS_KEYS ) { resp[ 1 ] = 4; break; }
+            if( count > 20u ) { resp[ 1 ] = 4; break; }
+            if( (uint16_t)first + count > SETTINGS_KEYS ) { resp[ 1 ] = 4; break; }
+            for( i = 0; i < count; i++ )
+            {
+                settings_light_perkey[ first + i ][ 0 ] = req[ 4 + 3u * i ];
+                settings_light_perkey[ first + i ][ 1 ] = req[ 5 + 3u * i ];
+                settings_light_perkey[ first + i ][ 2 ] = req[ 6 + 3u * i ];
+            }
+            lighting_notify_changed( );
+            break;
+        }
+        case 0x44:                                  /* GET_TRIGGER: [first,count] -> count x 5 bytes */
+        {
+            uint8_t first = req[ 1 ];
+            uint8_t count = req[ 2 ];
+            uint8_t i;
+            if( first >= (uint8_t)SETTINGS_KEYS ) { resp[ 1 ] = 4; break; }
+            if( count > 12u ) count = 12u;
+            if( (uint16_t)first + count > SETTINGS_KEYS ) count = (uint8_t)( SETTINGS_KEYS - first );
+            for( i = 0; i < count; i++ )
+            {
+                uint8_t k = (uint8_t)( first + i );
+                resp[ 2 + 5u * i ] = settings_key_mode[ k ];
+                resp[ 3 + 5u * i ] = settings_rt_down[ k ];
+                resp[ 4 + 5u * i ] = settings_rt_up[ k ];
+                resp[ 5 + 5u * i ] = settings_dz_top[ k ];
+                resp[ 6 + 5u * i ] = settings_dz_bottom[ k ];
+            }
+            break;
+        }
+        case 0x45:                                  /* SET_TRIGGER: [first,count,pad, count x 5 bytes] */
+        {
+            uint8_t first = req[ 1 ];
+            uint8_t count = req[ 2 ];
+            uint8_t i;
+            if( first >= (uint8_t)SETTINGS_KEYS ) { resp[ 1 ] = 4; break; }
+            if( count < 1u || count > 12u ) { resp[ 1 ] = 4; break; }
+            if( (uint16_t)first + count > SETTINGS_KEYS ) { resp[ 1 ] = 4; break; }
+            for( i = 0; i < count; i++ )
+            {
+                uint8_t mode = req[ 4 + 5u * i ];
+                uint8_t rtd = req[ 5 + 5u * i ];
+                uint8_t rtu = req[ 6 + 5u * i ];
+                if( mode > 2u || rtd < 1u || rtu < 1u ) { resp[ 1 ] = 4; break; }
+            }
+            if( resp[ 1 ] != 0 ) break;
+            for( i = 0; i < count; i++ )
+            {
+                uint8_t k = (uint8_t)( first + i );
+                settings_key_mode[ k ] = req[ 4 + 5u * i ];
+                settings_rt_down[ k ] = req[ 5 + 5u * i ];
+                settings_rt_up[ k ] = req[ 6 + 5u * i ];
+                settings_dz_top[ k ] = req[ 7 + 5u * i ];
+                settings_dz_bottom[ k ] = req[ 8 + 5u * i ];
+            }
+            break;
+        }
+        case 0x46:                                  /* FULLCAL_START */
+        {
+            keys_full_cal_start( );
+            break;
+        }
+        case 0x47:                                  /* FULLCAL_FINISH: apply + save */
+        {
+            int n = keys_full_cal_finish( );
+            if( settings_save( ) != 0 )
+            {
+                resp[ 1 ] = 3;
+            }
+            else
+            {
+                resp[ 2 ] = (uint8_t)n;
+            }
+            break;
+        }
+        case 0x48:                                  /* GET_FULLCAL */
+        {
+            uint8_t mask[ 10 ];
+            keys_full_cal_mask( mask );
+            resp[ 2 ] = (uint8_t)( keys_full_cal_active( ) ? 1 : 0 );
+            resp[ 3 ] = (uint8_t)keys_full_cal_count( );
+            memcpy( resp + 4, mask, 10 );
+            break;
+        }
+        case 0x50:                                  /* LIVE_SET: host live colours chunk */
+        {
+            uint8_t first = req[ 1 ];
+            uint8_t count = req[ 2 ];
+            if( first >= (uint8_t)SETTINGS_KEYS || count == 0 || count > 20u ||
+                (uint16_t)first + count > SETTINGS_KEYS )
+            {
+                resp[ 1 ] = 4;
+                break;
+            }
+            lighting_live_set( first, count, req + 3 );
+            break;
+        }
+        case 0x54:                                  /* GET_ADV */
+        {
+            uint8_t first = req[ 1 ];
+            uint8_t count = req[ 2 ];
+            uint8_t i;
+            if( first >= (uint8_t)SETTINGS_KEYS ) { resp[ 1 ] = 4; break; }
+            if( count > 8u ) count = 8u;
+            if( (uint16_t)first + count > SETTINGS_KEYS ) count = (uint8_t)( SETTINGS_KEYS - first );
+            for( i = 0; i < count; i++ )
+            {
+                uint8_t k = (uint8_t)( first + i );
+                uint8_t *p = resp + 2 + 7u * i;
+                p[ 0 ] = settings_adv_type[ k ];
+                p[ 1 ] = settings_adv_partner[ k ];
+                p[ 2 ] = settings_adv_mode[ k ];
+                p[ 3 ] = settings_adv_hold[ k ][ 0 ];
+                p[ 4 ] = settings_adv_hold[ k ][ 1 ];
+                p[ 5 ] = settings_adv_hold[ k ][ 2 ];
+                p[ 6 ] = settings_adv_time[ k ];
+            }
+            break;
+        }
+        case 0x55:                                  /* SET_ADV */
+        {
+            uint8_t first = req[ 1 ];
+            uint8_t count = req[ 2 ];
+            uint8_t i;
+            if( first >= (uint8_t)SETTINGS_KEYS ) { resp[ 1 ] = 4; break; }
+            if( count < 1u || count > 8u ) { resp[ 1 ] = 4; break; }
+            if( (uint16_t)first + count > SETTINGS_KEYS ) { resp[ 1 ] = 4; break; }
+            for( i = 0; i < count; i++ )
+            {
+                const uint8_t *p = req + 4 + 7u * i;
+                if( p[ 0 ] > SETTINGS_ADV_SOCD || p[ 2 ] > 2u || p[ 6 ] == 0u ) { resp[ 1 ] = 4; break; }
+                if( p[ 1 ] >= (uint8_t)SETTINGS_KEYS && p[ 1 ] != 0xFFu ) { resp[ 1 ] = 4; break; }
+                if( p[ 1 ] == first + i ) { resp[ 1 ] = 4; break; }
+            }
+            if( resp[ 1 ] != 0 ) break;
+            for( i = 0; i < count; i++ )
+            {
+                uint8_t k = (uint8_t)( first + i );
+                const uint8_t *p = req + 4 + 7u * i;
+                settings_adv_type[ k ] = p[ 0 ];
+                settings_adv_partner[ k ] = p[ 1 ];
+                settings_adv_mode[ k ] = p[ 2 ];
+                settings_adv_hold[ k ][ 0 ] = p[ 3 ];
+                settings_adv_hold[ k ][ 1 ] = p[ 4 ];
+                settings_adv_hold[ k ][ 2 ] = p[ 5 ];
+                settings_adv_time[ k ] = p[ 6 ];
+            }
+            break;
+        }
+        case 0x60:                                  /* INJECT_KBD: full injected keyboard state */
+        {
+            keys_inject_kbd( req[ 1 ], req + 2 );
+            break;
+        }
+        case 0x61:                                  /* INJECT_CONSUMER / SYSTEM */
+        {
+            uint16_t c = (uint16_t)( req[ 1 ] | ( req[ 2 ] << 8 ) );
+            uint16_t s = (uint16_t)( req[ 3 ] | ( req[ 4 ] << 8 ) );
+            keys_inject_consumer( c, s );
+            break;
+        }
+        case 0x62:                                  /* INJECT_MOUSE */
+        {
+            keys_inject_mouse( req[ 1 ], (int8_t)req[ 2 ], (int8_t)req[ 3 ], (int8_t)req[ 4 ] );
+            break;
+        }
+        case 0x35:                                  /* SAVE_SETTINGS */
+        {
+            if( settings_save( ) != 0 ) resp[ 1 ] = 3;
+            break;
+        }
+        case 0x36:                                  /* RESET_SETTINGS: stock defaults + save */
+        {
+            settings_defaults( );
+            keys_reset_state( );
+            if( settings_save( ) != 0 ) resp[ 1 ] = 3;
+            break;
+        }
+        case 0x37:                                  /* RECALIBRATE: restart baseline calibration */
+        {
+            keys_recalibrate( );
+            break;
+        }
+        case 0xFD:                                  /* REBOOT */
+        {
+            send_resp( resp );
+            Delay_Ms( 20 );
+            pfic_system_reset( );
+            break;
+        }
+        case 0xFE:                                  /* ENTER_BOOT -> native Upgrader */
+        {
+            send_resp( resp );
+            Delay_Ms( 20 );
+            bootflag_write_bit0( 1 );
+            Delay_Ms( 5 );
+            pfic_system_reset( );
+            break;
+        }
+        default:
+        {
+            resp[ 1 ] = 1;                          /* unknown command */
+            break;
+        }
+    }
+    send_resp( resp );
+}

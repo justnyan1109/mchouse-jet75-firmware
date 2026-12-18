@@ -1,0 +1,566 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>cfgd — конфигуратор устройства</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="logo">cfgd</span>
+      <div>
+        <h1 id="profile-name">Загрузка…</h1>
+        <div id="profile-desc" class="muted small"></div>
+      </div>
+    </div>
+    <div class="status-wrap">
+      <span id="state-badge" class="badge badge-unknown">проверка…</span>
+      <span id="server-ver" class="muted small"></span>
+    </div>
+  </header>
+
+  <nav id="tabs" class="tabs"></nav>
+
+  <main>
+    <!-- ======================= OVERVIEW ======================= -->
+    <section id="page-overview" class="page" hidden>
+      <div class="grid">
+        <div class="card">
+          <h2>Устройство</h2>
+          <dl class="kv">
+            <dt>Профиль</dt><dd id="ov-profile">—</dd>
+            <dt>Состояние</dt><dd id="ov-state">—</dd>
+            <dt>USB</dt><dd id="ov-usb">—</dd>
+            <dt>GET_INFO</dt><dd id="ov-info" class="mono">—</dd>
+            <dt>Trial-флаг</dt><dd id="ov-bf">—</dd>
+          </dl>
+          <div class="row wrap">
+            <button id="btn-refresh">Обновить</button>
+            <button id="btn-ping" class="primary">PING</button>
+            <button id="btn-reboot" class="warn">Перезагрузить</button>
+            <button id="btn-enterboot" class="danger">Войти в загрузчик</button>
+          </div>
+          <p class="muted small">
+            В режиме Upgrader (0x211B) прошивка восстанавливается штатным
+            <code>glw_flash.py</code>: сток V1.16 или наш образ.
+          </p>
+        </div>
+
+        <div class="card">
+          <h2>Чтение памяти</h2>
+          <div class="row wrap">
+            <label>Адрес <input id="mem-addr" class="mono" value="0x08005000" size="12"></label>
+            <label>Длина <input id="mem-len" type="number" min="1" max="48" value="16" style="width:5em"></label>
+            <button id="btn-read" class="primary">Читать</button>
+          </div>
+          <div id="mem-presets" class="row wrap"></div>
+          <pre id="mem-out" class="dump">—</pre>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>API для мини-скриптов</h2>
+        <p class="muted small">Локальный JSON API (base URL <span id="api-base" class="mono"></span>):</p>
+        <pre id="api-examples" class="dump"></pre>
+      </div>
+    </section>
+
+    <!-- ======================= KEYS (live monitor + per-key config) ======================= -->
+    <section id="page-keys" class="page" hidden>
+      <div class="card">
+        <div class="row wrap">
+          <button id="btn-calibrate" class="primary">Калибровать покой</button>
+          <button id="btn-calibrate-full" class="warn">Калибровать полный ход</button>
+          <button id="btn-reset-settings" class="danger">Сбросить настройки</button>
+          <button id="btn-keys-refresh">Обновить</button>
+          <span id="keys-info" class="muted small"></span>
+        </div>
+        <div class="row wrap">
+          <span class="muted">Точность/фильтр:</span>
+          <div id="mode-btns" class="row wrap" style="margin-top:0"></div>
+          <span id="mode-desc" class="muted small"></span>
+        </div>
+        <p class="muted small">
+          Кликните по клавише, чтобы настроить её пороги (в единицах 1/400 мм: 1600 = полный ход 4 мм).
+          Показания датчиков обновляются в реальном времени. При калибровке не нажимайте клавиши.
+        </p>
+      </div>
+
+      <div id="fullcal-banner" class="card fullcal-banner" hidden>
+        <h2>Калибровка полного хода (0 → 1600)</h2>
+        <p class="small">Нажмите каждую клавишу <b>до упора</b> и полностью отпустите — <b>по 2 раза</b>.
+          Пока идёт калибровка, ввод с клавиатуры отключён. Готовые клавиши отмечаются <span class="calbadge">✓</span>.
+          Клавиши, которые вы не нажимали, сохранят текущее значение range.</p>
+        <div class="row wrap">
+          <div class="bar big" style="flex:1;min-width:220px"><div id="fullcal-bar" class="bar-fill ok"></div></div>
+          <span id="fullcal-progress" class="mono">0 / 80</span>
+          <button id="btn-fullcal-finish" class="primary">Завершить и сохранить</button>
+        </div>
+      </div>
+
+      <div class="keys-layout">
+        <div class="card keys-card">
+          <h2>Клавиатура (физическое расположение)</h2>
+          <div class="kb-scroll"><div id="keys-grid" class="keys-grid"></div></div>
+        </div>
+
+        <div class="card key-editor" id="keys-editor">
+          <h2>Настройка клавиши</h2>
+          <div id="ke-empty" class="muted small">Выберите клавишу в матрице.</div>
+          <div id="ke-body" hidden>
+            <div class="ke-head">
+              <span id="ke-title" class="ke-title">—</span>
+              <span id="ke-live" class="muted small mono">—</span>
+            </div>
+            <div class="bar big"><div id="ke-bar" class="bar-fill"></div></div>
+            <label class="field">Точка срабатывания (act)
+              <input id="ke-act-n" type="number" min="20" max="1600" step="10">
+              <input id="ke-act-r" type="range" min="20" max="1600" step="10">
+            </label>
+            <label class="field">Точка отпускания (rel)
+              <input id="ke-rel-n" type="number" min="0" max="1600" step="5">
+              <input id="ke-rel-r" type="range" min="0" max="1600" step="5">
+            </label>
+            <label class="field">Диапазон/чувствительность (range)
+              <input id="ke-range-n" type="number" min="200" max="4000" step="10">
+              <input id="ke-range-r" type="range" min="200" max="4000" step="10">
+            </label>
+            <p class="muted small">Меньше act — раньше срабатывание. rel должен быть меньше act.
+              range — деление шкалы: меньше range = выше чувствительность.</p>
+
+            <div class="ke-rt">
+              <label class="field">Режим срабатывания
+                <select id="ke-mode">
+                  <option value="0">Обычный (порог act / отпускание rel)</option>
+                  <option value="1">Rapid Trigger (старт по act, сброс по RT-отпусканию)</option>
+                  <option value="2">Непрерывный Rapid Trigger (нажатие и отпускание по дистанции)</option>
+                </select>
+              </label>
+              <div class="ke-rt-grid">
+                <label class="field">RT нажатие, мм
+                  <input id="ke-rt-down-n" type="number" min="0.05" max="2.55" step="0.05">
+                  <input id="ke-rt-down-r" type="range" min="5" max="255" step="5">
+                </label>
+                <label class="field">RT отпускание, мм
+                  <input id="ke-rt-up-n" type="number" min="0.05" max="2.55" step="0.05">
+                  <input id="ke-rt-up-r" type="range" min="5" max="255" step="5">
+                </label>
+                <label class="field">Мёртвая зона сверху, мм
+                  <input id="ke-dz-top-n" type="number" min="0" max="2.55" step="0.05">
+                  <input id="ke-dz-top-r" type="range" min="0" max="255" step="5">
+                </label>
+                <label class="field">Мёртвая зона снизу, мм
+                  <input id="ke-dz-bot-n" type="number" min="0" max="2.55" step="0.05">
+                  <input id="ke-dz-bot-r" type="range" min="0" max="255" step="5">
+                </label>
+              </div>
+              <p class="muted small"><b>Rapid Trigger</b>: клавиша сбрасывается, как только вы отпустили её на RT-отпускание
+                от самой глубокой точки; повторное нажатие срабатывает при подъёме на RT-нажатие (режим 1 — от act при полном отпускании,
+                режим 2 — непрерывно, без привязки к act). Мёртвая зона сверху игнорирует касания у самого верха, снизу — добавляет
+                запас у дна. Значения RT и мёртвых зон — в миллиметрах (0.01 мм в протоколе).</p>
+            </div>
+
+            <div class="ke-adv">
+              <label class="field">Дополнительная функция клавиши
+                <select id="ke-adv-type">
+                  <option value="0">Нет</option>
+                  <option value="1">Toggle — залипание (нажал — держится, ещё раз — отпустилось)</option>
+                  <option value="2">Mod-Tap — tap: обычное действие, hold: другое действие</option>
+                  <option value="3">SOCD / Snap Tap — пара клавиш</option>
+                </select>
+              </label>
+              <div id="ke-adv-modtap" hidden>
+                <div class="muted small" style="margin:6px 0 2px">Удерживаемая клавиша (hold):</div>
+                <div id="ke-adv-hold-mods" class="mods"></div>
+                <label class="field">Клавиша удержания (HID usage)
+                  <select id="ke-adv-hold-usage"></select>
+                </label>
+                <label class="field">Порог удержания, мс
+                  <input id="ke-adv-time" type="number" min="20" max="2000" step="10">
+                </label>
+                <p class="muted small">Короткое нажатие (быстрее порога) отправит обычное действие клавиши;
+                  удержание дольше порога — выбранную здесь клавишу/модификатор до отпускания.</p>
+              </div>
+              <div id="ke-adv-socd" hidden>
+                <div class="ke-rt-grid">
+                  <label class="field">Парная клавиша
+                    <select id="ke-adv-partner"></select>
+                  </label>
+                  <label class="field">Режим SOCD
+                    <select id="ke-adv-mode">
+                      <option value="0">Последнее нажатие (Snap Tap)</option>
+                      <option value="1">Отмена обоих (оба отпущены)</option>
+                      <option value="2">Приоритет этой клавиши</option>
+                    </select>
+                  </label>
+                </div>
+                <p class="muted small">Snap Tap: при одновременном нажатии пары активна только последняя нажатая клавиша.
+                  Для режимов «последнее нажатие» и «отмена обоих» вторая клавиша пары настраивается автоматически.</p>
+              </div>
+            </div>
+
+            <div class="row wrap">
+              <button id="ke-apply" class="primary">Применить и сохранить</button>
+              <button id="ke-default">Стоковые значения</button>
+              <button id="ke-rt-default" class="small">RT по умолчанию (0.30 мм)</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================= KEYMAP ======================= -->
+    <section id="page-keymap" class="page" hidden>
+      <div class="card">
+        <div class="row wrap">
+          <span class="muted">Слой:</span>
+          <div id="layer-tabs" class="row wrap" style="margin-top:0"></div>
+          <button id="btn-keymap-refresh">Обновить</button>
+          <button id="btn-keymap-reset" class="danger">Сбросить всё</button>
+        </div>
+        <p class="muted small">
+          Кликните по клавише, чтобы изменить её действие на выбранном слое. «—» на верхнем слое =
+          прозрачная клавиша (сработает действие базового слоя 0). «Захватить с клавиатуры» —
+          нажмите любую физическую клавишу, и её действие со слоя 0 будет скопировано сюда.
+        </p>
+      </div>
+
+      <div class="keys-layout">
+        <div class="card keys-card">
+          <h2 id="km-title">Раскладка</h2>
+          <div class="kb-scroll"><div id="km-grid" class="keys-grid"></div></div>
+        </div>
+
+        <div class="card key-editor" id="km-editor">
+          <h2>Действие клавиши</h2>
+          <div id="km-empty" class="muted small">Выберите клавишу в раскладке.</div>
+          <div id="km-body" hidden>
+            <div class="ke-head">
+              <span id="km-key-title" class="ke-title">—</span>
+            </div>
+            <div id="km-key-sub" class="muted small" style="margin-bottom:8px"></div>
+            <label class="field">Тип
+              <select id="km-type">
+                <option value="10">Клавиша клавиатуры (HID)</option>
+                <option value="30">Медиа-клавиша (Consumer)</option>
+                <option value="40">Системная (System: Power/Sleep/Wake)</option>
+                <option value="f0">Fn (удерживать слой)</option>
+                <option value="none">Нет / прозрачная (0x10,0,0)</option>
+              </select>
+            </label>
+
+            <div id="km-kbd-box">
+              <div class="muted small" style="margin:6px 0 2px">Модификаторы:</div>
+              <div id="km-mods" class="mods"></div>
+              <label class="field">Код клавиши (HID usage)
+                <select id="km-usage"></select>
+              </label>
+              <div class="muted small mono" id="km-kbd-preview">—</div>
+            </div>
+
+            <div id="km-media-box" hidden>
+              <label class="field">Медиа-клавиша (Consumer Page)
+                <select id="km-media"></select>
+              </label>
+              <div class="muted small mono" id="km-media-preview">—</div>
+            </div>
+
+            <div id="km-sys-box" hidden>
+              <label class="field">Системное действие
+                <select id="km-system">
+                  <option value="129">Power (выключение)</option>
+                  <option value="130">Sleep (сон)</option>
+                  <option value="131">Wake (пробуждение)</option>
+                </select>
+              </label>
+            </div>
+
+            <div id="km-fn-box" hidden>
+              <label class="field">Слой, включаемый удержанием Fn
+                <select id="km-fn-layer">
+                  <option value="1">Слой 1</option>
+                  <option value="2">Слой 2</option>
+                  <option value="3">Слой 3</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="row wrap">
+              <button id="km-apply" class="primary">Применить и сохранить</button>
+              <button id="km-capture">Захватить с клавиатуры</button>
+              <button id="km-combo">Ввести комбинацию</button>
+            </div>
+            <div id="km-capture-hint" class="muted small" hidden>Нажмите и отпустите нужную клавишу на клавиатуре…</div>
+            <div id="km-combo-hint" class="muted small" hidden>Захват комбинации: нажмите нужные клавиши и <b>отпустите все</b> — комбинация
+              применится только после отпускания всех нажатых клавиш. Esc — отмена.</div>
+            <div class="muted small">«Ввести комбинацию» работает прямо в этом окне: модификаторы + клавиша (включая медиа-клавиши),
+              поддерживаются даже сочетания вроде Ctrl+W или F5 — окно не реагирует на них как браузер.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================= LIGHTING ======================= -->
+    <section id="page-lighting" class="page" hidden>
+      <div class="card">
+        <div class="row wrap">
+          <label class="lt-inline">Эффект
+            <select id="lt-effect"></select>
+          </label>
+          <button id="btn-light-refresh">Обновить</button>
+          <span id="lt-info" class="muted small"></span>
+        </div>
+        <div class="row wrap">
+          <label class="lt-inline">Яркость
+            <input id="lt-bright-r" type="range" min="0" max="100" step="1">
+            <input id="lt-bright-n" type="number" min="0" max="100" step="1">
+          </label>
+          <label class="lt-inline">Скорость
+            <input id="lt-speed-r" type="range" min="0" max="100" step="1">
+            <input id="lt-speed-n" type="number" min="0" max="100" step="1">
+          </label>
+        </div>
+        <div class="row wrap">
+          <label class="lt-inline">Базовый цвет
+            <input id="lt-c1" type="color">
+            <span id="lt-c1-hex" class="mono small muted"></span>
+          </label>
+          <label class="lt-inline">Активный цвет
+            <input id="lt-c2" type="color">
+            <span id="lt-c2-hex" class="mono small muted"></span>
+          </label>
+          <span id="lt-effect-desc" class="muted small"></span>
+        </div>
+        <div class="row wrap">
+          <span class="muted">Палитры:</span>
+          <div id="lt-presets" class="row wrap" style="margin-top:0"></div>
+        </div>
+        <p class="muted small">Настройки подсветки сохраняются во flash автоматически через ~0.5 с после изменения.
+          Базовый/активный цвета используются эффектами «Отклик на нажатие», «Дыхание», «Градиент» и «Радужная волна» (для вспышек осветления).</p>
+      </div>
+
+      <div class="keys-layout">
+        <div class="card keys-card">
+          <h2>Раскладка — цвета клавиш</h2>
+          <div class="kb-scroll"><div id="lt-grid" class="keys-grid"></div></div>
+          <p class="muted small">Кликните по клавише, чтобы задать её цвет для эффекта «Статическая раскладка».
+            Нажатые клавиши подсвечиваются зелёной рамкой. Цветные полоски внизу клавиш показывают сохранённые per-key цвета.</p>
+        </div>
+
+        <div class="card key-editor" id="lt-editor">
+          <h2>Цвет клавиши</h2>
+          <div id="lt-key-empty" class="muted small">Выберите клавишу на раскладке.</div>
+          <div id="lt-key-body" hidden>
+            <div class="ke-head">
+              <span id="lt-key-title" class="ke-title">—</span>
+              <span id="lt-key-live" class="muted small mono"></span>
+            </div>
+            <div class="row wrap">
+              <input id="lt-key-color" type="color">
+              <span id="lt-key-hex" class="mono"></span>
+              <button id="lt-key-apply" class="primary">Применить к клавише</button>
+            </div>
+            <div class="row wrap">
+              <button id="lt-fill-btn">Залить все клавиши этим цветом</button>
+              <button id="lt-key-default">Цвет по умолчанию (градиент)</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================= LUA SCRIPTS ======================= -->
+    <section id="page-scripts" class="page" hidden>
+      <div class="card">
+        <div class="row wrap">
+          <label class="lt-inline">Скрипт
+            <select id="sc-list"></select>
+          </label>
+          <button id="sc-refresh">Обновить</button>
+          <button id="sc-run" class="primary">Запустить</button>
+          <button id="sc-stop" class="danger">Остановить</button>
+          <button id="sc-save">Сохранить</button>
+          <span id="sc-status" class="muted small"></span>
+        </div>
+        <div id="sc-params" class="row wrap"></div>
+        <p class="muted small">Lua 5.4 эффект выполняется на ПК ~25 кадров/с и отправляет live-цвета на клавиатуру (RAM, без записи во flash;
+          при остановке через ~1 с возвращается встроенный эффект). В скрипте определите <code>frame(ctx)</code>:
+          <code>ctx.set(index,r,g,b)</code>, <code>ctx.fill(r,g,b)</code>, <code>ctx.get(index)</code>;
+          <code>ctx.keys</code> (index, scan, name, x, y, w, depth, pressed), <code>ctx.pressed</code>, <code>ctx.released</code>,
+          <code>ctx.t</code>, <code>ctx.dt</code>, <code>ctx.param</code>; хелперы <code>hsv()</code>, <code>mix()</code>, <code>clamp()</code>.
+          Индексы <code>index</code> — матричные (как в подсветке/раскладке).</p>
+      </div>
+      <div class="card">
+        <div class="row wrap">
+          <label class="lt-inline">Имя файла <input id="sc-name" class="mono" size="26" placeholder="my_effect"></label>
+          <button id="sc-new" class="small">Новый скрипт</button>
+          <span id="sc-info" class="muted small"></span>
+        </div>
+        <textarea id="sc-source" class="script-editor" spellcheck="false"></textarea>
+      </div>
+    </section>
+
+    <!-- ======================= MOUSE (MCHOSE A7 Ultra) ======================= -->
+    <section id="page-mouse" class="page" hidden>
+      <div class="card">
+        <div class="row wrap" style="justify-content:space-between;margin-top:0">
+          <h2 style="margin:0">MCHOSE A7 Ultra <span id="mouse-badge" class="badge badge-unknown">проверка…</span></h2>
+          <button id="mouse-refresh">Обновить</button>
+        </div>
+        <div id="mouse-offline" class="muted small" hidden>
+          Мышь не найдена. Подключите A7 Ultra по USB (PID 0x0011) или через 2.4G-приёмник (0x1020 / 0x1021) —
+          VID 0x5253. Настройки клавиатуры и Lua-скрипты продолжают работать.
+        </div>
+        <div id="mouse-online" hidden>
+          <dl class="kv mouse-kv">
+            <dt>Подключение</dt><dd id="mouse-conn">—</dd>
+            <dt>Прошивка мыши</dt><dd id="mouse-fw" class="mono">—</dd>
+            <dt>Батарея</dt><dd id="mouse-batt">—</dd>
+            <dt>Активный профиль</dt><dd id="mouse-active-prof">—</dd>
+          </dl>
+          <div class="muted small">Панель меняет настройки и записывает встроенные макросы штатными командами мыши (без перепрошивки, всё обратимо).</div>
+        </div>
+      </div>
+
+      <div id="mouse-settings" hidden>
+        <div class="card">
+          <h2>Профили в памяти мыши</h2>
+          <p class="muted small">Три встроенных профиля. Переключение профиля меняет все настройки мыши (DPI, частоту опроса, кнопки, LOD и т.д.).</p>
+          <div id="mouse-profiles" class="mouse-profiles"></div>
+        </div>
+
+        <div class="grid">
+          <div class="card">
+            <h2>DPI</h2>
+            <div class="row wrap" style="margin-top:0">
+              <label class="lt-inline">Активная ступень <select id="mdpi-index"></select></label>
+              <label class="lt-inline">Ступеней <select id="mdpi-count"></select></label>
+            </div>
+            <div id="mdpi-rows" class="mdpi-rows"></div>
+            <div class="row wrap">
+              <button id="mdpi-apply" class="primary">Сохранить DPI</button>
+              <span class="muted small">200–42000 DPI; X и Y можно задать раздельно</span>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>Сенсор и производительность</h2>
+            <div class="mperf-row"><span>Частота опроса</span><select id="mperf-rate"></select></div>
+            <div class="mperf-row"><span>Высота отрыва (LOD)</span>
+              <select id="mperf-lod"><option value="0">0.7 мм</option><option value="1">1 мм</option><option value="2">2 мм</option></select>
+            </div>
+            <div class="mperf-row"><span>Игровой режим</span>
+              <select id="mperf-game">
+                <option value="1">Режим производительности</option>
+                <option value="2">Игровой режим</option>
+                <option value="3">Суперрежим</option>
+              </select>
+            </div>
+            <div class="mperf-row"><span>Debounce (антидребезг)</span>
+              <span class="mperf-inline"><input id="mperf-deb-r" type="range" min="0" max="20" step="1"><input id="mperf-deb-n" type="number" min="0" max="20" step="1"><span class="muted small">мс</span></span>
+            </div>
+            <div class="mperf-row"><span>Сон</span>
+              <span class="mperf-inline"><input id="mperf-sleep-r" type="range" min="0" max="60" step="1"><input id="mperf-sleep-n" type="number" min="0" max="60" step="1"><span class="muted small">мин (0 = никогда)</span></span>
+            </div>
+            <div class="mperf-toggles">
+              <label><input type="checkbox" id="mperf-ripple"> Ripple Control</label>
+              <label><input type="checkbox" id="mperf-angle"> Angle Snap (коррекция угла)</label>
+              <label><input type="checkbox" id="mperf-msync"> Motion Sync</label>
+            </div>
+            <div class="muted small" style="margin-top:8px">Поворот сенсора (настроен в прошивке): <span id="mperf-rot">—</span></div>
+            <div class="row wrap">
+              <button id="mperf-apply" class="primary">Применить</button>
+              <span id="mperf-info" class="muted small"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Кнопки мыши</h2>
+          <p class="muted small">Переназначение кнопок. Для «Клавиша клавиатуры» нажмите «Захватить» и нажмите нужную клавишу (можно с удержанием Ctrl / Shift / Alt / Win); Esc отменяет захват.</p>
+          <div id="mbtn-rows" class="mbtn-rows"></div>
+        </div>
+
+        <div class="card">
+          <h2>Макросы и автокликер</h2>
+          <p class="muted small">Макрос хранится в памяти мыши и выполняется без ПК. Выберите кнопку, соберите шаги и нажмите «Записать макрос в мышь» — кнопка сразу назначится на макрос. Автокликер — это обычный макрос из «ЛКМ ↓ / пауза / ЛКМ ↑ / пауза», поэтому его можно свободно менять.</p>
+          <div class="row wrap" style="margin-top:0">
+            <label class="lt-inline">Кнопка <select id="mmac-btn"></select></label>
+            <label class="lt-inline">Название <input id="mmac-name" maxlength="48" placeholder="например, AutoClick Hold" size="24"></label>
+          </div>
+          <div class="row wrap">
+            <label class="lt-inline">Режим запуска
+              <select id="mmac-trigger">
+                <option value="0">Удержание — цикл, пока кнопка зажата</option>
+                <option value="1">Переключатель — цикл до повторного нажатия</option>
+                <option value="2">Один раз</option>
+                <option value="3">Цикл до любой другой клавиши</option>
+              </select>
+            </label>
+            <label class="lt-inline">Интервал автокликера, мс <input id="mmac-interval" type="number" min="5" max="5000" step="5" value="50" style="width:84px"></label>
+          </div>
+          <div class="row wrap">
+            <button id="mmac-preset-hold" class="small">Пресет: автокликер (удержание)</button>
+            <button id="mmac-preset-toggle" class="small">Пресет: автокликер (переключатель)</button>
+            <button id="mmac-clear" class="small">Очистить шаги</button>
+          </div>
+          <div id="mmac-steps" class="mmac-steps"></div>
+          <div class="row wrap">
+            <span class="muted small">Добавить шаг:</span>
+            <button class="small mmac-add" data-add="mouse-down" data-arg="1">ЛКМ ↓</button>
+            <button class="small mmac-add" data-add="mouse-up" data-arg="1">ЛКМ ↑</button>
+            <button class="small mmac-add" data-add="mouse-down" data-arg="2">ПКМ ↓</button>
+            <button class="small mmac-add" data-add="mouse-up" data-arg="2">ПКМ ↑</button>
+            <button class="small mmac-add" data-add="mouse-down" data-arg="4">СКМ ↓</button>
+            <button class="small mmac-add" data-add="mouse-up" data-arg="4">СКМ ↑</button>
+            <button class="small mmac-add" data-add="mouse-down" data-arg="8">Назад ↓</button>
+            <button class="small mmac-add" data-add="mouse-up" data-arg="8">Назад ↑</button>
+            <button class="small mmac-add" data-add="mouse-down" data-arg="16">Вперёд ↓</button>
+            <button class="small mmac-add" data-add="mouse-up" data-arg="16">Вперёд ↑</button>
+            <button class="small mmac-add" data-add="wheel" data-arg="1">Колесо ↑</button>
+            <button class="small mmac-add" data-add="wheel" data-arg="-1">Колесо ↓</button>
+          </div>
+          <div class="row wrap">
+            <label class="lt-inline">Пауза, мс <input id="mmac-delay" type="number" min="0" max="65535" step="1" value="50" style="width:84px"></label>
+            <button id="mmac-add-delay" class="small">Добавить паузу</button>
+            <label class="lt-inline">Клавиша <select id="mmac-key"></select></label>
+            <button id="mmac-key-down" class="small">Клавиша ↓</button>
+            <button id="mmac-key-up" class="small">Клавиша ↑</button>
+            <button id="mmac-key-capture" class="small">Захватить нажатие с клавиатуры</button>
+          </div>
+          <div class="row wrap">
+            <button id="mmac-apply" class="primary">Записать макрос в мышь</button>
+            <span id="mmac-info" class="muted small"></span>
+          </div>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- ======================= CONSOLE ======================= -->
+    <section id="page-console" class="page" hidden>
+      <div class="card">
+        <h2>RAW-команды протокола</h2>
+        <div class="row wrap">
+          <label>cmd <input id="raw-cmd" class="mono" value="0x01" size="8"></label>
+          <label>data (hex) <input id="raw-data" class="mono" value="" size="40" placeholder="необязательно"></label>
+          <button id="btn-raw" class="primary">Отправить</button>
+          <button id="btn-raw-clear">Очистить лог</button>
+        </div>
+        <div id="raw-presets" class="row wrap"></div>
+        <pre id="raw-log" class="dump log"></pre>
+      </div>
+    </section>
+
+    <div id="toast" class="toast" hidden></div>
+  </main>
+
+  <footer class="muted small">
+    cfgd — локальный конфигуратор (C, Windows/Linux). Профиль устройства задаётся JSON-файлом.
+  </footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>

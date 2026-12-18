@@ -1,0 +1,83 @@
+/* Board profile: MCHOSE Jet75-II (CH32V307, 80-key Hall keyboard)
+ *
+ * Single place for board-specific constants. Add a new board by creating
+ * boards/<name>/{board.h,Link.ld} and building with BOARD=<name>.
+ * mkimage.py parses the BOARD_* numeric macros below from this file.
+ */
+#ifndef BOARD_H
+#define BOARD_H
+
+/* ---- identity (custom firmware uses its own PID so stock tools ignore it) ---- */
+#define BOARD_NAME                  "jet75ii"
+#define BOARD_USB_VID               0x41E4
+#define BOARD_USB_PID               0x211C      /* custom fw; stock app = 0x211A, Upgrader = 0x211B */
+#define BOARD_USB_BCD_DEVICE        0x0100
+#define BOARD_USB_MANUFACTURER      "MCHOSE"
+#define BOARD_USB_PRODUCT           "Jet75-Custom"
+#define BOARD_USB_SERIAL            "jl75fw01"
+#define BOARD_USB_HID_USAGE_PAGE    0xFF00
+#define BOARD_USB_HID_USAGE         1
+#define BOARD_USB_HID_REPORT_SIZE   64
+
+/* ---- flash layout (byte addresses) ---- */
+#define BOARD_FLASH_BASE            0x08000000UL
+#define BOARD_FLASH_SIZE            0x00040000UL    /* 256 KiB */
+#define BOARD_FLASH_PAGE_SIZE       256UL
+#define BOARD_APP_BASE              0x08005000UL    /* stock bootloader owns 0x0-0x4FFF */
+#define BOARD_IMAGE_CODE_MAX        0x1B100UL       /* max code+data bytes from app base */
+#define BOARD_IMAGE_INFO_PAGE       0x08020000UL    /* app info page (VID/PID/version/date) */
+#define BOARD_IMAGE_INFO_LEN        0x100UL
+#define BOARD_BOOTFLAG_PAGE         0x08020100UL    /* bootloader checks byte0 bit0 (1 -> Upgrader) */
+#define BOARD_BOOTFLAG_BYTE         0x50            /* flag chunk byte0 in image = bit0 0 -> boot app */
+#define BOARD_IMAGE_FLAG_CHUNK_LEN  0x20UL
+#define BOARD_IMAGE_LEN             ( ( BOARD_BOOTFLAG_PAGE - BOARD_APP_BASE ) + BOARD_IMAGE_FLAG_CHUNK_LEN )
+
+/* ---- RAM ---- */
+#define BOARD_RAM_BASE              0x20000000UL
+#define BOARD_RAM_SIZE              0x8000UL        /* 32 KiB SRAM configuration */
+
+/* ---- trial boot / fail-safe timing ---- */
+#define BOARD_IWDG_PRESCALER        4u              /* SDK IWDG_Prescaler_64 (LSI 40 kHz / 64) */
+#define BOARD_IWDG_RELOAD           1250u           /* ~2.0 s */
+#define BOARD_LOOP_MS               5u
+#define BOARD_CONFIRM_ENUM_MS       1000u           /* enumerated for this long before clearing trial flag */
+#define BOARD_CONFIRM_DEADLINE_MS   3000u           /* max time from boot to USB enumerated */
+
+/* ---- Hall sensor matrix (stock hardware topology) ----
+ * 80 keys = 8 mux banks (PC0..PC2) x 5 ranks x 2 ADCs (dual regular simultaneous).
+ * ADC1 ranks 1..5: channels 14,0,4,6,3  (PC4,PA0,PA4,PA6,PA3)
+ * ADC2 ranks 1..5: channels 7,1,15,2,8  (PA7,PA1,PC5,PA2,PB0)
+ * DMA1_Channel1 copies 5 x u32 words from ADC1->RDATAR per bank; word = {ADC1 low16, ADC2 high16}.
+ * Key index in the 80-key map: 2*(bank*5 + rank0) + half (0 = ADC1/low, 1 = ADC2/high).
+ */
+#define BOARD_HALL_KEYS             80u
+#define BOARD_HALL_BANKS            8u
+#define BOARD_HALL_RANKS            5u
+#define BOARD_HALL_AIN_GPIOA_MASK   0x00FFu     /* PA0..PA7 analog */
+#define BOARD_HALL_AIN_GPIOC_MASK   0x0030u     /* PC4,PC5 analog */
+#define BOARD_HALL_AIN_GPIOB_MASK   0x0001u     /* PB0 analog */
+#define BOARD_HALL_BANK_GPIO_BASE   0x40011000UL /* GPIOC */
+#define BOARD_HALL_BANK_MASK        0x0007u     /* PC0..PC2 = bank 0..7 */
+/* extra GPIO outputs enabled by the stock init (bit masks + initial levels) */
+#define BOARD_GPIO_OUT_A_MASK       0x7800u     /* PA11..PA14 output */
+#define BOARD_GPIO_OUT_A_HIGH       0x1800u     /* PA11,PA12 high; PA13,PA14 low */
+#define BOARD_GPIO_OUT_A_FAST       0x6000u     /* PA13,PA14 50 MHz, others 2 MHz */
+#define BOARD_GPIO_OUT_C_MASK       0x000Fu     /* PC0..PC3 output */
+#define BOARD_GPIO_OUT_C_HIGH       0x0000u
+
+/* ---- own persistent settings region (thresholds + keymap + lighting + per-key RT; 9 pages) ---- */
+#define BOARD_SETTINGS_FLASH_ADDR   0x08028000UL
+#define BOARD_SETTINGS_FLASH_LEN    0xC00UL
+
+/* ---- key engine defaults (stock trigger defaults: press 0x1a0, release 0x95, range 0x73a) ---- */
+#define BOARD_KEY_CAL_SCANS         128u            /* scans averaged for rest baseline at boot */
+#define BOARD_KEY_RANGE_DEFAULT     1850u           /* depth = delta * 1024 / range, clamp 1600 */
+#define BOARD_KEY_ACT_DEFAULT       416u            /* depth units (1600 = full 4 mm travel) */
+#define BOARD_KEY_REL_DEFAULT       149u
+
+/* ---- protocol limits ---- */
+#define BOARD_PROTO_READ_MAX        48u
+#define BOARD_PROTO_SENSOR_MAX      24u
+#define BOARD_PROTO_INFO_PREFIX     "jet75-fw 0.1 " /* + build date/time + " bf=<0|1>" */
+
+#endif /* BOARD_H */
