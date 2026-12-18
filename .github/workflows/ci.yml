@@ -22,6 +22,8 @@ jobs:
         run: make -C firmware -j"$(nproc)" STOCK=/dev/null TOOLCHAIN="$TOOLCHAIN"
       - name: Report size
         run: ls -l firmware/build/jet75_fw.bin firmware/build/jet75_fw.raw.bin
+      - name: Validate physical layout map
+        run: python3 tools/layout_map.py
       - uses: actions/upload-artifact@v4
         with:
           name: jet75-fw-ci

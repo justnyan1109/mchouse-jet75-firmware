@@ -55,8 +55,15 @@ Total OTA image length: `0x1B120` bytes (`110,880`).
   permutes ADC2/high-half samples (`idx+2` for odd raw indices) back to the established scan
   layout (same scan indices as the old TIM4-triggered firmware and cfgd profiles). The key
   engine maps scan index to keymap index with `(k - 2) mod 80` for odd `k`.
-- Guided physical layout regression check: `python tools/hil_layout_check.py` (press prompted
-  keys; verifies each physical key hits its expected scan index).
+- Canonical physical layout map: `cfgd/profiles/jet75ii.layout.json` holds all 80 keys
+  `{label, i, x, y, w, h}` on a 16×6u grid (`i` = scan index). `python tools/layout_map.py`
+  validates geometry (unique scan indices 0..79/labels, no overlaps), exact equality with
+  cfgd profile `ui.layout`, and each label against the firmware default layer-0 HID action
+  through `scan_to_key()` (even scan index = keymap index, odd = `(i - 2) mod 80`);
+  `--apply-profile` regenerates the compact cfgd rows from a coordinate map.
+- Guided physical layout regression check: `python tools/hil_layout_check.py` (reads the
+  canonical layout; press prompted keys and verifies each physical key hits its expected
+  scan index).
 - The 4-sample moving average gives the filtered value used for depth:
   `depth = clamp((baseline - value) * 4096 / range, 0..1600)`.
 

@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Guided HIL check of the physical-key -> sensor scan-index mapping.
 
-Reads the physical layout from cfgd/profiles/jet75ii.json (each item's `i` is the
-sensor scan index expected for that labelled key), then prompts for keys in order
-and watches GET_KEYDEPTH (0x23).  If the ADC DMA stream ever rotates by one word
-(the old "asd -> guo" / layout-shift bug), the observed scan index differs from
-the layout index and the check fails with the exact key and offset.
+Reads the canonical physical layout from cfgd/profiles/jet75ii.layout.json (fallback:
+cfgd/profiles/jet75ii.json ui.layout; each item's `i` is the sensor scan index expected
+for that labelled key), then prompts for keys in order and watches GET_KEYDEPTH (0x23).
+If the ADC DMA stream ever rotates by one word (the old "asd -> guo" / layout-shift bug),
+the observed scan index differs from the layout index and the check fails with the exact
+key and offset.  Static consistency with the cfgd profile and firmware default keymap is
+checked offline by `python tools/layout_map.py`.
 
 Usage:
   python tools/hil_layout_check.py                 # QWERTY rows + digits
@@ -29,9 +31,15 @@ DEFAULT_KEYS = list("QWERTYUIOPASDFGHJKLZXCVBNM1234567890")
 
 def load_layout():
     here = os.path.dirname(os.path.abspath(__file__))
+    coord_path = os.path.join(here, "..", "cfgd", "profiles", "jet75ii.layout.json")
+    mapping = {}
+    if os.path.isfile(coord_path):
+        data = json.load(open(coord_path, encoding="utf-8"))
+        for item in data.get("keys", []):
+            mapping.setdefault(item["label"], item["i"])
+        return mapping
     path = os.path.join(here, "..", "cfgd", "profiles", "jet75ii.json")
     prof = json.load(open(path, encoding="utf-8"))
-    mapping = {}
     for row in prof["ui"]["layout"]:
         for item in row:
             if "label" in item:

@@ -14,7 +14,8 @@ pip install hid pyserial
 | `cdc_cli.py` | CDC ACM virtual COM host channel: `info`, `status`, `ping`, `bench`, `depth`, `raw`, `base`, `stream` (1..1000 Hz depth telemetry, CSV), `light` (PC-driven RGB animations at bulk speed). Also exports `CdcLink` for custom host scripts. |
 | `glw_hid.py` | Transport helpers for the GLW HID framing (imported by `glw_flash.py`). |
 | `host_visualizer.py` | Host-fed lighting visualizers: `--mode cpu|temp|audio`; CDC sink (`--sink cdc`) renders 80-key frames via `HOST_FRAME` (Windows/Linux CPU load, thermal sysfs/psutil/WMI/`--temp-file`/`--temp-cmd`; audio = cava-style 16-band log-spectrum monochrome white vertical bars from desktop WASAPI loopback by default / `--source mic` / `--source wav`), cfgd sink (`--sink cfgd`) feeds `/api/scripts/host` for the bundled Lua scripts `cpu_load`/`temp_heat`/`audio_vu`. |
-| `hil_layout_check.py` | Guided physical-key → scan-index check: prompts for keys from the cfgd layout and fails if the ADC/DMA stream shifts (the old `asd → guo` mapping bug). |
+| `layout_map.py` | Offline validator for the canonical physical layout `cfgd/profiles/jet75ii.layout.json`: 80 keys on a 16?6u grid, unique scan indices/labels, no overlaps, exact match with cfgd profile `ui.layout`, and every label against the firmware default layer-0 HID action via `scan_to_key()` (odd scan index ? keymap `i-2 mod 80`). `--apply-profile` syncs `ui.layout` from a coordinate map. |
+| `hil_layout_check.py` | Guided physical-key ? scan-index check: prompts for keys from the canonical layout `jet75ii.layout.json` and fails if the ADC/DMA stream shifts (the old `asd ? guo` mapping bug). |
 | `hil_smoke.py` | Automated HID smoke test after flashing (no key presses): version/bf=0, PING, flash read, Hall scan/errors, LED errors, lighting/flags, keymap, profile validity, macros/per-key colours, virtual axes configs. |
 | `gen_leds_inc.py` | Regenerate `firmware/boards/jet75ii/leds_map.inc` from the LED map JSON. |
 | `glw_ota_packets.py`, `ota_packets.py` | Protocol analysis helpers for GLW OTA frames (development). |
@@ -26,6 +27,7 @@ python tools/glw_flash.py status
 python tools/glw_flash.py flash --image firmware/build/jet75_fw.bin --allow-any-image --no-backup --yes
 python tools/custom_hid.py enter-boot
 python tools/glw_flash.py flash --image firmware/stock/update_jet75II.bin --no-backup --yes
+python tools/layout_map.py            # offline layout/profile/firmware keymap consistency check
 python tools/hil_layout_check.py      # guided keyboard mapping check (press prompted keys)
 python tools/hil_smoke.py             # automated post-flash smoke checks (no key presses)
 ```

@@ -113,6 +113,10 @@ firmware and cfgd changes go into `CHANGELOG.md`.
   `HOST_FRAME` or feeding cfgd with `--sink cfgd`.
 
 ### 0.4 — USB / OTA / release polish
+- **Canonical physical layout map (done on `main`)**: `cfgd/profiles/jet75ii.layout.json`
+  (80 keys, 16×6u grid, scan-index semantics) + `tools/layout_map.py` validator (geometry,
+  cfgd `ui.layout` sync, firmware default keymap via `scan_to_key()`); `hil_layout_check.py`
+  uses the canonical file.
 - **Full backup/restore (done on `main`)**: `.j75bak` (`J75B` v1) with all profile slots,
   names/meta/active slot, macros and virtual axes; CRC/version/active-slot validation before
   writing; firmware `0x64` verified page writer restricted to data flash; cfgd API

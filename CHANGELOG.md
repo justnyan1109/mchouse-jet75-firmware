@@ -65,6 +65,15 @@ All notable changes to this project are documented here. The format follows
   `0x64` rejects bad address/alignment/order with status 4 and preserves metadata/profile
   after page rewrite; cfgd Linux/Windows built, UI/JS checks pass.
 
+- Canonical physical layout map: added `cfgd/profiles/jet75ii.layout.json` (80 keys
+  `{label, i, x, y, w, h}` on a 16×6u grid, `i` = firmware scan index; odd scan indices map
+  to keymap index `(i-2) mod 80` via `scan_to_key()`). The user-supplied `keyboard-layout.json`
+  was validated against cfgd `ui.layout` and the firmware default layer-0 keymap: 80/80 keys
+  match, geometry has no overlaps/out-of-grid keys, unique scan indices/labels. Added
+  `tools/layout_map.py` offline validator/converter (`--apply-profile` writes compact cfgd
+  `ui.layout` rows from coordinate JSON); `tools/hil_layout_check.py` now reads the canonical
+  layout file (profile fallback). Docs updated (HARDWARE, tools README, cfgd README).
+
 ## [0.2.0] - 2026-12-19
 
 ### Added
