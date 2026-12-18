@@ -43,6 +43,9 @@ static int g_nvals;
 static volatile int g_running;
 static volatile int g_stop;
 static double g_fps;
+static volatile int g_host_audio;
+static volatile int g_host_cpu;
+static volatile int g_host_temp;
 static int g_thread_valid;
 
 #ifdef _WIN32
@@ -539,6 +542,13 @@ static void engine_main( void )
     lua_pop( L, 1 );                                   /* pop params */
     lua_setfield( L, -2, "param" );
 
+    /* ctx.host: live metrics fed from POST /api/scripts/host (0..1 each) */
+    lua_newtable( L );
+    lua_pushnumber( L, (double)g_host_audio / 1000.0 ); lua_setfield( L, -2, "audio" );
+    lua_pushnumber( L, (double)g_host_cpu / 1000.0 );   lua_setfield( L, -2, "cpu" );
+    lua_pushnumber( L, (double)g_host_temp / 1000.0 );  lua_setfield( L, -2, "temp" );
+    lua_setfield( L, -2, "host" );
+
     /* helpers with frame_ctx upvalue */
     lua_pushlightuserdata( L, &fc );
     lua_pushcclosure( L, l_set, 1 );  lua_setfield( L, -2, "set" );
@@ -636,6 +646,14 @@ static void engine_main( void )
 
         prepare_frame( L, &fc, keys_ref, ctx_ref, depths, key_scan, nkeys, t, dt, prev_pressed, &prev_init );
 
+        /* refresh ctx.host with the latest externally fed metrics */
+        lua_rawgeti( L, LUA_REGISTRYINDEX, ctx_ref );
+        lua_getfield( L, -1, "host" );
+        lua_pushnumber( L, (double)g_host_audio / 1000.0 ); lua_setfield( L, -2, "audio" );
+        lua_pushnumber( L, (double)g_host_cpu / 1000.0 );   lua_setfield( L, -2, "cpu" );
+        lua_pushnumber( L, (double)g_host_temp / 1000.0 );  lua_setfield( L, -2, "temp" );
+        lua_pop( L, 2 );
+
         lua_getglobal( L, "frame" );
         lua_rawgeti( L, LUA_REGISTRYINDEX, ctx_ref );
         if( lua_pcall( L, 1, 0, 0 ) != LUA_OK )
@@ -683,6 +701,19 @@ static void *engine_thread( void *p )
     return NULL;
 }
 #endif
+
+void lua_engine_set_host( double audio, double cpu, double temp )
+{
+    if( audio < 0 ) audio = 0;
+    if( audio > 1 ) audio = 1;
+    if( cpu < 0 ) cpu = 0;
+    if( cpu > 1 ) cpu = 1;
+    if( temp < 0 ) temp = 0;
+    if( temp > 1 ) temp = 1;
+    g_host_audio = (int)( audio * 1000.0 + 0.5 );
+    g_host_cpu = (int)( cpu * 1000.0 + 0.5 );
+    g_host_temp = (int)( temp * 1000.0 + 0.5 );
+}
 
 void lua_engine_stop( void )
 {

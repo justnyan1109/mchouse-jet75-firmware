@@ -2480,6 +2480,34 @@ static void api_axis_post( http_req_t *r )
     sb_free( &b );
 }
 
+/* ---------- host-fed Lua metrics API ---------- */
+
+static void api_script_host( http_req_t *r )
+{
+    static double audio = 0.0, cpu = 0.0, temp = 0.0;
+    const jval_t *j = body_json( r );
+    if( !j ) { http_reply_error( r, 400, "invalid JSON body" ); return; }
+    const jval_t *v;
+    const char *err = NULL;
+    if( ( v = j_get( j, "audio" ) ) != NULL ) {
+        double x = j_num( v, -1 ); if( x < 0 || x > 1 ) err = "bad 'audio' (0..1)"; else audio = x;
+    }
+    if( !err && ( v = j_get( j, "cpu" ) ) != NULL ) {
+        double x = j_num( v, -1 ); if( x < 0 || x > 1 ) err = "bad 'cpu' (0..1)"; else cpu = x;
+    }
+    if( !err && ( v = j_get( j, "temp" ) ) != NULL ) {
+        double x = j_num( v, -1 ); if( x < 0 || x > 1 ) err = "bad 'temp' (0..1)"; else temp = x;
+    }
+    json_free( (jval_t *)j );
+    if( err ) { http_reply_error( r, 400, err ); return; }
+    lua_engine_set_host( audio, cpu, temp );
+    sb_t b;
+    sb_init( &b );
+    sb_printf( &b, "{\"ok\":true,\"audio\":%g,\"cpu\":%g,\"temp\":%g}", audio, cpu, temp );
+    http_reply_json( r, 200, b.p );
+    sb_free( &b );
+}
+
 /* ---------- main ---------- */
 
 static void usage( const char *argv0 )
@@ -2670,6 +2698,7 @@ int main( int argc, char **argv )
         { "GET",  "/api/scripts/file",      api_script_file_get },
         { "POST", "/api/scripts/file",      api_script_file_post },
         { "POST", "/api/scripts/params",    api_script_params },
+        { "POST", "/api/scripts/host",      api_script_host },
         { "POST", "/api/scripts/run",       api_script_run },
         { "POST", "/api/scripts/stop",      api_script_stop },
         { "GET",  "/api/scripts/status",    api_script_status },
