@@ -64,6 +64,10 @@ cfgd.exe [--port 8756] [--bind 127.0.0.1] [--profile jet75ii|<path.json>] [--web
   из буфера»): экспорт даёт `{"name":"...","steps":[...]}` текущего слота, импорт принимает объект
   или просто массив шагов, проверяет лимит 32 шагов, диапазоны usage/mods/delay/mouse и название
   до 16 байт, затем заменяет редактор (сохранение в клавиатуру всё ещё отдельной кнопкой);
+* `lighting` — эффекты (0 статическая раскладка, 1 отклик на нажатие, 2 радужная волна,
+  3 дыхание, 4 градиент, 6 «Шлейф нажатий», 5 выключено), яркость/скорость/цвета, per-key
+  цвета, пресеты, LIVE-цвета; чекбоксы «Caps Lock» и «Fn» включают статусные индикаторы
+  (клавиша Caps светится белым при включённом Caps Lock, клавиша Fn — пока активен слой Fn);
 * `console` — RAW-команды протокола: `cmd` + `data` (hex) → полный ответ (hex).
 
 ## API (сенсоры/клавиши/раскладка)
@@ -77,8 +81,8 @@ cfgd.exe [--port 8756] [--bind 127.0.0.1] [--profile jet75ii|<path.json>] [--web
 | POST | `/api/keys/reset` | `{}` | стоковые дефолты (пороги + 4 слоя) + сохранение |
 | POST | `/api/keys/mode` | `{"mode":0|1|2}` | режим точности: 0 = точный/raw (без фильтра и мёртвой зоны), 1 = баланс (EMA 1/2 + deadzone 5), 2 = тихий (EMA 1/4 + deadzone 8); сохраняется во flash |
 | POST | `/api/keys/save` | `{}` | записать текущие RAM-настройки во flash |
-| GET | `/api/lighting` | — | `{ok, effect, brightness, speed, color1:[r,g,b], color2:[r,g,b], effects_count}` |
-| POST | `/api/lighting` | `{effect?, brightness?(0..100), speed?(0..100), color1?:[r,g,b], color2?:[r,g,b]}` | изменить подсветку (применяется сразу, сохраняется во flash автоматически через ~0.5 с) |
+| GET | `/api/lighting` | — | `{ok, effect, brightness, speed, color1:[r,g,b], color2:[r,g,b], effects_count, flags}` (`flags`: bit0 Caps Lock, bit1 Fn) |
+| POST | `/api/lighting` | `{effect?, brightness?(0..100), speed?(0..100), color1?:[r,g,b], color2?:[r,g,b], flags?(0..3)}` | изменить подсветку и/или статусные индикаторы (применяется сразу, сохраняется во flash автоматически через ~0.5 с) |
 | GET | `/api/lighting/perkey` | — | `{ok, colors:[[r,g,b]×80]}` — per-key цвета для статического эффекта (индекс = матричный индекс) |
 | POST | `/api/lighting/perkey` | `{index, color:[r,g,b]}` или `{colors:[[r,g,b]×80]}` | задать цвет одной клавиши или всех 80 |
 | GET | `/api/keymap?layer=N` | N=0..3 | `{"ok":true,"layer":N,"actions":[[type,a,b]×80]}` (индекс = ключ раскладки) |

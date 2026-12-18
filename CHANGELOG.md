@@ -100,8 +100,27 @@ All notable changes to this project are documented here. The format follows
   `POST /api/profile/{switch,store,name,clear}`, keymap editor action «Профиль» with slot
   selector. Verified on device: rename/store/switch, per-profile lighting isolation, reboot
   persistence, clear/restore; firmware RAM +16 B (bss 29856).
+- Lighting extras (0.3 start): new built-in effect `6` «Шлейф нажатий» / typing trail —
+  pressed keys flash colour2→white by Hall depth and released keys decay back to colour1
+  (~0.6 s, 80-byte per-key trail state); status indicator overlay flags in the former
+  `light_pad` byte of settings blob v7 (struct still 4072 B, no migration): bit0 lights any
+  base-layer Caps Lock key white while the host Caps LED (`hid_kbd_leds` bit1) is on, bit1
+  lights Fn keys white while a held Fn/one-shot layer is active; protocol GET_LIGHTING
+  `[12]=flags`, new `0x49 SET_LIGHT_FLAGS` (deferred save); cfgd lighting page adds effect
+  «Шлейф нажатий» and checkboxes «Caps Lock» / «Fn», `/api/lighting` gains `"flags"` (0..3);
+  Fn+D effect cycling now walks 0..4,6 skipping 5 (off). Build: firmware Makefile uses
+  `-MMD -MP` header dependency files so header edits trigger correct rebuilds.
+- 0.3 roadmap planning section updated with concrete prioritized work items and status.
 
 ### Fixed
+- **USB wedge on host keyboard LED output (Caps/Num/Scroll change)**: the EP0 control-write
+  data-out handler never armed the IN status-stage ZLP after consuming a class `SET_REPORT`
+  payload, and the keyboard-interface branch read `hid_kbd_leds` only when `SetupReqLen == 0`
+  (never true for wLength=1), so the first host LED report (e.g. toggling Caps Lock) left the
+  control transfer incomplete and the whole composite device unresponsive. The data-out
+  handler now updates `hid_kbd_leds` when data arrives and arms the IN status stage once
+  `USBHS_SetupReqLen == 0` (matching WCH's composite HID reference), so host LED reports
+  complete normally and feed the Caps Lock status indicator.
 - **Dark LED backlight root cause**: the `api_gpio` helpers now enable the target GPIO port's
   APB2 clock gate (`RCC_APB2PeriphClockCmd`) before configuring pins. The HAL refactor had
   dropped the explicit GPIOA/GPIOB/GPIOC clock enable, so GPIOA register writes were silently

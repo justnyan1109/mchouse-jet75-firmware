@@ -1,7 +1,27 @@
 # Roadmap
 
-Status: **v0.1.0** public release candidate. Versions follow SemVer; user-visible firmware
-and cfgd changes go into `CHANGELOG.md`.
+Status: **v0.1.0** public release candidate; 0.2 feature set is complete on `main` and pending
+physical feel checks + release tag. Versions follow SemVer; user-visible firmware and cfgd
+changes go into `CHANGELOG.md`.
+
+## Execution plan (prioritized)
+
+1. **0.2 stabilization and release**: verify physical feel items below, fix regressions found by
+   HIL tests, bump firmware/cfgd version to 0.2 and tag `v0.2.0`.
+2. **0.3.1 Lighting extras** (in progress): typing-trail effect and Caps/Fn status indicators
+   done on `main`; next add more built-in effects/zones and optional profile-switch flash.
+3. **0.3.2 Analog extras**: custom depth curves per key (presets + optional per-key curve with
+   cfgd preview, settings blob v8 migration), then virtual analog axis (key depth → HID
+   gamepad axis / mouse delta with deadzone/range/curve and cfgd calibration UI).
+4. **0.3.3 Host-fed effects**: packaged Lua/CDC examples (audio/CPU/temperature), document
+   `HOST_FRAME`/`CdcLink` host-side visualizers.
+5. **0.4.1 Backup/restore**: full settings export/import covering all profile slots, profile
+   metadata/names, active slot and macros, with JSON/binary validation and versioning.
+6. **0.4.2 Recovery & OTA**: boot recovery key combination, safe self-OTA over HID with image
+   validation and fallback to native Upgrader.
+7. **0.4.3 USB/polish**: tunable USBHS polling rate up to 8 kHz with latency verification,
+   signed release artifacts, automated HIL smoke scripts (`GET_INFO`/`PING`/`READ_FLASH`/
+   `GET_LEDSTATS`/profiles/lighting flags) and release notes.
 
 ## Released in 0.1.0
 
@@ -65,16 +85,26 @@ and cfgd changes go into `CHANGELOG.md`.
   profile switch), release polish/tag.
 
 ### 0.3 — Analog & lighting extras
-- Custom depth curves per switch, virtual analog axis (HID gamepad/mouse from key depth).
-- More lighting effects/zones, status indicators (Caps/Fn/Win/Layer) via RGB.
-- Host-fed effects (audio/CPU/temperature) using Lua + live colours, or the CDC `HOST_FRAME`
-  bulk path / `CdcLink` host library for higher frame rates and custom PC logic.
+- **Lighting extras (started, on `main`)**: typing-trail effect `6` (depth-reactive flash
+  decaying back to base colour over ~0.6 s), status indicator overlay flags (Caps Lock key lit
+  from host LED report; Fn key lit while held/one-shot layer active), protocol
+  `0x49 SET_LIGHT_FLAGS` + `GET_LIGHTING[12]`, cfgd checkboxes + `/api/lighting` `flags`.
+  Still to do: more effects/zones, optional profile-switch flash, additional statuses.
+- **Custom depth curves per key**: presets (linear/soft/hard/S-curve) + optional per-key curve
+  selector affecting actuation/RT/DKS/trail, cfgd graph preview, settings blob v8 migration.
+- **Virtual analog axis**: map key depth to HID gamepad axis / mouse delta (source key,
+  deadzone, range, curve) with cfgd calibration UI.
+- **Host-fed effects**: bundled Lua/CDC presets for audio/CPU/temperature visualizers using
+  existing live colours and `HOST_FRAME`/`CdcLink`.
 
 ### 0.4 — USB / OTA / release polish
+- Full settings export/import (all profiles + names/meta + active slot + macros) with
+  validation/versioning and optional file save/load in cfgd.
+- Recovery key combination at boot, safe self-OTA over HID with image validation and fallback
+  to native Upgrader.
 - Tunable polling rate up to 8 kHz on USBHS, verify latency and scan timing.
-- Safe self-OTA over HID with image validation and fallback to native Upgrader.
-- Recovery key combination at boot, settings import/export, signed release artifacts,
-  automated HIL smoke scripts (GET_INFO/PING/READ_FLASH).
+- Signed release artifacts, automated HIL smoke scripts (`GET_INFO`/`PING`/`READ_FLASH`/
+  `GET_LEDSTATS`/profiles/lighting flags), signed release notes.
 
 ### Repository housekeeping
 - Keep `firmware/src/api/*` free of feature logic; new features are modules with init + tick

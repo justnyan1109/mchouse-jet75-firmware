@@ -16,8 +16,8 @@
                   v                 v                  v           HTTP JSON API
         +---------+------+  +-------+--------+  +------+-------+   + web panel
         | keys.c         |  | lighting.c     |  | settings.c   |   | (WebView2 /
-        | depth/trigger  |  | effects/live   |  | blob v6 flash|   |  browser)
-        | layers/actions |  | deferred save  |  | defaults     |
+        | depth/trigger  |  | effects/live   |  | blob v7 flash|   |  browser)
+        | layers/actions |  | indicators     |  | profiles     |
         | RT/adv keys    |  +-------+--------+  +------+-------+   + Lua 5.4
         | HID injection  |          |                  |             scripts
         +---+--------+---+          v                  v
@@ -121,8 +121,9 @@ image boots into the app after the `succRom` handshake.
 - The panel exposes keys/calibration/RT/advanced keys, keymap 4 layers, profile slots
   (switch/store/clear/rename, keymap action «Профиль»), combos/chords (clickable physical layout
   member picker + action/window editor), onboard macro slots (step editor + keymap binding),
-  lighting per-key + effects, Lua 5.4 scripts (25 fps live frames), HID injection, RAW console
-  and (for a second supported device) the MCHOSE A7 Ultra mouse page. See `cfgd/README.md` and [PROTOCOL.md](PROTOCOL.md).
+  lighting per-key + effects (incl. typing trail) + Caps/Fn status checkboxes, Lua 5.4 scripts
+  (25 fps live frames), HID injection, RAW console and (for a second supported device) the
+  MCHOSE A7 Ultra mouse page. See `cfgd/README.md` and [PROTOCOL.md](PROTOCOL.md).
 
 ## Repository / module boundaries
 

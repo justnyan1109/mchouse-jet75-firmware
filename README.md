@@ -18,7 +18,8 @@ Clean-room custom firmware for the **MCHOSE Jet75-II** 75% Hall-effect keyboard
 - supplemental **USB CDC ACM virtual COM port** (bulk, independent of HID) for debug snapshots,
   high-rate Hall-depth telemetry and PC-offloaded live RGB frames, with host CLI/library
   `tools/cdc_cli.py`;
-- 6 lighting effects, per-key static colours, live colour stream and **Lua 5.4** lighting scripts;
+- 7 lighting effects (including typing-trail decay), per-key static colours, Caps Lock / Fn
+  status indicators, live colour stream and **Lua 5.4** lighting scripts;
 - fail-safe trial boot and guaranteed rollback to the stock V1.16 firmware via the native Upgrader.
 
 Status: **v0.1.0** — first public release candidate. See [CHANGELOG.md](CHANGELOG.md) and
