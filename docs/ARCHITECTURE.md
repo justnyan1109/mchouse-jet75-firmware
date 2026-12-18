@@ -101,6 +101,10 @@ image boots into the app after the `succRom` handshake.
   handles info/switch/store/clear/rename; boot loads the active slot, keymap action `0x70`
   requests a deferred switch after keys are released, and switching reloads RAM settings,
   invalidates lighting (full frame re-send), resets key/macro state and persists the slot.
+- **Full backup/restore**: cfgd builds/validates `.j75bak` (`J75B` v1, 37392 bytes = 16-byte
+  header with payload CRC32 + 8 slot blobs + macros + metadata + axes page) and restores via
+  restricted firmware command `0x64 WRITE_FLASH_PAGE` (chunked 256-byte pages, data-flash
+  range only, per-page verify); see [PROTOCOL.md](PROTOCOL.md) and cfgd API.
 - **Virtual axes blob**: `0x08033000`, 1 page (`0x100` bytes, 52 used), magic `J75A` version 1,
   CRC32; 4 × 10-byte axis configs (source scan key, target mouse/gamepad, deadzone/range,
   curve, invert, max output) shared across profiles; `axes.c` ticks at ~125 Hz, feeds mouse

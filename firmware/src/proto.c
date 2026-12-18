@@ -50,6 +50,9 @@
  *   0x61 INJECT_CONSUMER -> req[1..2]=consumer usage LE, req[3..4]=system usage LE
  *   0x62 INJECT_MOUSE -> req[1]=buttons bitmask, req[2]=dx int8, req[3]=dy int8, req[4]=wheel int8
  *   0x63 PROFILE_CLEAR -> req[1]=slot (non-active) -> invalidate slot blob ([2]=slot; status 4 bad/active slot)
+ *   0x64 WRITE_FLASH_PAGE -> [addr u32 LE, offset u16 LE, len u8, data len<=56]; chunks fill a 256-byte
+ *        page (offset 0 starts, sequential), last chunk erases+writes+verifies the page; only data
+ *        flash 0x08028000..0x080330FF allowed (settings/profile slots/macros/meta/axes); status 3 flash error, 4 bad args
  *   0x35 SAVE_SETTINGS -> write RAM settings to active profile slot
  *   0x36 RESET_SETTINGS -> stock defaults + save
  *   0x37 RECALIBRATE -> restart resting baseline calibration
@@ -72,12 +75,19 @@
 #include "lighting.h"
 #include "api/api_time.h"
 #include "api/api_system.h"
+#include "api/api_flash.h"
 #include "macros.h"
 #include "profiles.h"
 #include "axes.h"
 
 #define PROTO_REPORT_SIZE   64u
 #define PROTO_PING_LEN      56u
+#define PROTO_FLASH_PAGE    256u
+#define PROTO_FLASH_MAX_DATA 56u
+
+static uint8_t  proto_flash_page[ PROTO_FLASH_PAGE ] __attribute__((aligned(4)));
+static uint32_t proto_flash_addr;
+static uint16_t proto_flash_len;             /* bytes buffered in current page */
 
 static void send_resp( const uint8_t *resp )
 {
@@ -813,6 +823,44 @@ void proto_poll( void )
             if( slot >= (uint8_t)PROFILES_COUNT || slot == profiles_active_slot( ) ) { resp[ 1 ] = 4; break; }
             if( profiles_clear( slot ) != 0 ) resp[ 1 ] = 6;
             else resp[ 2 ] = slot;
+            break;
+        }
+        case 0x64:                                  /* WRITE_FLASH_PAGE: chunked backup restore page write */
+        {
+            uint32_t addr = (uint32_t)req[ 1 ] | ( (uint32_t)req[ 2 ] << 8 ) |
+                            ( (uint32_t)req[ 3 ] << 16 ) | ( (uint32_t)req[ 4 ] << 24 );
+            uint16_t off = (uint16_t)req[ 5 ] | ( (uint16_t)req[ 6 ] << 8 );
+            uint8_t len = req[ 7 ];
+            if( len < 1u || len > PROTO_FLASH_MAX_DATA || off >= PROTO_FLASH_PAGE ||
+                (uint32_t)off + len > PROTO_FLASH_PAGE ||
+                ( addr & ( PROTO_FLASH_PAGE - 1u ) ) != 0u ||
+                addr < BOARD_SETTINGS_FLASH_ADDR || addr > BOARD_AXES_FLASH_ADDR )
+            {
+                resp[ 1 ] = 4;
+                break;
+            }
+            if( off == 0u )
+            {
+                memset( proto_flash_page, 0xFF, sizeof( proto_flash_page ) );
+                proto_flash_addr = addr;
+                proto_flash_len = 0;
+            }
+            else if( addr != proto_flash_addr || off != proto_flash_len )
+            {
+                resp[ 1 ] = 4;
+                break;
+            }
+            memcpy( proto_flash_page + off, req + 8, len );
+            proto_flash_len = (uint16_t)( off + len );
+            if( proto_flash_len == PROTO_FLASH_PAGE )
+            {
+                if( api_flash_write( proto_flash_addr, proto_flash_page, PROTO_FLASH_PAGE ) != 0 ||
+                    memcmp( (const void *)proto_flash_addr, proto_flash_page, PROTO_FLASH_PAGE ) != 0 )
+                {
+                    resp[ 1 ] = 3;
+                }
+                proto_flash_len = 0;
+            }
             break;
         }
         case 0x60:                                  /* INJECT_KBD: full injected keyboard state */

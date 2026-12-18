@@ -460,6 +460,21 @@
           «Раскладка»: тип действия «Профиль».
         </p>
       </div>
+      <div class="card">
+        <h2>Резервная копия</h2>
+        <div class="row wrap">
+          <button id="btn-backup-download" class="primary">Скачать резервную копию (.j75bak)</button>
+          <input id="backup-file" type="file" accept=".j75bak" hidden>
+          <button id="btn-backup-restore" class="warn">Восстановить из файла…</button>
+          <span id="backup-info" class="muted small"></span>
+        </div>
+        <p class="muted small">
+          Полная копия всех 8 профилей (пороги, раскладки, подсветка, кривые, RT, доп. функции, комбо),
+          макросов, виртуальных осей и метаданных имён с активным слотом. Бинарный формат <code>J75B</code> v1
+          с CRC32: перед записью проверяются каждый блок, версии и активный слот; после восстановления
+          клавиатура перезагружается.
+        </p>
+      </div>
       <div id="profiles-list" class="profiles-grid"></div>
     </section>
 

@@ -92,6 +92,10 @@ int proto_get_axes( const profile_t *pf, uint8_t *out40 );
 int proto_set_axis( const profile_t *pf, int index, const uint8_t cfg10[ 10 ] );
 int proto_save_axes( const profile_t *pf );
 
+/* Backup/restore helpers: chunked reads from arbitrary flash and 256-byte page writes (0x64). */
+int proto_read_chunks( const profile_t *pf, uint32_t addr, uint8_t *out, int len );
+int proto_write_flash_page( const profile_t *pf, uint32_t addr, const uint8_t page[ 256 ] );
+
 /* Live colours: set all 80 matrix LEDs (RGB triplets) on the keyboard (RAM, ~1 s timeout) */
 int proto_live_frame( const profile_t *pf, const uint8_t *rgb80x3 );
 

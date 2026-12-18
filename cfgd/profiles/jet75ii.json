@@ -67,7 +67,8 @@
       "profile_switch": 93,
       "profile_store": 94,
       "profile_rename": 95,
-      "profile_clear": 99
+      "profile_clear": 99,
+      "write_flash_page": 100
     },
     "read_max": 48,
     "ping_max": 56

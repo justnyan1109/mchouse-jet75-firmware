@@ -18,8 +18,10 @@ firmware and cfgd changes go into `CHANGELOG.md`.
 4. **0.3.3 Host-fed effects — done on `main`**: `tools/host_visualizer.py` (CPU / temperature /
    audio VU, CDC `HOST_FRAME` or cfgd `--sink cfgd`), Lua scripts `audio_vu` / `cpu_load` /
    `temp_heat` with `ctx.host.audio/cpu/temp` fed via `POST /api/scripts/host`.
-5. **0.4.1 Backup/restore**: full settings export/import covering all profile slots, profile
-   metadata/names, active slot and macros, with JSON/binary validation and versioning.
+5. **0.4.1 Backup/restore — done on `main`**: `.j75bak` (`J75B` v1, CRC32/version validation,
+   37392 bytes) covering all 8 profile slots, macro blob, profile metadata/names/active slot
+   and virtual axes page; firmware `0x64 WRITE_FLASH_PAGE` chunked verified page writer limited
+   to data flash; cfgd `GET /api/backup`, `POST /api/restore` and «Профили» download/restore UI.
 6. **0.4.2 Recovery & OTA**: boot recovery key combination, safe self-OTA over HID with image
    validation and fallback to native Upgrader.
 7. **0.4.3 USB/polish**: tunable USBHS polling rate up to 8 kHz with latency verification,
@@ -111,8 +113,10 @@ firmware and cfgd changes go into `CHANGELOG.md`.
   `HOST_FRAME` or feeding cfgd with `--sink cfgd`.
 
 ### 0.4 — USB / OTA / release polish
-- Full settings export/import (all profiles + names/meta + active slot + macros) with
-  validation/versioning and optional file save/load in cfgd.
+- **Full backup/restore (done on `main`)**: `.j75bak` (`J75B` v1) with all profile slots,
+  names/meta/active slot, macros and virtual axes; CRC/version/active-slot validation before
+  writing; firmware `0x64` verified page writer restricted to data flash; cfgd API
+  `GET /api/backup` / `POST /api/restore` and file download/upload in «Профили».
 - Recovery key combination at boot, safe self-OTA over HID with image validation and fallback
   to native Upgrader.
 - Tunable polling rate up to 8 kHz on USBHS, verify latency and scan timing.

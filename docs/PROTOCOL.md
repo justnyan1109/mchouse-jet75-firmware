@@ -69,6 +69,7 @@ protocol — see “CDC ACM host channel” below; it does not use HID report tr
 | `0x61` | INJECT_CONSUMER | consumer u16, system u16 | injected consumer/system usages |
 | `0x62` | INJECT_MOUSE | buttons u8, dx i8, dy i8, wheel i8 | injected relative mouse report |
 | `0x63` | PROFILE_CLEAR | slot u8 (non-active) | invalidate slot blob (erase first page); [2] slot; status 4 bad/active slot, 6 flash error |
+| `0x64` | WRITE_FLASH_PAGE | addr u32, offset u16, len u8 (≤56), data | chunked 256-byte data-flash page write; offset 0 starts, sequential chunks fill page, last chunk erases+writes+verifies; only `0x08028000..0x080330FF`; status 3 flash/verify error, 4 bad addr/offset/len/order |
 | `0xFD` | REBOOT | — | reset without setting trial flag |
 | `0xFE` | ENTER_BOOT | — | set trial flag + reset → native Upgrader (`0x41E4:0x211B`) |
 
@@ -347,6 +348,36 @@ speaker, with `--source mic`/`--source wav`; CDC `HOST_FRAME` sink or `--sink cf
 `POST /api/scripts/host` for the bundled Lua scripts `audio_vu` / `cpu_load` / `temp_heat`,
 which read `ctx.host.audio/cpu/temp` 0..1).
 
+## Full backup / restore (`J75B` v1, `0x64`)
+
+`WRITE_FLASH_PAGE` (`0x64`) is a restricted chunked page writer used only for restoring a
+validated backup: request `addr u32 LE, offset u16 LE, len u8, data[len]` (len ≤ 56, 8-byte
+header fits one 64-byte report). Offset 0 begins a 256-byte page (buffer filled with 0xFF),
+subsequent chunks must continue at the previous offset for the same page, and the final chunk
+erases, programs and verifies the page. Pages outside data flash
+`0x08028000..0x080330FF` (slot 0, profile slots 1..7, macro blob, profile metadata, axes page)
+are rejected with status 4; flash/verify failures return status 3.
+
+cfgd builds/validates a binary `.j75bak` backup (magic `J75B`, version 1, 37392 bytes = 16-byte
+header + 0x9200-byte payload):
+
+```
+header  0x00  "J75B" u32 | version u16=1 | header_size u16=16 | payload_len u32=0x9200 | payload_crc32 u32
+payload 0x10  slots[8] 8 x 0x1000 (slot 0 settings, slots 1..7)   -> 0x8010
+        0x8010 macros blob 0x1000 (J75M v1)                      -> 0x9010
+        0x9010 profile metadata 0x100 (J75P v1: active slot + names) -> 0x9110
+        0x9110 virtual axes page 0x100 (J75A v1)                -> 0x9210
+```
+
+The payload CRC32 covers bytes `0x10..0x920F`. Validation before restore checks every slot
+(valid `J75S` v8 blob or erased first page; erased slots are normalised to 0xFF), macros
+(`J75M` v1 CRC or erased → all 0xFF), metadata (`J75P` v1 CRC, active slot 0..7 and that the
+active slot is non-empty), axes (`J75A` v1 CRC + field ranges or erased), overall header/CRC and
+file length. cfgd API: `GET /api/backup` returns JSON metadata plus `"data"` hex of the 37392-byte
+file; `POST /api/restore` takes `{"data":"<hex>"}`, validates the whole image before writing,
+writes slot pages, macros, axes then metadata last (each page verified by `0x64`) and reboots the
+keyboard. The cfgd «Профили» page exposes download/upload of `.j75bak` files.
+
 ## Flash layout / image format
 
 OTA image `jet75_fw.bin` is 0x1B120 bytes, built by `firmware/tools/mkimage.py` from a raw
@@ -367,6 +398,7 @@ Full list with examples is in `cfgd/README.md` and the route table in
 - keymap: `GET/POST /api/keymap`;
 - macros: `GET /api/macros`, `POST /api/macro`, `POST /api/macro/play`, `POST /api/macro/stop`;
 - combos: `GET /api/combos`, `POST /api/combo`;
+- backup/restore: `GET /api/backup` (J75B metadata + hex data), `POST /api/restore {data}` (validate + write + reboot);
 - lighting: `GET/POST /api/lighting`, `GET/POST /api/lighting/perkey`;
 - Lua scripts: `GET /api/scripts`, `GET/POST /api/scripts/file`, `POST /api/scripts/params`,
   `/api/scripts/host`, `/api/scripts/run`, `/api/scripts/stop`, `GET /api/scripts/status`;

@@ -49,6 +49,21 @@ All notable changes to this project are documented here. The format follows
   lighting returns after frames stop; WAV 440 Hz tone peaks in spectrum band 6; desktop
   loopback capture verified by playing a quiet 440 Hz tone through the default speaker and
   recording it back via the loopback device; cfgd Linux/Windows rebuilt.
+- Full backup/restore (0.4.1): binary `.j75bak` backup (`J75B` v1, 37392 bytes = 16-byte
+  header with version/header_size/payload_len/payload CRC32 + 8 settings slots × 0x1000 +
+  macros blob 0x1000 + profile metadata 0x100 + virtual axes page 0x100). Validation checks
+  every slot blob (`J75S` v8 CRC or erased), macros (`J75M` v1 CRC or erased), metadata
+  (`J75P` v1 CRC, active slot valid/non-empty), axes (`J75A` v1 CRC and field ranges or
+  erased), header/CRC and file length; erased slots/macros are normalised to 0xFF. Firmware
+  protocol `0x64 WRITE_FLASH_PAGE`: chunked ≤56-byte page writer restricted to
+  `0x08028000..0x080330FF`, sequential offsets, erase/program/verify on the final chunk
+  (status 3 flash/verify error, 4 bad args/order). cfgd profile command map adds
+  `write_flash_page: 100`, API `GET /api/backup` (metadata + hex data),
+  `POST /api/restore {data}` (validate all, write slots/macros/axes then metadata last,
+  reboot), «Профили» page adds download `.j75bak` / restore-from-file UI. Verified on device:
+  full 37392-byte backup built, all pages restored, reboot, and re-read flash byte-identical;
+  `0x64` rejects bad address/alignment/order with status 4 and preserves metadata/profile
+  after page rewrite; cfgd Linux/Windows built, UI/JS checks pass.
 
 ## [0.2.0] - 2026-12-19
 

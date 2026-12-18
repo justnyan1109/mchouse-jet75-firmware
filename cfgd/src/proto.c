@@ -735,6 +735,47 @@ int proto_save_axes( const profile_t *pf )
     return resp[ 1 ] == 0 ? 0 : -5;
 }
 
+int proto_read_chunks( const profile_t *pf, uint32_t addr, uint8_t *out, int len )
+{
+    int pos = 0;
+    while( pos < len )
+    {
+        int n = len - pos;
+        if( n > pf->read_max ) n = pf->read_max;
+        int got = 0;
+        int rc = proto_read( pf, addr + (uint32_t)pos, n, out + pos, &got );
+        if( rc != 0 ) return rc;
+        if( got != n ) return -5;
+        pos += n;
+    }
+    return 0;
+}
+
+int proto_write_flash_page( const profile_t *pf, uint32_t addr, const uint8_t page[ 256 ] )
+{
+    int off = 0;
+    while( off < 256 )
+    {
+        int n = 256 - off;
+        if( n > 56 ) n = 56;
+        uint8_t args[ 7 + 56 ];
+        args[ 0 ] = (uint8_t)( addr & 0xFF );
+        args[ 1 ] = (uint8_t)( ( addr >> 8 ) & 0xFF );
+        args[ 2 ] = (uint8_t)( ( addr >> 16 ) & 0xFF );
+        args[ 3 ] = (uint8_t)( ( addr >> 24 ) & 0xFF );
+        args[ 4 ] = (uint8_t)( off & 0xFF );
+        args[ 5 ] = (uint8_t)( ( off >> 8 ) & 0xFF );
+        args[ 6 ] = (uint8_t)n;
+        memcpy( args + 7, page + off, (size_t)n );
+        uint8_t resp[ 64 ];
+        int rc = proto_xfer( pf, pf->cmd_write_flash_page, args, 7 + n, resp, pf->report_size );
+        if( rc != 0 ) return rc;
+        if( resp[ 1 ] != 0 ) return resp[ 1 ] == 3 ? -6 : -5;
+        off += n;
+    }
+    return 0;
+}
+
 int proto_live_frame( const profile_t *pf, const uint8_t *rgb80x3 )
 {
     for( int first = 0; first < 80; first += 20 )

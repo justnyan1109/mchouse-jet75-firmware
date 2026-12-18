@@ -1241,6 +1241,50 @@
     }
   }
 
+  async function downloadBackup() {
+    if ($('backup-info')) $('backup-info').textContent = 'Чтение flash…';
+    const r = await api('/api/backup');
+    if (!r || !r.ok) {
+      if ($('backup-info')) $('backup-info').textContent = 'Ошибка';
+      toast('Резервная копия: ' + ((r && r.error) || 'ошибка'), true);
+      return;
+    }
+    const bytes = new Uint8Array(r.size);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(r.data.substr(i * 2, 2), 16);
+    const blob = new Blob([bytes], { type: 'application/octet-stream' });
+    const a = document.createElement('a');
+    const d = new Date(), p2 = (n) => String(n).padStart(2, '0');
+    const ts = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
+    a.href = URL.createObjectURL(blob);
+    a.download = `jet75-backup-${ts}.j75bak`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    if ($('backup-info')) $('backup-info').textContent = `Сохранено ${r.size} Б · профиль ${r.active} · CRC ${r.crc32.toString(16)}`;
+    toast('Резервная копия сохранена');
+  }
+  async function restoreBackupFile(file) {
+    if (!file) return;
+    if (!confirm('Восстановить резервную копию «' + file.name + '»? Все профили, настройки, макросы и оси будут заменены, клавиатура перезагрузится.')) return;
+    const buf = await file.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    if (bytes.length !== 37392) {
+      toast('Неверный размер файла .j75bak (ожидается 37392 байт)', true);
+      return;
+    }
+    let hex = '';
+    for (let i = 0; i < bytes.length; i++) hex += bytes[i].toString(16).padStart(2, '0');
+    if ($('backup-info')) $('backup-info').textContent = 'Проверка и запись во flash…';
+    const r = await post('/api/restore', { data: hex });
+    if (!r || !r.ok) {
+      if ($('backup-info')) $('backup-info').textContent = 'Ошибка';
+      toast('Восстановление: ' + ((r && r.error) || 'ошибка'), true);
+      return;
+    }
+    if ($('backup-info')) $('backup-info').textContent = `Восстановлено · активный профиль ${r.active} · перезагрузка…`;
+    toast('Резервная копия восстановлена, клавиатура перезагружается');
+    setTimeout(async () => { await loadProfilesPage(); if ($('backup-info')) $('backup-info').textContent = 'Готово · профиль ' + r.active; }, 1800);
+  }
+
   /* ---------- keyboard combos / chords page ---------- */
   function comboKeyLabel(i) {
     return layoutLabel(i) || ('#' + i);
@@ -3186,6 +3230,13 @@
     /* profile slots page */
     $('profiles-refresh').addEventListener('click', loadProfilesPage);
     $('profiles-list').addEventListener('click', onProfilesListClick);
+    $('btn-backup-download').addEventListener('click', downloadBackup);
+    $('btn-backup-restore').addEventListener('click', () => $('backup-file').click());
+    $('backup-file').addEventListener('change', async (e) => {
+      const f = e.target.files && e.target.files[0];
+      e.target.value = '';
+      await restoreBackupFile(f);
+    });
 
     /* keyboard macros page */
     $('kmac-slot').addEventListener('change', () => selectKmacSlot(Number($('kmac-slot').value)));

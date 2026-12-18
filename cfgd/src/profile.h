@@ -78,6 +78,7 @@ typedef struct
     uint8_t cmd_profile_store;
     uint8_t cmd_profile_rename;
     uint8_t cmd_profile_clear;
+    uint8_t cmd_write_flash_page;
     int read_max;
     int ping_max;
 

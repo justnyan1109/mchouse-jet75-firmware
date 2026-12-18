@@ -27,6 +27,8 @@ Clean-room custom firmware for the **MCHOSE Jet75-II** 75% Hall-effect keyboard
   with full restore on resume, live colour stream, **Lua 5.4** lighting scripts and packaged
   host-fed visualizers (audio VU / CPU load / temperature via `tools/host_visualizer.py`,
   CDC `HOST_FRAME` or cfgd Lua `ctx.host`);
+- full `.j75bak` backup/restore (J75B v1, CRC32/version validation) of all 8 profiles, macros,
+  metadata/names and virtual axes from the cfgd «Профили» page or JSON API;
 - fail-safe trial boot and guaranteed rollback to the stock V1.16 firmware via the native Upgrader.
 
 Status: **v0.2.0** — current release. See [CHANGELOG.md](CHANGELOG.md) and

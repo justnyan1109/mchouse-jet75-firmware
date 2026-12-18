@@ -123,7 +123,9 @@ Start `cfgd` (`cfgd.exe` or `./cfgd`). The panel tabs:
   `0x70` slot 0..7), key capture; JSON export/import per layer;
 - **Профили / Profiles** — 8 profile slots (slot 0 = legacy settings region, 1..7 extra flash):
   rename up to 16 UTF-8 bytes, «Сохранить текущие» snapshot, «Переключить» (reload settings,
-  full LED frame, reset key state), «Очистить» non-active slot; macros shared across profiles;
+  full LED frame, reset key state), «Очистить» non-active slot; «Скачать резервную копию
+  (.j75bak)» / «Восстановить из файла…» full J75B v1 backup covering all 8 profiles, macros,
+  metadata/names and virtual axes with CRC/version validation and verified page writes; macros shared across profiles;
 - **Комбо / Combos** — 16 chord slots: clickable physical layout to pick 2–4 keys, window
   10–250 ms, keyboard/media/system action, preview, save to keyboard flash;
 - **Макросы / Macros** — 8 onboard macro slots × 32 steps: step editor (key + modifiers,

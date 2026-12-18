@@ -2378,6 +2378,245 @@ static void handle_static( http_req_t *r )
     free( data );
 }
 
+/* ---------- full backup / restore (J75B v1 binary, hex-wrapped JSON API) ---------- */
+
+#define BACKUP_FILE_SIZE    0x9210u
+#define BACKUP_PAYLOAD_LEN  0x9200u
+#define BACKUP_HEADER_SIZE  16u
+#define BACKUP_OFF_SLOTS    0x0010u
+#define BACKUP_OFF_MACROS   0x8010u
+#define BACKUP_OFF_META     0x9010u
+#define BACKUP_OFF_AXES     0x9110u
+#define BACKUP_SLOT_BYTES   0x1000u
+#define BACKUP_NAME_OFF     10u
+
+static uint16_t bk_rd16( const uint8_t *p ) { return (uint16_t)( p[ 0 ] | ( (uint16_t)p[ 1 ] << 8 ) ); }
+static uint32_t bk_rd32( const uint8_t *p )
+{
+    return (uint32_t)p[ 0 ] | ( (uint32_t)p[ 1 ] << 8 ) | ( (uint32_t)p[ 2 ] << 16 ) | ( (uint32_t)p[ 3 ] << 24 );
+}
+static void bk_wr32( uint8_t *p, uint32_t v )
+{
+    p[ 0 ] = (uint8_t)v; p[ 1 ] = (uint8_t)( v >> 8 ); p[ 2 ] = (uint8_t)( v >> 16 ); p[ 3 ] = (uint8_t)( v >> 24 );
+}
+static uint32_t backup_crc32( const uint8_t *p, size_t len )
+{
+    uint32_t crc = 0xFFFFFFFFu;
+    for( size_t i = 0; i < len; i++ )
+    {
+        crc ^= p[ i ];
+        for( int b = 0; b < 8; b++ )
+            crc = ( crc >> 1 ) ^ ( 0xEDB88320u & ( 0u - ( crc & 1u ) ) );
+    }
+    return ~crc;
+}
+static int backup_all_ff( const uint8_t *p, size_t n )
+{
+    for( size_t i = 0; i < n; i++ ) if( p[ i ] != 0xFFu ) return 0;
+    return 1;
+}
+static uint32_t backup_slot_addr( int slot )
+{
+    if( slot == 0 ) return 0x08028000u;
+    return 0x0802C000u + (uint32_t)( slot - 1 ) * BACKUP_SLOT_BYTES;
+}
+/* 1 = valid J75S v8 blob, 2 = empty (first page erased), 0 = invalid */
+static int backup_slot_kind( const uint8_t *s )
+{
+    if( bk_rd32( s ) == 0x5335374Au && bk_rd16( s + 4 ) == 8u && bk_rd16( s + 6 ) == 4092u &&
+        bk_rd32( s + 4088 ) == backup_crc32( s, 4088u ) ) return 1;
+    if( backup_all_ff( s, 256u ) ) return 2;
+    return 0;
+}
+/* 1 = valid J75M v1 blob, 2 = empty, 0 = invalid */
+static int backup_macros_kind( const uint8_t *m )
+{
+    if( bk_rd32( m ) == 0x4D35374Au && bk_rd16( m + 4 ) == 1u && bk_rd16( m + 6 ) == 2220u &&
+        bk_rd32( m + 2216 ) == backup_crc32( m, 2216u ) ) return 1;
+    if( backup_all_ff( m, 256u ) ) return 2;
+    return 0;
+}
+static int backup_meta_valid( const uint8_t *m )
+{
+    if( bk_rd32( m ) != 0x5035374Au || bk_rd16( m + 4 ) != 1u || bk_rd16( m + 6 ) != 142u ) return 0;
+    if( m[ 8 ] >= 8u ) return 0;
+    return bk_rd32( m + 138 ) == backup_crc32( m, 138u );
+}
+/* 1 = valid J75A v1 axe page, 2 = erased page, 0 = invalid */
+static int backup_axes_kind( const uint8_t *a )
+{
+    if( backup_all_ff( a, 256u ) ) return 2;
+    if( bk_rd32( a ) != 0x4135374Au || bk_rd16( a + 4 ) != 1u || bk_rd16( a + 6 ) != 52u ) return 0;
+    if( bk_rd32( a + 48 ) != backup_crc32( a, 48u ) ) return 0;
+    for( int i = 0; i < 4; i++ )
+    {
+        const uint8_t *c = a + 8 + i * 10;
+        unsigned en = c[ 0 ], src = c[ 1 ], tgt = c[ 2 ], crv = c[ 3 ], inv = c[ 4 ], mx = c[ 5 ];
+        unsigned dz = bk_rd16( c + 6 ), rng = bk_rd16( c + 8 );
+        if( en > 1u || ( src >= 80u && src != 255u ) || tgt > 6u || crv > 3u || inv > 1u ) return 0;
+        if( mx < 1u || mx > 127u || dz > 1600u || rng < 1u || rng > 1600u ) return 0;
+        if( en && ( src >= 80u || rng <= dz ) ) return 0;
+    }
+    return 1;
+}
+
+static void backup_append_names( sb_t *j, const uint8_t *meta )
+{
+    sb_puts( j, "[" );
+    for( int i = 0; i < 8; i++ )
+    {
+        char nm[ 17 ];
+        memcpy( nm, meta + BACKUP_NAME_OFF + i * 16, 16 );
+        nm[ 16 ] = 0;
+        if( i ) sb_puts( j, "," );
+        sb_put_json_str( j, nm );
+    }
+    sb_puts( j, "]" );
+}
+
+/* Validate all sections of a raw backup file/image, normalise erased slots/macros to 0xFF,
+ * fill per-slot validity and active slot. Returns 0 on success. */
+static int backup_validate_sections( uint8_t *raw, int *active_out, int slots[ 8 ], char *err, size_t err_sz )
+{
+    uint8_t *s0 = raw + BACKUP_OFF_SLOTS;
+    int k = backup_slot_kind( s0 );
+    if( k != 1 ) { snprintf( err, err_sz, "slot 0 is not a valid J75S v8 settings blob" ); return -1; }
+    for( int i = 0; i < 8; i++ )
+    {
+        uint8_t *sl = raw + BACKUP_OFF_SLOTS + i * BACKUP_SLOT_BYTES;
+        k = backup_slot_kind( sl );
+        if( k == 0 ) { snprintf( err, err_sz, "slot %d is not a valid J75S v8 blob (or erased)", i ); return -1; }
+        if( k == 2 ) memset( sl, 0xFF, BACKUP_SLOT_BYTES );
+        slots[ i ] = ( k == 1 ) ? 1 : 0;
+    }
+    uint8_t *mac = raw + BACKUP_OFF_MACROS;
+    k = backup_macros_kind( mac );
+    if( k == 0 ) { snprintf( err, err_sz, "macro blob is not a valid J75M v1 blob (or erased)" ); return -1; }
+    if( k == 2 ) memset( mac, 0xFF, BACKUP_SLOT_BYTES );
+    uint8_t *meta = raw + BACKUP_OFF_META;
+    if( !backup_meta_valid( meta ) ) { snprintf( err, err_sz, "profile metadata (J75P v1) is invalid" ); return -1; }
+    int active = meta[ 8 ];
+    if( active < 0 || active >= 8 || !slots[ active ] )
+    {
+        snprintf( err, err_sz, "active slot %d is empty or invalid", active );
+        return -1;
+    }
+    k = backup_axes_kind( raw + BACKUP_OFF_AXES );
+    if( k == 0 ) { snprintf( err, err_sz, "virtual axes page is not a valid J75A v1 blob (or erased)" ); return -1; }
+    if( k == 2 ) memset( raw + BACKUP_OFF_AXES, 0xFF, 0x100u );
+    *active_out = active;
+    return 0;
+}
+
+static void api_backup_get( http_req_t *r )
+{
+    app_t *app = (app_t *)r->user;
+    const profile_t *pf = &app->profile;
+    uint8_t *raw = (uint8_t *)malloc( BACKUP_FILE_SIZE );
+    if( !raw ) { http_reply_error( r, 500, "out of memory" ); return; }
+    memset( raw, 0xFF, BACKUP_FILE_SIZE );
+    int rc = proto_read_chunks( pf, 0x08028000u, raw + BACKUP_OFF_SLOTS, BACKUP_SLOT_BYTES );
+    for( int i = 1; i < 8 && rc == 0; i++ )
+        rc = proto_read_chunks( pf, backup_slot_addr( i ), raw + BACKUP_OFF_SLOTS + i * BACKUP_SLOT_BYTES, BACKUP_SLOT_BYTES );
+    if( rc == 0 ) rc = proto_read_chunks( pf, 0x0802A000u, raw + BACKUP_OFF_MACROS, BACKUP_SLOT_BYTES );
+    if( rc == 0 ) rc = proto_read_chunks( pf, 0x0802B000u, raw + BACKUP_OFF_META, 0x100u );
+    if( rc == 0 ) rc = proto_read_chunks( pf, 0x08033000u, raw + BACKUP_OFF_AXES, 0x100u );
+    if( rc != 0 ) { free( raw ); reply_proto_fail( r, rc ); return; }
+    int active = 0, slots[ 8 ];
+    char err[ 160 ];
+    if( backup_validate_sections( raw, &active, slots, err, sizeof( err ) ) != 0 )
+    {
+        free( raw );
+        http_reply_error( r, 500, err );
+        return;
+    }
+    memcpy( raw, "J75B", 4 );
+    raw[ 4 ] = 1; raw[ 5 ] = 0;
+    raw[ 6 ] = 0x10; raw[ 7 ] = 0;
+    bk_wr32( raw + 8, BACKUP_PAYLOAD_LEN );
+    uint32_t crc = backup_crc32( raw + BACKUP_HEADER_SIZE, BACKUP_PAYLOAD_LEN );
+    bk_wr32( raw + 12, crc );
+    char *hex = (char *)malloc( BACKUP_FILE_SIZE * 2u + 1u );
+    if( !hex ) { free( raw ); http_reply_error( r, 500, "out of memory" ); return; }
+    bytes2hex( raw, (int)BACKUP_FILE_SIZE, hex );
+    sb_t b;
+    sb_init( &b );
+    sb_printf( &b, "{\"ok\":true,\"format\":\"J75B\",\"version\":1,\"header_size\":16,\"payload_len\":%u,"
+                   "\"size\":%u,\"crc32\":%u,\"active\":%d,\"slots\":[",
+               BACKUP_PAYLOAD_LEN, BACKUP_FILE_SIZE, crc, active );
+    for( int i = 0; i < 8; i++ ) sb_printf( &b, "%s%s", i ? "," : "", slots[ i ] ? "true" : "false" );
+    sb_puts( &b, "],\"names\":" );
+    backup_append_names( &b, raw + BACKUP_OFF_META );
+    sb_puts( &b, ",\"data\":\"" );
+    sb_puts( &b, hex );
+    sb_puts( &b, "\"}" );
+    http_reply_json( r, 200, b.p );
+    sb_free( &b );
+    free( hex );
+    free( raw );
+}
+
+static void api_restore_post( http_req_t *r )
+{
+    app_t *app = (app_t *)r->user;
+    const profile_t *pf = &app->profile;
+    const jval_t *j = body_json( r );
+    if( !j ) { http_reply_error( r, 400, "invalid JSON body" ); return; }
+    const char *hex = j_str( j_get( j, "data" ), NULL );
+    if( !hex || strlen( hex ) != (size_t)BACKUP_FILE_SIZE * 2u )
+    {
+        json_free( (jval_t *)j );
+        http_reply_error( r, 400, "need 'data' hex string of a .j75bak file (37392 bytes)" );
+        return;
+    }
+    uint8_t *raw = (uint8_t *)malloc( BACKUP_FILE_SIZE );
+    if( !raw ) { json_free( (jval_t *)j ); http_reply_error( r, 500, "out of memory" ); return; }
+    int n = hex2bytes( hex, raw, (int)BACKUP_FILE_SIZE );
+    json_free( (jval_t *)j );
+    char err[ 160 ];
+    if( n != (int)BACKUP_FILE_SIZE ) { free( raw ); http_reply_error( r, 400, "bad backup hex length" ); return; }
+    if( memcmp( raw, "J75B", 4 ) != 0 || bk_rd16( raw + 4 ) != 1u || bk_rd16( raw + 6 ) != 16u ||
+        bk_rd32( raw + 8 ) != BACKUP_PAYLOAD_LEN ||
+        bk_rd32( raw + 12 ) != backup_crc32( raw + BACKUP_HEADER_SIZE, BACKUP_PAYLOAD_LEN ) )
+    {
+        free( raw );
+        http_reply_error( r, 400, "invalid J75B backup header/version/CRC" );
+        return;
+    }
+    int active = 0, slots[ 8 ];
+    if( backup_validate_sections( raw, &active, slots, err, sizeof( err ) ) != 0 )
+    {
+        free( raw );
+        http_reply_error( r, 400, err );
+        return;
+    }
+    int rc = 0;
+    for( int i = 0; i < 8 && rc == 0; i++ )
+    {
+        uint32_t addr = backup_slot_addr( i );
+        for( int p = 0; p < 16 && rc == 0; p++ )
+            rc = proto_write_flash_page( pf, addr + (uint32_t)p * 256u,
+                                         raw + BACKUP_OFF_SLOTS + i * BACKUP_SLOT_BYTES + p * 256u );
+    }
+    for( int p = 0; p < 16 && rc == 0; p++ )
+        rc = proto_write_flash_page( pf, 0x0802A000u + (uint32_t)p * 256u, raw + BACKUP_OFF_MACROS + p * 256u );
+    if( rc == 0 ) rc = proto_write_flash_page( pf, 0x08033000u, raw + BACKUP_OFF_AXES );
+    if( rc == 0 ) rc = proto_write_flash_page( pf, 0x0802B000u, raw + BACKUP_OFF_META );
+    if( rc != 0 ) { free( raw ); reply_proto_fail( r, rc ); return; }
+    uint8_t *meta = raw + BACKUP_OFF_META;
+    (void)proto_reboot( pf );
+    sb_t b;
+    sb_init( &b );
+    sb_printf( &b, "{\"ok\":true,\"restored\":true,\"rebooted\":true,\"active\":%d,\"slots\":[", active );
+    for( int i = 0; i < 8; i++ ) sb_printf( &b, "%s%s", i ? "," : "", slots[ i ] ? "true" : "false" );
+    sb_puts( &b, "],\"names\":" );
+    backup_append_names( &b, meta );
+    sb_puts( &b, "}" );
+    free( raw );
+    http_reply_json( r, 200, b.p );
+    sb_free( &b );
+}
+
 /* ---------- virtual analog axes API ---------- */
 
 static void append_axis_json( sb_t *j, int index, const uint8_t *c )
@@ -2718,6 +2957,8 @@ int main( int argc, char **argv )
         { "POST", "/api/combo",             api_combo_post },
         { "GET",  "/api/axes",              api_axes_get },
         { "POST", "/api/axis",              api_axis_post },
+        { "GET",  "/api/backup",            api_backup_get },
+        { "POST", "/api/restore",           api_restore_post },
         { "GET",  "/api/mouse",             api_mouse_get },
         { "POST", "/api/mouse/dpi",         api_mouse_dpi },
         { "POST", "/api/mouse/rate",        api_mouse_rate },
