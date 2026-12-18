@@ -43,7 +43,8 @@ extern uint8_t  settings_dz_bottom[ SETTINGS_KEYS ]; /* 0.01 mm: bottom dead zon
  *           4 DKS / dynamic keystroke: up to 4 depth stages (adv_dks_thr, adv_dks_key),
  *           5 auto-shift: tap = normal key, hold >= adv_time = Shift + key,
  *           6 one-shot: tap arms keymap modifiers or Fn layer for the next key, hold works normally,
- *           7 tap-dance: 1x keymap, 2x adv_tap2, 3x adv_tap3, hold = adv_hold after adv_time */
+ *           7 tap-dance: 1x keymap, 2x adv_tap2, 3x adv_tap3, hold = adv_hold after adv_time,
+ *           8 rapid strike (RS): partner pair, while both are held the deeper-pressed key wins */
 #define SETTINGS_ADV_NONE       0
 #define SETTINGS_ADV_TOGGLE     1
 #define SETTINGS_ADV_MODTAP     2
@@ -52,7 +53,8 @@ extern uint8_t  settings_dz_bottom[ SETTINGS_KEYS ]; /* 0.01 mm: bottom dead zon
 #define SETTINGS_ADV_AUTOSHIFT  5
 #define SETTINGS_ADV_ONESHOT    6
 #define SETTINGS_ADV_TAPDANCE   7
-#define SETTINGS_ADV_COUNT      8
+#define SETTINGS_ADV_RS         8
+#define SETTINGS_ADV_COUNT      9
 #define SETTINGS_DKS_STAGES     4
 #define SETTINGS_DKS_THR_MAX    40      /* 0.1 mm units (0..4.0 mm); 0 disables the stage */
 extern uint8_t  settings_adv_type[ SETTINGS_KEYS ];

@@ -863,7 +863,9 @@ void keys_poll( void )
         }
     }
 
-    /* SOCD / Snap Tap resolution on physical key states (combo-blocked keys are inactive) */
+    /* SOCD / Snap Tap and RS (Rapid Strike) pair resolution on physical key states
+     * (combo-blocked keys are inactive). RS compares live Hall depth: the key pressed deeper
+     * wins; equal depths fall back to the later-pressed key. */
     uint8_t active[ SENSOR_KEYS ];
     for( i = 0; i < (int)SENSOR_KEYS; i++ )
     {
@@ -871,7 +873,26 @@ void keys_poll( void )
     }
     for( i = 0; i < (int)SENSOR_KEYS; i++ )
     {
-        if( settings_adv_type[ i ] != SETTINGS_ADV_SOCD ) continue;
+        const uint8_t atype = settings_adv_type[ i ];
+        if( atype == SETTINGS_ADV_RS )
+        {
+            uint8_t p = settings_adv_partner[ i ];
+            if( p >= (uint8_t)SENSOR_KEYS || p == (uint8_t)i ) continue;
+            if( active[ i ] && active[ p ] )
+            {
+                if( key_depth[ p ] > key_depth[ i ] ||
+                    ( key_depth[ p ] == key_depth[ i ] && key_seq[ p ] >= key_seq[ i ] ) )
+                {
+                    active[ i ] = 0;
+                }
+                else
+                {
+                    active[ p ] = 0;
+                }
+            }
+            continue;
+        }
+        if( atype != SETTINGS_ADV_SOCD ) continue;
         {
             uint8_t p = settings_adv_partner[ i ];
             uint8_t mode = settings_adv_mode[ i ];
