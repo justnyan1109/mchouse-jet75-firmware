@@ -93,8 +93,16 @@ def load_layout(path=None):
     return out
 
 
-def color_key(x, y, level, t, mode, bright):
+def color_key(x, y, level, t, mode, bright, band=None):
     rows = 6.0
+    if mode == 'audio' and band is not None:
+        # cava-style monochrome spectrum bars: one vertical white bar per physical column
+        bar = clamp(band * rows - (5 - y))
+        if bar > 0:
+            v = clamp((0.35 + 0.65 * bar) * bright)
+            w = int(round(v * 255))
+            return w, w, w
+        return 4, 4, 4
     bar = clamp(level * rows - (5 - y))
     if bar > 0:
         if mode == 'audio':
@@ -115,11 +123,16 @@ def color_key(x, y, level, t, mode, bright):
     return base
 
 
-def render_frame(keys, level, t, mode, brightness):
+def render_frame(keys, level, t, mode, brightness, bands=None):
     buf = bytearray(240)
     bright = brightness / 100.0
+    ncols = len(bands) if bands else 0
     for mat, x, y in keys:
-        r, g, b = color_key(x, y, level, t, mode, bright)
+        band = None
+        if mode == 'audio' and ncols:
+            col = min(ncols - 1, int(x * ncols / 16.0))
+            band = bands[col]
+        r, g, b = color_key(x, y, level, t, mode, bright, band)
         buf[3 * mat] = r
         buf[3 * mat + 1] = g
         buf[3 * mat + 2] = b
@@ -278,19 +291,26 @@ class TempMonitor:
 
 
 class AudioSource:
+    """Audio capture + cava-style 16-band log spectrum (white vertical bars)."""
+
     def __init__(self, args, fps):
         self.args = args
         self.fps = fps
+        self.kind = 'wav' if args.wav else args.source
+        self.ncols = 16
+        self.window_len = 2048
+        self.rate = 16000
         self.level = 0.0
+        self.smooth = [0.0] * self.ncols
         self.lock = threading.Lock()
         self.stop = False
         self.wav = None
         self.sc_mic = None
         self.thread = None
         self.error = None
-        source = 'wav' if args.wav else args.source
-        self.kind = source
-        if source == 'wav':
+        import numpy as np
+        self.np = np
+        if self.kind == 'wav':
             if not args.wav:
                 raise SystemExit('--source wav requires --wav FILE')
             self.wav = wave.open(args.wav, 'rb')
@@ -300,14 +320,13 @@ class AudioSource:
             if self.width not in (1, 2):
                 raise SystemExit('--wav supports 8-bit or 16-bit PCM (got sample width %d)' % self.width)
             self.chunk = max(1, int(self.rate / max(1, fps)))
+            self.buf = np.zeros(self.window_len, dtype='float32')
             return
         try:
             import soundcard as sc
-            import numpy as np
         except Exception as e:
             raise SystemExit('audio capture requires soundcard+numpy (%s); pip install soundcard, '
                              'or use --wav FILE' % e)
-        self.np = np
         try:
             all_mics = sc.all_microphones(include_loopback=True)
             target = None
@@ -318,7 +337,7 @@ class AudioSource:
                         break
                 if target is None:
                     raise SystemExit('audio device matching %r not found' % args.device)
-            elif source == 'desktop':
+            elif self.kind == 'desktop':
                 spk = sc.default_speaker()
                 if spk is not None:
                     try:
@@ -342,6 +361,7 @@ class AudioSource:
                 if target is None:
                     raise SystemExit('microphone not found; pass --device NAME or --wav FILE')
             self.sc_mic = target
+            self.buf = self.np.zeros(self.window_len, dtype='float32')
             self.thread = threading.Thread(target=self._capture_thread, daemon=True)
             self.thread.start()
         except SystemExit:
@@ -351,41 +371,77 @@ class AudioSource:
 
     def _capture_thread(self):
         try:
-            with self.sc_mic.recorder(samplerate=16000, channels=1, blocksize=1600) as rec:
+            with self.sc_mic.recorder(samplerate=self.rate, channels=1, blocksize=1600) as rec:
                 while not self.stop:
-                    data = rec.record(numframes=800)
+                    data = rec.record(numframes=480)
                     if data is None or len(data) == 0:
                         continue
                     x = data[:, 0] if getattr(data, 'ndim', 1) > 1 else data
-                    rms = float(self.np.sqrt(self.np.mean(x.astype('float32') ** 2)))
+                    x = self.np.asarray(x, dtype='float32')
                     with self.lock:
-                        self.level = clamp(rms)
+                        self.buf = self.np.concatenate((self.buf, x))[-self.window_len:]
+                        self.level = clamp(float(self.np.sqrt(self.np.mean(x * x))))
         except Exception as e:
             self.error = e
 
-    def read(self):
-        if self.kind == 'wav':
+    def _read_wav_chunk(self):
+        frames = self.wav.readframes(self.chunk)
+        if not frames:
+            self.wav.rewind()
             frames = self.wav.readframes(self.chunk)
-            if not frames:
-                self.wav.rewind()
-                frames = self.wav.readframes(self.chunk)
-            if not frames:
-                return 0.0
-            if self.width == 1:
-                vals = [(b - 128) / 128.0 for b in frames]
-            else:
-                n = len(frames) // 2
-                vals = [v / 32768.0 for v in struct.unpack('<%dh' % n, frames[:n * 2])]
-            if self.ch > 1:
-                stride = self.ch
-                vals = [sum(vals[i:i + stride]) / stride for i in range(0, len(vals) - stride + 1, stride)]
-            if not vals:
-                return 0.0
-            return clamp(math.sqrt(sum(v * v for v in vals) / len(vals)))
-        if self.error is not None:
-            raise RuntimeError('audio capture failed: %s' % self.error)
-        with self.lock:
-            return self.level
+        if not frames:
+            return self.np.zeros(0, dtype='float32')
+        if self.width == 1:
+            x = (self.np.frombuffer(frames, dtype='uint8').astype('float32') - 128.0) / 128.0
+        else:
+            n = len(frames) // 2
+            x = self.np.frombuffer(frames[:n * 2], dtype='<i2').astype('float32') / 32768.0
+        if self.ch > 1:
+            n = (len(x) // self.ch) * self.ch
+            x = x[:n].reshape(-1, self.ch).mean(axis=1)
+        return x
+
+    def _compute_bands(self, x, rate):
+        np = self.np
+        n = len(x)
+        if n < 64:
+            return [0.0] * self.ncols
+        window = np.hanning(n)
+        spec = np.abs(np.fft.rfft(x * window)) * 2.0 / max(1e-9, float(np.sum(window)))
+        freqs = np.fft.rfftfreq(n, 1.0 / rate)
+        fmin = 60.0
+        fmax = min(8000.0, rate / 2.0 - 1.0)
+        if fmax <= fmin * 1.5:
+            out = [0.0] * self.ncols
+            self.smooth = out
+            return out
+        edges = fmin * (fmax / fmin) ** (np.arange(self.ncols + 1) / self.ncols)
+        gain_factor = max(0.1, float(self.args.gain)) / 2.0
+        out = []
+        for i in range(self.ncols):
+            mask = (freqs >= edges[i]) & (freqs < edges[i + 1])
+            amp = float(np.mean(spec[mask])) if bool(mask.any()) else 0.0
+            db = 20.0 * math.log10(amp + 1e-9)
+            v = clamp(((db + 65.0) / 50.0) * gain_factor)
+            v = max(v, self.smooth[i] * 0.80)       # cava-like fast attack, smooth fall
+            self.smooth[i] = v
+            out.append(v)
+        return out
+
+    def read_spectrum(self):
+        """Returns (rms 0..1, 16 log-spectrum bands 0..1). Advances WAV by one frame."""
+        if self.kind == 'wav':
+            chunk = self._read_wav_chunk()
+            rms = float(self.np.sqrt(self.np.mean(chunk * chunk))) if len(chunk) else 0.0
+            self.buf = self.np.concatenate((self.buf, chunk))[-self.window_len:]
+            x = self.buf
+        else:
+            if self.error is not None:
+                raise RuntimeError('audio capture failed: %s' % self.error)
+            with self.lock:
+                x = self.buf.copy()
+                rms = self.level
+        return clamp(rms), self._compute_bands(x, self.rate)
 
     def close(self):
         self.stop = True
@@ -491,17 +547,19 @@ def main():
             while args.seconds <= 0 or (time.perf_counter() - t0) < args.seconds:
                 now = time.perf_counter()
                 t = now - t0
+                bands = None
                 if args.mode == 'temp':
                     raw = provider.read()
                     level = clamp((raw - args.min_temp) / max(1e-6, args.max_temp - args.min_temp)) if raw is not None else 0.0
                 elif args.mode == 'audio':
-                    level = clamp(math.sqrt(provider.read()) * args.gain)
+                    rms, bands = provider.read_spectrum()
+                    level = clamp(math.sqrt(rms) * args.gain)
                 else:
                     level = provider.read(now)
                 if args.sink == 'cfgd':
                     sink_cfgd.send(args.mode, level, now)
                 else:
-                    link.send_frame(REQ_HOST_FRAME, render_frame(keys, level, t, args.mode, brightness))
+                    link.send_frame(REQ_HOST_FRAME, render_frame(keys, level, t, args.mode, brightness, bands))
                     sent += 1
                 next_t += period
                 delay = next_t - time.perf_counter()

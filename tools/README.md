@@ -13,7 +13,7 @@ pip install hid pyserial
 | `macro_cli.py` | Onboard keyboard macros: `caps`, `info [slot]`, `get SLOT [--raw]`, `set SLOT NAME STEPS.json`, `play SLOT`, `stop` (protocol `0x56..0x5B`). |
 | `cdc_cli.py` | CDC ACM virtual COM host channel: `info`, `status`, `ping`, `bench`, `depth`, `raw`, `base`, `stream` (1..1000 Hz depth telemetry, CSV), `light` (PC-driven RGB animations at bulk speed). Also exports `CdcLink` for custom host scripts. |
 | `glw_hid.py` | Transport helpers for the GLW HID framing (imported by `glw_flash.py`). |
-| `host_visualizer.py` | Host-fed lighting visualizers: `--mode cpu|temp|audio`; CDC sink (`--sink cdc`) renders 80-key frames via `HOST_FRAME` (Windows/Linux CPU load, thermal sysfs/psutil/WMI/`--temp-file`/`--temp-cmd`, desktop WASAPI loopback audio by default / `--source mic` / `--source wav`), cfgd sink (`--sink cfgd`) feeds `/api/scripts/host` for the bundled Lua scripts `cpu_load`/`temp_heat`/`audio_vu`. |
+| `host_visualizer.py` | Host-fed lighting visualizers: `--mode cpu|temp|audio`; CDC sink (`--sink cdc`) renders 80-key frames via `HOST_FRAME` (Windows/Linux CPU load, thermal sysfs/psutil/WMI/`--temp-file`/`--temp-cmd`; audio = cava-style 16-band log-spectrum monochrome white vertical bars from desktop WASAPI loopback by default / `--source mic` / `--source wav`), cfgd sink (`--sink cfgd`) feeds `/api/scripts/host` for the bundled Lua scripts `cpu_load`/`temp_heat`/`audio_vu`. |
 | `hil_layout_check.py` | Guided physical-key → scan-index check: prompts for keys from the cfgd layout and fails if the ADC/DMA stream shifts (the old `asd → guo` mapping bug). |
 | `hil_smoke.py` | Automated HID smoke test after flashing (no key presses): version/bf=0, PING, flash read, Hall scan/errors, LED errors, lighting/flags, keymap, profile validity, macros/per-key colours, virtual axes configs. |
 | `gen_leds_inc.py` | Regenerate `firmware/boards/jet75ii/leds_map.inc` from the LED map JSON. |
@@ -87,8 +87,11 @@ Desktop loopback and live microphone capture need `pip install soundcard` (+ `nu
 default `--source desktop` records the Windows WASAPI loopback of the default speaker so the
 keyboard reacts to system audio, not the microphone (`--device NAME` picks another device
 substring). `--wav` (stdlib only) loops 8/16-bit PCM and `--sink cfgd` need no audio package.
-Audio level is sqrt-compressed RMS × `--gain` (default 2.0). `--sink cfgd` sends normalised
-0..1 values (`audio`/`cpu`/`temp`) to `/api/scripts/host`; the bundled Lua scripts read them as
-`ctx.host.audio` / `ctx.host.cpu` / `ctx.host.temp`.
+For CDC audio frames the visualizer computes a cava-like 16-band logarithmic spectrum
+(60 Hz–8 kHz FFT, fast attack / smooth decay) and draws monochrome white vertical bars per
+physical column (unlit keys stay near-black); `--gain` (default 2.0) scales bar sensitivity.
+The `--sink cfgd` path sends normalised 0..1 overall levels (`audio`/`cpu`/`temp`) to
+`/api/scripts/host`; the bundled Lua scripts read them as `ctx.host.audio` / `ctx.host.cpu` /
+`ctx.host.temp` (`audio_vu.lua` also draws white bars).
 
 Full build/flash/rollback instructions: [../docs/FLASHING.md](../docs/FLASHING.md).

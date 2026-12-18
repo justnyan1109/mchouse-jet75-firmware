@@ -41,13 +41,14 @@ All notable changes to this project are documented here. The format follows
   `tools/host_visualizer.py`: `--mode cpu` (Windows GetSystemTimes / Linux /proc/stat),
   `--mode temp` (Linux thermal sysfs, psutil, Windows WMI fallback, or `--temp-file`/
   `--temp-cmd`), `--mode audio` (`--source desktop` default WASAPI loopback of the default
-  speaker via soundcard+numpy, `--source mic`, or `--source wav` stdlib 8/16-bit PCM loop);
-  sqrt-compressed RMS × `--gain`; `--sink cdc` renders 80-key frames from the profile layout
+  speaker via soundcard+numpy, `--source mic`, or `--source wav` 8/16-bit PCM loop) rendering
+  a cava-like 16-band logarithmic FFT spectrum (60 Hz–8 kHz, fast attack / smooth decay) as
+  monochrome white vertical bars; `--sink cdc` renders 80-key frames from the profile layout
   over CDC `HOST_FRAME`, `--sink cfgd` feeds `/api/scripts/host` for the Lua scripts. Verified
   CDC sink for all three modes on device: 30 frames/s, 30/30 host frames applied, built-in
-  lighting returns after frames stop; desktop loopback capture verified by playing a quiet
-  440 Hz tone through the default speaker and recording it back via the loopback device;
-  cfgd Linux/Windows rebuilt.
+  lighting returns after frames stop; WAV 440 Hz tone peaks in spectrum band 6; desktop
+  loopback capture verified by playing a quiet 440 Hz tone through the default speaker and
+  recording it back via the loopback device; cfgd Linux/Windows rebuilt.
 
 ## [0.2.0] - 2026-12-19
 
