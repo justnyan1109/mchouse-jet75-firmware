@@ -2,10 +2,15 @@
  *
  * Hardware access is done through the API layer:
  *   api_gpio  analog inputs + bank-select outputs (PC0..PC2)
- *   api_adc   dual ADC regular simultaneous one-shot scanner (DMA + TIM4 CC4)
+ *   api_adc   dual ADC regular simultaneous one-shot scanner (DMA, software trigger)
  *
- * This module keeps only board topology, the 4-sample moving average filter and
- * the bank sequencing state machine. 80 keys = 8 banks x 5 ranks x 2 ADCs.
+ * This module keeps board topology, the rank-index permutation, the 4-sample moving
+ * average filter and the bank sequencing state machine. 80 keys = 8 banks x 5 ranks
+ * x 2 ADCs.  The software-triggered dual sequence delivers ranks in natural stock
+ * keymap order; sensor_process() permutes ADC2/high-half samples to the established
+ * scan layout (the same layout as the old TIM4-triggered firmware and cfgd profiles),
+ * so all higher layers (keymap actions, per-key settings, combos, LED matrix) keep
+ * their existing index semantics.
  */
 #include "api/api.h"
 #include "board.h"
@@ -60,7 +65,11 @@ static void sensor_process( uint8_t b )
         v[ 1 ] = hi;
         for( h = 0; h < 2; h++ )
         {
-            int k = 2 * ( (int)b * SENSOR_RANKS + r ) + h;
+            int idx = 2 * ( (int)b * SENSOR_RANKS + r ) + h;
+            /* Software-triggered dual scan returns ranks in natural stock keymap order
+             * (idx == keymap index).  Map to the established scan layout used by the key
+             * engine/cfgd, where ADC2/high-half keys sit one rank later (+2). */
+            int k = ( idx & 1 ) ? ( idx + 2 ) % SENSOR_KEYS : idx;
             uint16_t raw = v[ h ];
             uint8_t p = hist_pos[ k ];
             hist_sum[ k ] -= hist[ k ][ p ];

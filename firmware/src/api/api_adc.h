@@ -1,10 +1,14 @@
 /* api_adc.h - dual ADC regular simultaneous one-shot scan engine (CH32V30x).
  *
  * Hardware topology: ADC1 + ADC2 in dual regular simultaneous mode, scan over
- * `ranks` pairs of channels, single conversion per trigger.  Each trigger makes
- * `ranks` packed 32-bit words { ADC1 low16 | ADC2 high16 } in the destination
- * buffer via DMA1 Channel 1.  The trigger is TIM4 CC4 (one-shot pulse, timer is
- * stopped immediately after the compare event to avoid shifting the DMA stream).
+ * `ranks` pairs of channels, single conversion sequence per trigger.  Each trigger
+ * makes `ranks` packed 32-bit words { ADC1 low16 | ADC2 high16 } in the destination
+ * buffer via DMA1 Channel 1.  The trigger is a single software start (SWSTART with
+ * EXTSEL=None), not a timer: there is no extra-trigger source that could shift the
+ * ADC->DMA stream by one word during flash-save interrupt blackouts.
+ *
+ * With the software trigger the dual sequence delivers ranks in natural stock
+ * keymap order; sensor.c maps that order to the established scan layout.
  */
 #ifndef API_ADC_H
 #define API_ADC_H
@@ -18,11 +22,11 @@ typedef struct
     const uint8_t *ch_secondary;   /* ADC2 channel numbers, ranks entries */
 } api_adc_dual_cfg_t;
 
-/* Enable clocks, configure TIM4 CC4 trigger, DMA1_Channel1, ADC1/ADC2 and calibrate. */
+/* Enable clocks, configure DMA1_Channel1, ADC1/ADC2 and calibrate. */
 void api_adc_dual_init( const api_adc_dual_cfg_t *cfg );
 
 /* Arm DMA for `dst_words` (at least cfg->ranks 32-bit words, 4-byte aligned)
- * and fire one dual conversion sequence. */
+ * and fire one dual conversion sequence with a single software start. */
 void api_adc_dual_scan_start( uint32_t *dst_words );
 
 /* Non-zero when the last scan's DMA transfer-complete flag is set. */
