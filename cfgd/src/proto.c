@@ -559,6 +559,40 @@ int proto_set_adv2_chunk( const profile_t *pf, int first, const uint8_t *recs16,
     return resp[ 1 ] == 0 ? 0 : -5;
 }
 
+int proto_get_combos( const profile_t *pf, uint8_t *out16x8 )
+{
+    int pos = 0;
+    while( pos < 16 )
+    {
+        int n = 16 - pos;
+        if( n > 7 ) n = 7;
+        uint8_t args[ 2 ];
+        args[ 0 ] = (uint8_t)pos;
+        args[ 1 ] = (uint8_t)n;
+        uint8_t resp[ 512 ];
+        int rc = proto_xfer( pf, pf->cmd_get_combo, args, 2, resp, pf->report_size );
+        if( rc != 0 ) return rc;
+        if( resp[ 1 ] != 0 ) return -5;
+        memcpy( out16x8 + pos * 8, resp + 2, (size_t)n * 8 );
+        pos += n;
+    }
+    return 0;
+}
+
+int proto_set_combo_chunk( const profile_t *pf, int first, const uint8_t *recs8, int count )
+{
+    if( first < 0 || count < 1 || count > 7 || first + count > 16 ) return -4;
+    uint8_t args[ 64 ];
+    args[ 0 ] = (uint8_t)first;
+    args[ 1 ] = (uint8_t)count;
+    args[ 2 ] = 0;
+    memcpy( args + 3, recs8, (size_t)count * 8 );
+    uint8_t resp[ 512 ];
+    int rc = proto_xfer( pf, pf->cmd_set_combo, args, 3 + count * 8, resp, pf->report_size );
+    if( rc != 0 ) return rc;
+    return resp[ 1 ] == 0 ? 0 : -5;
+}
+
 int proto_live_frame( const profile_t *pf, const uint8_t *rgb80x3 )
 {
     for( int first = 0; first < 80; first += 20 )

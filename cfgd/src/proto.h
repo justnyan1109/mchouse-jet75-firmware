@@ -77,6 +77,9 @@ int proto_set_adv_chunk( const profile_t *pf, int first, const uint8_t *recs7, i
  * {dks_thr[4], dks_key[4][mods,usage], tap2[mods,usage], tap3[mods,usage]} */
 int proto_get_adv2( const profile_t *pf, uint8_t *out80x16 );
 int proto_set_adv2_chunk( const profile_t *pf, int first, const uint8_t *recs16, int count );
+/* Combo/chord table: 16 records x 8 bytes {keys[4] (0..79 or 0xFF), action[3], window10ms} */
+int proto_get_combos( const profile_t *pf, uint8_t *out16x8 );
+int proto_set_combo_chunk( const profile_t *pf, int first, const uint8_t *recs8, int count );
 
 /* Live colours: set all 80 matrix LEDs (RGB triplets) on the keyboard (RAM, ~1 s timeout) */
 int proto_live_frame( const profile_t *pf, const uint8_t *rgb80x3 );

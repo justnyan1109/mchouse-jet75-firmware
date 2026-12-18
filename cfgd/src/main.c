@@ -1271,6 +1271,129 @@ static void api_macro_stop( http_req_t *r )
     http_reply_json( r, 200, "{\"ok\":true,\"playing\":false}" );
 }
 
+/* ---------- keyboard combos / chords API (16 combos x 8-byte records) ---------- */
+static void api_combos_get( http_req_t *r )
+{
+    app_t *app = (app_t *)r->user;
+    const profile_t *pf = &app->profile;
+    uint8_t recs[ 16 * 8 ];
+    int rc = proto_get_combos( pf, recs );
+    if( rc != 0 ) { reply_proto_fail( r, rc ); return; }
+    sb_t j;
+    sb_init( &j );
+    sb_puts( &j, "{\"ok\":true,\"count\":16,\"combos\":[" );
+    for( int i = 0; i < 16; i++ )
+    {
+        const uint8_t *rec = recs + i * 8;
+        if( i ) sb_puts( &j, "," );
+        sb_printf( &j, "{\"index\":%d,\"keys\":[", i );
+        int first = 1;
+        for( int s = 0; s < 4; s++ )
+        {
+            if( rec[ s ] < 80 )
+            {
+                if( !first ) sb_puts( &j, "," );
+                sb_printf( &j, "%u", (unsigned)rec[ s ] );
+                first = 0;
+            }
+        }
+        sb_printf( &j, "],\"action\":[%u,%u,%u],\"window_ms\":%u}",
+                   rec[ 4 ], rec[ 5 ], rec[ 6 ], (unsigned)rec[ 7 ] * 10u );
+    }
+    sb_puts( &j, "]}" );
+    http_reply_json( r, 200, j.p );
+    sb_free( &j );
+}
+
+static void api_combo_post( http_req_t *r )
+{
+    app_t *app = (app_t *)r->user;
+    const profile_t *pf = &app->profile;
+    const jval_t *j = body_json( r );
+    if( !j ) { http_reply_error( r, 400, "invalid JSON body" ); return; }
+    int index = (int)j_int( j_get( j, "index" ), -1 );
+    const jval_t *keys = j_get( j, "keys" );
+    const jval_t *act = j_get( j, "action" );
+    long long wms = j_int( j_get( j, "window_ms" ), 0 );
+    if( index < 0 || index > 15 )
+    {
+        json_free( (jval_t *)j );
+        http_reply_error( r, 400, "bad 'index' (0..15)" );
+        return;
+    }
+    uint8_t rec[ 8 ];
+    rec[ 0 ] = rec[ 1 ] = rec[ 2 ] = rec[ 3 ] = 0xFF;
+    rec[ 4 ] = 0x10; rec[ 5 ] = 0; rec[ 6 ] = 0; rec[ 7 ] = 0;
+    if( keys && j_type( keys ) != J_NULL )
+    {
+        if( j_type( keys ) != J_ARR || j_len( keys ) > 4 )
+        {
+            json_free( (jval_t *)j );
+            http_reply_error( r, 400, "'keys' must be an array of up to 4 scan indices 0..79" );
+            return;
+        }
+        int n = j_len( keys );
+        for( int s = 0; s < n; s++ )
+        {
+            long long k = j_int( j_at( keys, s ), -1 );
+            if( k < 0 || k > 79 )
+            {
+                json_free( (jval_t *)j );
+                http_reply_error( r, 400, "bad key index in 'keys' (0..79)" );
+                return;
+            }
+            for( int p = 0; p < s; p++ )
+            {
+                if( rec[ p ] == (uint8_t)k )
+                {
+                    json_free( (jval_t *)j );
+                    http_reply_error( r, 400, "duplicate key in combo" );
+                    return;
+                }
+            }
+            rec[ s ] = (uint8_t)k;
+        }
+    }
+    if( act && j_type( act ) != J_NULL )
+    {
+        if( j_type( act ) != J_ARR || j_len( act ) < 3 )
+        {
+            json_free( (jval_t *)j );
+            http_reply_error( r, 400, "'action' must be [type,a,b]" );
+            return;
+        }
+        rec[ 4 ] = (uint8_t)j_int( j_at( act, 0 ), 0x10 );
+        rec[ 5 ] = (uint8_t)j_int( j_at( act, 1 ), 0 );
+        rec[ 6 ] = (uint8_t)j_int( j_at( act, 2 ), 0 );
+    }
+    json_free( (jval_t *)j );
+    long long wu = ( wms + 5 ) / 10;
+    if( wu < 0 ) wu = 0;
+    if( wu > 25 ) wu = 25;
+    rec[ 7 ] = (uint8_t)wu;
+    int nkeys = 0;
+    for( int s = 0; s < 4; s++ ) if( rec[ s ] < 80 ) nkeys++;
+    int act_ok = ( ( rec[ 4 ] == 0x10 || rec[ 4 ] == 0x30 || rec[ 4 ] == 0x40 ) &&
+                   ( rec[ 5 ] | rec[ 6 ] ) != 0 );
+    if( wu > 0 && ( nkeys < 2 || !act_ok ) )
+    {
+        http_reply_error( r, 400, "enabled combo needs 2..4 keys and a keyboard/media/system action" );
+        return;
+    }
+    if( !act_ok && rec[ 4 ] != 0x10 )
+    {
+        rec[ 4 ] = 0x10; rec[ 5 ] = 0; rec[ 6 ] = 0;
+    }
+    int rc = proto_set_combo_chunk( pf, index, rec, 1 );
+    if( rc == 0 ) rc = proto_cmd_save( pf );
+    if( rc != 0 ) { reply_proto_fail( r, rc ); return; }
+    sb_t b;
+    sb_init( &b );
+    sb_printf( &b, "{\"ok\":true,\"saved\":true,\"index\":%d}", index );
+    http_reply_json( r, 200, b.p );
+    sb_free( &b );
+}
+
 /* ---------- mouse API (MCHOSE A7 Ultra, independent HID device) ---------- */
 
 static const char *RATES_8K[] = { "125", "500", "1000", "2000", "4000", "8000" };
@@ -2307,6 +2430,8 @@ int main( int argc, char **argv )
         { "POST", "/api/macro",             api_macro_post },
         { "POST", "/api/macro/play",        api_macro_play },
         { "POST", "/api/macro/stop",        api_macro_stop },
+        { "GET",  "/api/combos",            api_combos_get },
+        { "POST", "/api/combo",             api_combo_post },
         { "GET",  "/api/mouse",             api_mouse_get },
         { "POST", "/api/mouse/dpi",         api_mouse_dpi },
         { "POST", "/api/mouse/rate",        api_mouse_rate },

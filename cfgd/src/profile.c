@@ -105,6 +105,8 @@ int profile_load( const char *path, profile_t *pf, char *err, size_t err_sz )
     pf->cmd_set_adv = (uint8_t)j_u32( j_get( cmds, "set_adv" ), 0x55 );
     pf->cmd_get_adv2 = (uint8_t)j_u32( j_get( cmds, "get_adv2" ), 0x4A );
     pf->cmd_set_adv2 = (uint8_t)j_u32( j_get( cmds, "set_adv2" ), 0x4B );
+    pf->cmd_get_combo = (uint8_t)j_u32( j_get( cmds, "get_combo" ), 0x4C );
+    pf->cmd_set_combo = (uint8_t)j_u32( j_get( cmds, "set_combo" ), 0x4D );
     pf->cmd_inject_kbd = (uint8_t)j_u32( j_get( cmds, "inject_kbd" ), 0x60 );
     pf->cmd_inject_consumer = (uint8_t)j_u32( j_get( cmds, "inject_consumer" ), 0x61 );
     pf->cmd_inject_mouse = (uint8_t)j_u32( j_get( cmds, "inject_mouse" ), 0x62 );
