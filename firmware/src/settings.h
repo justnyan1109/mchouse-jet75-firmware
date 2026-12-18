@@ -86,8 +86,11 @@ typedef struct __attribute__((packed))
 extern settings_combo_t settings_combos[ SETTINGS_COMBOS ];
 
 void settings_defaults( void );       /* fill RAM with stock defaults (does not save) */
-void settings_init( void );           /* load from flash or defaults + save if needed */
-int  settings_save( void );           /* write RAM settings to flash, 0 on success */
+void settings_init( void );           /* load active profile slot (or defaults + save if needed) */
+int  settings_save( void );           /* write RAM settings to active profile slot, 0 on success */
+int  settings_store_snapshot( uint32_t addr ); /* write RAM settings as a valid blob to any slot addr */
+int  settings_blob_valid_at( uint32_t addr );  /* 1 if current-version valid blob at addr */
+int  settings_reload_active( void );           /* re-read + apply active slot blob into RAM */
 int  settings_loaded_ok( void );      /* 1 if flash contained valid settings */
 
 #endif /* _SETTINGS_H_ */

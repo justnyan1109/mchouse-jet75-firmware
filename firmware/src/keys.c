@@ -16,6 +16,7 @@
 #include "lighting.h"
 #include "api/api_time.h"
 #include "macros.h"
+#include "profiles.h"
 #include "keys.h"
 
 static uint16_t key_base[ SENSOR_KEYS ];
@@ -989,6 +990,15 @@ void keys_poll( void )
                 if( mode == MACRO_MODE_TOGGLE ) macros_toggle( slot );
                 else if( mode == MACRO_MODE_ONCE ) macros_once( slot );
                 else { macros_hold( slot, 1 ); macro_held[ i ] = (int8_t)slot; }
+            }
+            continue;
+        }
+        if( a[ 0 ] == 0x70 )
+        {
+            /* profile switch action: [0x70, slot, 0] — applied after all keys are released */
+            if( !key_prev[ i ] && a[ 1 ] < (uint8_t)PROFILES_COUNT )
+            {
+                profiles_request_switch( a[ 1 ] );
             }
             continue;
         }

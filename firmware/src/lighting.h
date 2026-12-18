@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 void lighting_init( void );
+void lighting_invalidate( void );               /* force a full LED frame re-send (after profile switch) */
 void lighting_tick( uint32_t now_ms );          /* call every main loop iteration */
 void lighting_notify_changed( void );           /* RAM lighting settings changed -> deferred save */
 void lighting_live_set( uint8_t first, uint8_t count, const uint8_t *rgb ); /* host live frame chunk (RAM only, 1 s timeout) */

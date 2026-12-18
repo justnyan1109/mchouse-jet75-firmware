@@ -30,6 +30,7 @@
 #include "keys.h"
 #include "leds.h"
 #include "lighting.h"
+#include "profiles.h"
 #include "cdc.h"
 
 void NMI_Handler( void ) __attribute__( ( interrupt( "machine" ) ) );
@@ -73,6 +74,7 @@ int main( void )
     api_system_watchdog_init( (uint8_t)BOARD_IWDG_PRESCALER, (uint16_t)BOARD_IWDG_RELOAD );
     api_time_init( );
 
+    profiles_init( );
     settings_init( );
     macros_init( );
     sensor_init( );
@@ -91,6 +93,7 @@ int main( void )
         api_system_watchdog_feed( );
         sensor_task( );
         keys_poll( );
+        profiles_tick( );
         leds_service( );
 
         now = api_time_ms( );

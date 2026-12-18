@@ -36,10 +36,15 @@
  *   0x50 LIVE_SET -> req[1]=first matrix idx, req[2]=count (<=20), req[3..]=count x RGB; RAM live frame (~1 s timeout)
  *   0x54 GET_ADV -> req[1]=first scan idx, req[2]=count (<=8) -> count x 7 bytes {type,partner,mode,hold[3],time10ms}
  *   0x55 SET_ADV -> req[1]=first, req[2]=count (<=8), req[3]=pad, req[4..]=count x 7 bytes (RAM only; 0x35 saves)
+ *   0x5C GET_PROFILE -> req[1]=slot -> [2]=active, [3]=valid, [4..19]=name (16 bytes, zero-padded)
+ *   0x5D PROFILE_SWITCH -> req[1]=slot -> [2]=new active slot (status 4 bad slot, 5 empty/invalid, 6 flash error)
+ *   0x5E PROFILE_STORE -> req[1]=slot -> snapshot current RAM settings into slot ([2]=slot; 6 flash error)
+ *   0x5F PROFILE_RENAME -> req[1]=slot, req[2..17]=name16 -> [2]=slot
  *   0x60 INJECT_KBD -> req[1]=mods, req[2..17]=16-byte usage bitmap (injected keys merged with physical)
  *   0x61 INJECT_CONSUMER -> req[1..2]=consumer usage LE, req[3..4]=system usage LE
  *   0x62 INJECT_MOUSE -> req[1]=buttons bitmask, req[2]=dx int8, req[3]=dy int8, req[4]=wheel int8
- *   0x35 SAVE_SETTINGS -> write RAM settings to flash
+ *   0x63 PROFILE_CLEAR -> req[1]=slot (non-active) -> invalidate slot blob ([2]=slot; status 4 bad/active slot)
+ *   0x35 SAVE_SETTINGS -> write RAM settings to active profile slot
  *   0x36 RESET_SETTINGS -> stock defaults + save
  *   0x37 RECALIBRATE -> restart resting baseline calibration
  *   0xFD REBOOT     -> reset without setting boot flag
@@ -62,6 +67,7 @@
 #include "api/api_time.h"
 #include "api/api_system.h"
 #include "macros.h"
+#include "profiles.h"
 
 #define PROTO_REPORT_SIZE   64u
 #define PROTO_PING_LEN      56u
@@ -685,6 +691,55 @@ void proto_poll( void )
             resp[ 4 ] = (uint8_t)( MACRO_DEF_SIZE & 0xFF );
             resp[ 5 ] = (uint8_t)( ( MACRO_DEF_SIZE >> 8 ) & 0xFF );
             resp[ 6 ] = (uint8_t)MACROS_NAME_LEN;
+            break;
+        }
+        case 0x5C:                                  /* GET_PROFILE: slot info */
+        {
+            uint8_t slot = req[ 1 ];
+            uint8_t act = 0, valid = 0;
+            if( slot >= (uint8_t)PROFILES_COUNT || profiles_info( slot, &act, &valid, resp + 4 ) != 0 )
+            {
+                resp[ 1 ] = 4;
+                break;
+            }
+            resp[ 2 ] = act;
+            resp[ 3 ] = valid;
+            break;
+        }
+        case 0x5D:                                  /* PROFILE_SWITCH: load slot + make active */
+        {
+            uint8_t slot = req[ 1 ];
+            int rc;
+            if( slot >= (uint8_t)PROFILES_COUNT ) { resp[ 1 ] = 4; break; }
+            rc = profiles_switch( slot );
+            if( rc == -1 ) resp[ 1 ] = 4;
+            else if( rc == -2 ) resp[ 1 ] = 5;
+            else if( rc != 0 ) resp[ 1 ] = 6;
+            else resp[ 2 ] = profiles_active_slot( );
+            break;
+        }
+        case 0x5E:                                  /* PROFILE_STORE: snapshot RAM settings into slot */
+        {
+            uint8_t slot = req[ 1 ];
+            if( slot >= (uint8_t)PROFILES_COUNT ) { resp[ 1 ] = 4; break; }
+            if( profiles_store( slot ) != 0 ) resp[ 1 ] = 6;
+            else resp[ 2 ] = slot;
+            break;
+        }
+        case 0x5F:                                  /* PROFILE_RENAME: set slot name (16 bytes) */
+        {
+            uint8_t slot = req[ 1 ];
+            if( slot >= (uint8_t)PROFILES_COUNT ) { resp[ 1 ] = 4; break; }
+            if( profiles_rename( slot, req + 2 ) != 0 ) resp[ 1 ] = 6;
+            else resp[ 2 ] = slot;
+            break;
+        }
+        case 0x63:                                  /* PROFILE_CLEAR: invalidate non-active slot */
+        {
+            uint8_t slot = req[ 1 ];
+            if( slot >= (uint8_t)PROFILES_COUNT || slot == profiles_active_slot( ) ) { resp[ 1 ] = 4; break; }
+            if( profiles_clear( slot ) != 0 ) resp[ 1 ] = 6;
+            else resp[ 2 ] = slot;
             break;
         }
         case 0x60:                                  /* INJECT_KBD: full injected keyboard state */

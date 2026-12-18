@@ -71,6 +71,12 @@
 /* ---- persistent keyboard macros blob (separate from settings; 8 slots x 276 B) ---- */
 #define BOARD_MACROS_FLASH_ADDR     0x0802A000UL
 #define BOARD_MACROS_FLASH_LEN      0x1000UL
+/* ---- profile slots: slot 0 = settings blob above, slots 1..7 in free flash; macros are shared ---- */
+#define BOARD_PROFILE_COUNT         8u
+#define BOARD_PROFILE_META_ADDR     0x0802B000UL   /* 1 page metadata: active slot + names + CRC */
+#define BOARD_PROFILE_META_LEN      0x100UL
+#define BOARD_PROFILE_SLOTS_ADDR    0x0802C000UL   /* slot 1..7, each BOARD_SETTINGS_FLASH_LEN */
+#define BOARD_PROFILE_NAME_LEN      16u
 
 /* ---- key engine defaults (stock trigger defaults: press 0x1a0, release 0x95, range 0x73a) ---- */
 #define BOARD_KEY_CAL_SCANS         128u            /* scans averaged for rest baseline at boot */

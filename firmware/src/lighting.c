@@ -254,6 +254,13 @@ void lighting_notify_changed( void )
     change_gen++;
 }
 
+void lighting_invalidate( void )
+{
+    /* settings were replaced (profile switch): re-send every LED on the next render */
+    memset( last_px, 0xFF, sizeof( last_px ) );
+    live_active = 0;
+}
+
 int lighting_save_pending( void )
 {
     return change_gen != saved_gen;

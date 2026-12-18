@@ -6,6 +6,7 @@
 #include "board.h"
 #include "api/api_flash.h"
 #include "settings.h"
+#include "profiles.h"
 
 typedef struct
 {
@@ -292,84 +293,99 @@ void settings_defaults( void )
     }
 }
 
+static uint32_t settings_active_addr( void )
+{
+    uint32_t addr = profiles_slot_addr( profiles_active_slot( ) );
+    return addr ? addr : BOARD_SETTINGS_FLASH_ADDR;
+}
+
+static int settings_apply_v7( const uint8_t *buf )
+{
+    const settings_blob_t *b = (const settings_blob_t *)buf;
+    int i;
+    if( b->magic != SETTINGS_MAGIC || b->version != SETTINGS_VERSION ||
+        b->size != (uint16_t)sizeof( settings_blob_t ) ||
+        b->crc32 != crc32_calc( buf, (uint32_t)sizeof( settings_blob_t ) - 4u ) )
+    {
+        return 0;
+    }
+    memcpy( settings_act, b->act, sizeof( settings_act ) );
+    memcpy( settings_rel, b->rel, sizeof( settings_rel ) );
+    memcpy( settings_range, b->range, sizeof( settings_range ) );
+    memcpy( settings_keymap, b->keymap, sizeof( settings_keymap ) );
+    settings_sensor_mode = b->sensor_mode;
+    if( settings_sensor_mode > 2 ) settings_sensor_mode = 0;
+    settings_light_effect = b->light_effect;
+    if( settings_light_effect >= SETTINGS_LIGHT_EFFECTS ) settings_light_effect = 1;
+    settings_light_brightness = b->light_brightness;
+    if( settings_light_brightness > 100 ) settings_light_brightness = 100;
+    settings_light_speed = b->light_speed;
+    if( settings_light_speed > 100 ) settings_light_speed = 100;
+    memcpy( settings_light_c1, b->light_c1, 3 );
+    memcpy( settings_light_c2, b->light_c2, 3 );
+    memcpy( settings_light_perkey, b->light_perkey, sizeof( settings_light_perkey ) );
+    memcpy( settings_key_mode, b->key_mode, sizeof( settings_key_mode ) );
+    memcpy( settings_rt_down, b->rt_down, sizeof( settings_rt_down ) );
+    memcpy( settings_rt_up, b->rt_up, sizeof( settings_rt_up ) );
+    memcpy( settings_dz_top, b->dz_top, sizeof( settings_dz_top ) );
+    memcpy( settings_dz_bottom, b->dz_bottom, sizeof( settings_dz_bottom ) );
+    memcpy( settings_adv_type, b->adv_type, sizeof( settings_adv_type ) );
+    memcpy( settings_adv_partner, b->adv_partner, sizeof( settings_adv_partner ) );
+    memcpy( settings_adv_mode, b->adv_mode, sizeof( settings_adv_mode ) );
+    memcpy( settings_adv_hold, b->adv_hold, sizeof( settings_adv_hold ) );
+    memcpy( settings_adv_time, b->adv_time, sizeof( settings_adv_time ) );
+    memcpy( settings_adv_dks_thr, b->adv_dks_thr, sizeof( settings_adv_dks_thr ) );
+    memcpy( settings_adv_dks_key, b->adv_dks_key, sizeof( settings_adv_dks_key ) );
+    memcpy( settings_adv_tap2, b->adv_tap2, sizeof( settings_adv_tap2 ) );
+    memcpy( settings_adv_tap3, b->adv_tap3, sizeof( settings_adv_tap3 ) );
+    memcpy( settings_combos, b->combos, sizeof( settings_combos ) );
+    for( i = 0; i < (int)SETTINGS_KEYS; i++ )
+    {
+        if( settings_key_mode[ i ] > 2u ) settings_key_mode[ i ] = 0;
+        if( settings_adv_type[ i ] >= SETTINGS_ADV_COUNT ) settings_adv_type[ i ] = 0;
+        if( settings_adv_partner[ i ] >= SETTINGS_KEYS ) settings_adv_partner[ i ] = 0xFF;
+        if( settings_adv_mode[ i ] > 2u ) settings_adv_mode[ i ] = 0;
+        if( settings_adv_time[ i ] == 0 ) settings_adv_time[ i ] = 20;
+        for( int s = 0; s < SETTINGS_DKS_STAGES; s++ )
+        {
+            if( settings_adv_dks_thr[ i ][ s ] > SETTINGS_DKS_THR_MAX )
+                settings_adv_dks_thr[ i ][ s ] = SETTINGS_DKS_THR_MAX;
+        }
+    }
+    for( int c = 0; c < SETTINGS_COMBOS; c++ )
+    {
+        settings_combo_t *cm = &settings_combos[ c ];
+        int valid = 0, dup = 0, p, s;
+        if( cm->window > SETTINGS_COMBO_WINDOW_MAX ) cm->window = SETTINGS_COMBO_WINDOW_MAX;
+        for( s = 0; s < SETTINGS_COMBO_KEYS; s++ )
+        {
+            if( cm->keys[ s ] >= (uint8_t)SETTINGS_KEYS ) { cm->keys[ s ] = 0xFF; continue; }
+            for( p = 0; p < s; p++ )
+            {
+                if( cm->keys[ p ] == cm->keys[ s ] ) dup = 1;
+            }
+            valid++;
+        }
+        if( dup || valid < 2 ) cm->window = 0;
+        if( !( ( cm->action[ 0 ] == 0x10 && ( cm->action[ 1 ] || cm->action[ 2 ] ) ) ||
+                ( cm->action[ 0 ] == 0x30 && ( cm->action[ 1 ] || cm->action[ 2 ] ) ) ||
+                ( cm->action[ 0 ] == 0x40 && ( cm->action[ 1 ] || cm->action[ 2 ] ) ) ) )
+        {
+            cm->window = 0;
+        }
+    }
+    blob_loaded_ok = 1;
+    return 1;
+}
+
 void settings_init( void )
 {
     const settings_blob_t *b = (const settings_blob_t *)blob_buf;
+    uint32_t saddr = settings_active_addr( );
     int i;
-    memcpy( blob_buf, (const void *)BOARD_SETTINGS_FLASH_ADDR, BOARD_SETTINGS_FLASH_LEN );
+    memcpy( blob_buf, (const void *)saddr, BOARD_SETTINGS_FLASH_LEN );
     blob_loaded_ok = 0;
-    if( b->magic == SETTINGS_MAGIC && b->version == SETTINGS_VERSION &&
-        b->size == (uint16_t)sizeof( settings_blob_t ) &&
-        b->crc32 == crc32_calc( blob_buf, (uint32_t)sizeof( settings_blob_t ) - 4u ) )
-    {
-        memcpy( settings_act, b->act, sizeof( settings_act ) );
-        memcpy( settings_rel, b->rel, sizeof( settings_rel ) );
-        memcpy( settings_range, b->range, sizeof( settings_range ) );
-        memcpy( settings_keymap, b->keymap, sizeof( settings_keymap ) );
-        settings_sensor_mode = b->sensor_mode;
-        if( settings_sensor_mode > 2 ) settings_sensor_mode = 0;
-        settings_light_effect = b->light_effect;
-        if( settings_light_effect >= SETTINGS_LIGHT_EFFECTS ) settings_light_effect = 1;
-        settings_light_brightness = b->light_brightness;
-        if( settings_light_brightness > 100 ) settings_light_brightness = 100;
-        settings_light_speed = b->light_speed;
-        if( settings_light_speed > 100 ) settings_light_speed = 100;
-        memcpy( settings_light_c1, b->light_c1, 3 );
-        memcpy( settings_light_c2, b->light_c2, 3 );
-        memcpy( settings_light_perkey, b->light_perkey, sizeof( settings_light_perkey ) );
-        memcpy( settings_key_mode, b->key_mode, sizeof( settings_key_mode ) );
-        memcpy( settings_rt_down, b->rt_down, sizeof( settings_rt_down ) );
-        memcpy( settings_rt_up, b->rt_up, sizeof( settings_rt_up ) );
-        memcpy( settings_dz_top, b->dz_top, sizeof( settings_dz_top ) );
-        memcpy( settings_dz_bottom, b->dz_bottom, sizeof( settings_dz_bottom ) );
-        memcpy( settings_adv_type, b->adv_type, sizeof( settings_adv_type ) );
-        memcpy( settings_adv_partner, b->adv_partner, sizeof( settings_adv_partner ) );
-        memcpy( settings_adv_mode, b->adv_mode, sizeof( settings_adv_mode ) );
-        memcpy( settings_adv_hold, b->adv_hold, sizeof( settings_adv_hold ) );
-        memcpy( settings_adv_time, b->adv_time, sizeof( settings_adv_time ) );
-        memcpy( settings_adv_dks_thr, b->adv_dks_thr, sizeof( settings_adv_dks_thr ) );
-        memcpy( settings_adv_dks_key, b->adv_dks_key, sizeof( settings_adv_dks_key ) );
-        memcpy( settings_adv_tap2, b->adv_tap2, sizeof( settings_adv_tap2 ) );
-        memcpy( settings_adv_tap3, b->adv_tap3, sizeof( settings_adv_tap3 ) );
-        memcpy( settings_combos, b->combos, sizeof( settings_combos ) );
-        for( i = 0; i < (int)SETTINGS_KEYS; i++ )
-        {
-            if( settings_key_mode[ i ] > 2u ) settings_key_mode[ i ] = 0;
-            if( settings_adv_type[ i ] >= SETTINGS_ADV_COUNT ) settings_adv_type[ i ] = 0;
-            if( settings_adv_partner[ i ] >= SETTINGS_KEYS ) settings_adv_partner[ i ] = 0xFF;
-            if( settings_adv_mode[ i ] > 2u ) settings_adv_mode[ i ] = 0;
-            if( settings_adv_time[ i ] == 0 ) settings_adv_time[ i ] = 20;
-            for( int s = 0; s < SETTINGS_DKS_STAGES; s++ )
-            {
-                if( settings_adv_dks_thr[ i ][ s ] > SETTINGS_DKS_THR_MAX )
-                    settings_adv_dks_thr[ i ][ s ] = SETTINGS_DKS_THR_MAX;
-            }
-        }
-        for( int c = 0; c < SETTINGS_COMBOS; c++ )
-        {
-            settings_combo_t *cm = &settings_combos[ c ];
-            int valid = 0, dup = 0, p, s;
-            if( cm->window > SETTINGS_COMBO_WINDOW_MAX ) cm->window = SETTINGS_COMBO_WINDOW_MAX;
-            for( s = 0; s < SETTINGS_COMBO_KEYS; s++ )
-            {
-                if( cm->keys[ s ] >= (uint8_t)SETTINGS_KEYS ) { cm->keys[ s ] = 0xFF; continue; }
-                for( p = 0; p < s; p++ )
-                {
-                    if( cm->keys[ p ] == cm->keys[ s ] ) dup = 1;
-                }
-                valid++;
-            }
-            if( dup || valid < 2 ) cm->window = 0;
-            if( !( ( cm->action[ 0 ] == 0x10 && ( cm->action[ 1 ] || cm->action[ 2 ] ) ) ||
-                    ( cm->action[ 0 ] == 0x30 && ( cm->action[ 1 ] || cm->action[ 2 ] ) ) ||
-                    ( cm->action[ 0 ] == 0x40 && ( cm->action[ 1 ] || cm->action[ 2 ] ) ) ) )
-            {
-                cm->window = 0;
-            }
-        }
-        blob_loaded_ok = 1;
-        return;
-    }
+    if( settings_apply_v7( blob_buf ) ) return;
     /* migrate v6 blob (advanced keys 2.0, no combos) */
     if( b->magic == SETTINGS_MAGIC && b->version == 6u &&
         b->size == (uint16_t)sizeof( settings_blob_v6_t ) )
@@ -578,10 +594,9 @@ int settings_loaded_ok( void )
     return blob_loaded_ok ? 1 : 0;
 }
 
-int settings_save( void )
+static uint32_t settings_build_blob( void )
 {
     settings_blob_t *b = (settings_blob_t *)blob_buf;
-    uint32_t crc;
     int i;
     for( i = 0; i < (int)sizeof( blob_buf ); i++ ) blob_buf[ i ] = 0;
     b->magic = SETTINGS_MAGIC;
@@ -613,18 +628,60 @@ int settings_save( void )
     memcpy( b->adv_tap2, settings_adv_tap2, sizeof( settings_adv_tap2 ) );
     memcpy( b->adv_tap3, settings_adv_tap3, sizeof( settings_adv_tap3 ) );
     memcpy( b->combos, settings_combos, sizeof( settings_combos ) );
-    crc = crc32_calc( blob_buf, (uint32_t)sizeof( settings_blob_t ) - 4u );
-    b->crc32 = crc;
-    if( api_flash_write( BOARD_SETTINGS_FLASH_ADDR, blob_buf, BOARD_SETTINGS_FLASH_LEN ) != 0 )
+    b->crc32 = crc32_calc( blob_buf, (uint32_t)sizeof( settings_blob_t ) - 4u );
+    return b->crc32;
+}
+
+static int settings_write_blob( uint32_t addr, uint32_t crc )
+{
+    settings_blob_t *b = (settings_blob_t *)blob_buf;
+    if( api_flash_write( addr, blob_buf, BOARD_SETTINGS_FLASH_LEN ) != 0 )
     {
         return -1;
     }
     /* verify */
-    memcpy( blob_buf, (const void *)BOARD_SETTINGS_FLASH_ADDR, BOARD_SETTINGS_FLASH_LEN );
+    memcpy( blob_buf, (const void *)addr, BOARD_SETTINGS_FLASH_LEN );
     if( b->magic != SETTINGS_MAGIC || b->crc32 != crc )
     {
         return -2;
     }
+    return 0;
+}
+
+int settings_save( void )
+{
+    uint32_t crc = settings_build_blob( );
+    int rc = settings_write_blob( settings_active_addr( ), crc );
+    if( rc != 0 ) return rc;
     blob_loaded_ok = 1;
     return 0;
+}
+
+int settings_store_snapshot( uint32_t addr )
+{
+    uint32_t crc;
+    if( addr == 0u ) return -1;
+    crc = settings_build_blob( );
+    return settings_write_blob( addr, crc );
+}
+
+int settings_blob_valid_at( uint32_t addr )
+{
+    const settings_blob_t *b = (const settings_blob_t *)addr;
+    if( addr == 0u ) return 0;
+    if( b->magic != SETTINGS_MAGIC || b->version != SETTINGS_VERSION ||
+        b->size != (uint16_t)sizeof( settings_blob_t ) )
+    {
+        return 0;
+    }
+    return ( b->crc32 == crc32_calc( (const uint8_t *)addr, (uint32_t)sizeof( settings_blob_t ) - 4u ) ) ? 1 : 0;
+}
+
+int settings_reload_active( void )
+{
+    uint32_t addr = settings_active_addr( );
+    blob_loaded_ok = 0;
+    if( addr == 0u ) return 0;
+    memcpy( blob_buf, (const void *)addr, BOARD_SETTINGS_FLASH_LEN );
+    return settings_apply_v7( blob_buf );
 }
