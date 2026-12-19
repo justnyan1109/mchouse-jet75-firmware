@@ -1019,6 +1019,7 @@ static void api_script_params( http_req_t *r )
         http_reply_json( r, 200, b.p ); sb_free( &b );
         return;
     }
+    if( n > SCRIPT_MAX_PARAMS ) n = SCRIPT_MAX_PARAMS;
     sb_t b;
     sb_init( &b );
     sb_puts( &b, "{\"ok\":true,\"params\":[" );
@@ -1084,10 +1085,11 @@ static void api_script_stop( http_req_t *r )
 
 static void api_script_status( http_req_t *r )
 {
-    char name[ 80 ], err[ 300 ];
+    char name[ 80 ], err[ 300 ], log[ 1800 ];
     int running = 0;
     double fps = 0;
     lua_engine_status( name, sizeof( name ), &running, &fps, err, sizeof( err ) );
+    lua_engine_get_log( log, sizeof( log ) );
     sb_t b;
     sb_init( &b );
     sb_puts( &b, "{\"ok\":true,\"running\":" );
@@ -1095,6 +1097,7 @@ static void api_script_status( http_req_t *r )
     sb_puts( &b, ",\"name\":" ); sb_put_json_str( &b, name );
     sb_puts( &b, ",\"fps\":" ); sb_printf( &b, "%g", fps );
     sb_puts( &b, ",\"error\":" ); sb_put_json_str( &b, err );
+    sb_puts( &b, ",\"log\":" ); sb_put_json_str( &b, log );
     sb_puts( &b, "}" );
     http_reply_json( r, 200, b.p );
     sb_free( &b );

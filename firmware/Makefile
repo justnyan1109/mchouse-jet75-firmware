@@ -30,7 +30,7 @@ OBJS := build/main.o build/proto.o build/hid.o build/cdc.o build/sensor.o build/
         build/ch32v30x_adc.o build/ch32v30x_usart.o build/ch32v30x_misc.o \
         build/ch32v30x_i2c.o build/startup_ch32v30x.o
 
-all: build/jet75_fw.bin
+all: build/jet75_fw.bin build/jet75_fw.ota
 
 build:
 	mkdir -p build
@@ -50,9 +50,15 @@ build/jet75_fw.elf: $(OBJS) $(BOARD_DIR)/Link.ld
 build/jet75_fw.raw.bin: build/jet75_fw.elf
 	$(OBJCOPY) -O binary $< $@
 
-build/jet75_fw.bin: build/jet75_fw.raw.bin tools/mkimage.py $(BOARD_DIR)/board.h
+STOCK_DEP := $(wildcard $(STOCK))
+
+build/jet75_fw.bin: build/jet75_fw.raw.bin tools/mkimage.py $(BOARD_DIR)/board.h $(STOCK_DEP)
 	$(PYTHON) tools/mkimage.py --board $(BOARD_DIR)/board.h --stock $(STOCK) build/jet75_fw.raw.bin $@
 	$(SIZE) build/jet75_fw.elf
+
+# mkimage writes the .ota next to the .bin; regenerate both if the package was removed
+build/jet75_fw.ota: build/jet75_fw.bin
+	@test -f $@ || $(PYTHON) tools/mkimage.py --board $(BOARD_DIR)/board.h --stock $(STOCK) build/jet75_fw.raw.bin build/jet75_fw.bin
 
 clean:
 	rm -rf build

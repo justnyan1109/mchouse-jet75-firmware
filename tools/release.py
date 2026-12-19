@@ -242,9 +242,12 @@ def cmd_build(args):
     if out.exists() and any(out.iterdir()) and not args.force:
         raise SystemExit("%s is not empty (use --force)" % out)
     out.mkdir(parents=True, exist_ok=True)
-    for p in out.iterdir():
-        if p.is_file():
-            p.unlink()
+    if out.exists():
+        for p in list(out.iterdir()):
+            if p.is_dir():
+                shutil.rmtree(p)
+            else:
+                p.unlink()
 
     commit, short, describe, dirty = git_info()
     version = args.version or describe
@@ -256,11 +259,10 @@ def cmd_build(args):
             raise SystemExit("signing key required: --private-key PATH or RELEASE_SIGNING_KEY env, or --no-sign")
         SigningKey, pub_hex = public_from_private(priv_path)
         pub_path = Path(args.public_key)
-        if pub_path.exists() and bytes.fromhex(json.loads(pub_path.read_text(encoding="utf-8"))["public_key"]) != bytes.fromhex(pub_hex):
-            raise SystemExit("public key file %s does not match private key" % pub_path)
         if not pub_path.exists():
-            write_public_key(pub_path, pub_hex)
-            log("wrote public key %s" % pub_path)
+            raise SystemExit("public key file %s is missing (commit docs/release-signing-key.pub; build does not create it)" % pub_path)
+        if bytes.fromhex(json.loads(pub_path.read_text(encoding="utf-8"))["public_key"]) != bytes.fromhex(pub_hex):
+            raise SystemExit("public key file %s does not match private key" % pub_path)
     else:
         pub_hex = None
 
@@ -277,6 +279,26 @@ def cmd_build(args):
             artifacts.append((name, out / name))
         elif required:
             raise SystemExit("missing %s (build firmware first)" % src)
+    # .ota must correspond to the current .bin (raw prefix + CRC32)
+    try:
+        bin_data = (out / "jet75_fw.bin").read_bytes()
+        ota_data = (out / "jet75_fw.ota").read_bytes()
+        import struct as _struct, zlib as _zlib
+        magic, ver, hsz, raw_len, crc = _struct.unpack_from("<4sHHII", ota_data, 0)
+        raw_ota = ota_data[16:]
+        if magic != b"J75O" or ver != 1 or hsz != 16 or len(raw_ota) != raw_len or            bin_data[:raw_len] != raw_ota or (_zlib.crc32(raw_ota) & 0xFFFFFFFF) != crc:
+            raise SystemExit("firmware .ota does not match .bin (rebuild firmware)")
+    except SystemExit:
+        raise
+    except Exception as e:
+        raise SystemExit("cannot cross-check .ota vs .bin: %r" % (e,))
+
+    pub_src = Path(args.public_key)
+    if pub_src.exists():
+        pub_dst = out / "docs" / "release-signing-key.pub"
+        pub_dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(pub_src, pub_dst)
+        artifacts.append(("docs/release-signing-key.pub", pub_dst))
 
     cfgd_exe = ROOT / "cfgd" / "cfgd.exe"
     cfgd_loader = ROOT / "cfgd" / "WebView2Loader.dll"
@@ -324,6 +346,8 @@ def cmd_build(args):
         for p in sorted(HERE.iterdir()):
             if p.is_file() and p.suffix in (".py", ".md"):
                 zf.write(p, "tools/" + p.name)
+        if pub_src.exists():
+            zf.write(pub_src, "docs/release-signing-key.pub")
     artifacts.append(("jet75-tools.zip", tools_zip))
 
     # Notes need artifact hashes; compute preliminary artifact list first.
@@ -375,7 +399,7 @@ def cmd_build(args):
         sig_path.unlink()
 
     if dirty and not args.allow_dirty:
-        log("WARN: git worktree was dirty when building this bundle")
+        raise SystemExit("git worktree is dirty (commit changes or pass --allow-dirty to build anyway)")
     log("release %s -> %s (%d artifacts, commit %s, signed=%s)"
         % (version, out, len(art_list), short, SigningKey is not None))
     for a in art_list:
@@ -386,7 +410,14 @@ def cmd_build(args):
 def cmd_verify(args):
     VerifyKey = need_nacl()[1]
     d = Path(args.dir).resolve()
-    pub_path = Path(args.public_key) if args.public_key else DEFAULT_PUBKEY
+    if args.public_key:
+        pub_path = Path(args.public_key)
+    elif (d / "docs" / "release-signing-key.pub").exists():
+        pub_path = d / "docs" / "release-signing-key.pub"
+    else:
+        pub_path = DEFAULT_PUBKEY
+    if not pub_path.exists():
+        raise SystemExit("public key file not found: %s (copy docs/release-signing-key.pub into the bundle or pass --public-key)" % pub_path)
     if not (d / "SHA256SUMS").exists():
         raise SystemExit("%s: missing SHA256SUMS" % d)
     pub_hex = load_public_key(pub_path).hex()
@@ -409,9 +440,18 @@ def cmd_verify(args):
         m = re.match(r"^([0-9a-f]{64})  (.+)$", line)
         if not m:
             raise SystemExit("bad SHA256SUMS line: %r" % line)
-        entries[m.group(2)] = m.group(1)
+        name = m.group(2)
+        if name.startswith("/") or name.startswith("\\") or ".." in Path(name).parts or "\\" in name:
+            raise SystemExit("unsafe path in SHA256SUMS: %r" % name)
+        if name in entries:
+            raise SystemExit("duplicate entry in SHA256SUMS: %s" % name)
+        entries[name] = m.group(1)
     for name, expected in entries.items():
-        p = d / name
+        p = (d / name).resolve()
+        try:
+            p.relative_to(d)
+        except Exception:
+            raise SystemExit("artifact path escapes bundle: %s" % name)
         if not p.exists():
             raise SystemExit("missing artifact listed in SHA256SUMS: %s" % name)
         got = sha256_file(p)
@@ -419,13 +459,24 @@ def cmd_verify(args):
             raise SystemExit("CHECKSUM FAILED: %s (expected %s, got %s)" % (name, expected, got))
     log("checksums OK (%d files)" % len(entries))
     manifest_path = d / "release-manifest.json"
-    if manifest_path.exists():
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        for a in manifest.get("artifacts", []):
-            if entries.get(a["name"]) != a["sha256"]:
-                raise SystemExit("manifest mismatch for %s" % a["name"])
-        log("manifest OK: version=%s commit=%s artifacts=%d"
-            % (manifest.get("version"), manifest.get("commit_short"), len(manifest.get("artifacts", []))))
+    if not manifest_path.exists():
+        raise SystemExit("%s: missing release-manifest.json" % d)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    signing = manifest.get("signing", {})
+    if signing.get("algorithm") != "ed25519" or        str(signing.get("public_key", "")).lower() != pub_hex.lower():
+        raise SystemExit("manifest signing key/algorithm does not match %s" % pub_path)
+    for a in manifest.get("artifacts", []):
+        if entries.get(a["name"]) != a["sha256"]:
+            raise SystemExit("manifest mismatch for %s" % a["name"])
+    if set(entries) - {"release-manifest.json"} != set(a["name"] for a in manifest.get("artifacts", [])):
+        raise SystemExit("manifest artifact list differs from SHA256SUMS")
+    allowed_extra = {"SHA256SUMS", "SHA256SUMS.sig", "release-manifest.json"}
+    actual = {p.relative_to(d).as_posix() for p in d.rglob("*") if p.is_file()}
+    unexpected = sorted(actual - set(entries) - allowed_extra)
+    if unexpected:
+        raise SystemExit("unexpected file(s) in bundle: %s" % ", ".join(unexpected[:8]))
+    log("manifest OK: version=%s commit=%s artifacts=%d"
+        % (manifest.get("version"), manifest.get("commit_short"), len(manifest.get("artifacts", []))))
     log("VERIFIED %s" % d)
     return 0
 

@@ -161,20 +161,23 @@ def main():
 
     check("GET_KEYMAP layer 0", c_keymap)
 
-    # 10) Profiles 0x5C: exactly one active valid slot
+    # 10) Profiles 0x5C: one active slot (r[2]) which must be valid (r[3]); other slots
+    # may be valid too (8 independent profile slots are a normal feature).
     def c_profiles():
-        active = []
+        r0 = xf(0x5C, bytes([0]))
+        active = r0[2]
+        if active > 7:
+            raise RuntimeError("bad active slot %d" % active)
+        valid_slots = []
         for slot in range(8):
             r = xf(0x5C, bytes([slot]))
+            if r[2] != active:
+                raise RuntimeError("active marker mismatch: slot %d reports %d (expected %d)" % (slot, r[2], active))
             if r[3]:
-                active.append(slot)
-        if not active:
-            raise RuntimeError("no valid profile slot")
-        if len(active) != 1:
-            raise RuntimeError("multiple valid slots: %s" % active)
-        if xf(0x5C, bytes([active[0]]))[2] != active[0]:
-            raise RuntimeError("active marker mismatch")
-        return "active valid slot=%d" % active[0]
+                valid_slots.append(slot)
+        if active not in valid_slots or xf(0x5C, bytes([active]))[3] != 1:
+            raise RuntimeError("active slot %d is not valid (valid=%s)" % (active, valid_slots))
+        return "active slot=%d valid=%s" % (active, valid_slots)
 
     check("profiles metadata", c_profiles)
 

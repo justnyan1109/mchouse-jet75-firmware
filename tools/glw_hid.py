@@ -71,11 +71,10 @@ class GlwDev:
         for attempt in range(retries):
             self._drain()
             q = [0x55, cmd, 0, 0, size & 0xff, off & 0xff, (off >> 8) & 0xff, 0]
-            if data:
-                q += list(data[:size])
+            payload = list(data[:size]) if data else []
+            q += payload
             q += [0] * (64 - len(q))
-            q[3] = sum(q[4:8]) & 0xff
-            # NOTE: for writes, checksum covers size/off/0 + data? docs say bytes 4..size+7; test with reads first
+            q[3] = sum(q[4:8 + len(payload)]) & 0xff
             n = self.dev.write([0x00] + q)
             rb = self._read_reply(cmd, timeout)
             if rb is not None:
@@ -102,9 +101,15 @@ class GlwDev:
         while cur < size:
             n = min(56, size - cur)
             rb = self.cmd_raw(cmd, off + cur, n)
+            if rb is None or len(rb) < 8:
+                raise RuntimeError('short reply header cmd %#x off %#x' % (cmd, off + cur))
             got = rb[4]
+            if got != n:
+                raise RuntimeError('short read cmd %#x off %#x: got %d of %d bytes' % (cmd, off + cur, got, n))
+            if len(rb) < 8 + got:
+                raise RuntimeError('truncated reply cmd %#x off %#x' % (cmd, off + cur))
             out += rb[8:8 + got]
-            cur += n
+            cur += got
         return bytes(out)
 
     def get_func_config(self, profile):

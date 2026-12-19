@@ -7,6 +7,7 @@
   /* ---------- API token (auto from ?token= for the embedded window, else prompt/localStorage) ---------- */
   const TOKEN_KEY = 'cfgd_token';
   let API_TOKEN = '';
+  let tokenPromptOpen = false;
   (function initToken() {
     try {
       const u = new URL(location.href);
@@ -127,6 +128,45 @@
   function modNames(mask) {
     return MODBITS.filter((m) => mask & m[0]).map((m) => m[1]);
   }
+  function escHtml(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  const F0_SPECIAL_NAMES = {
+    0x2F: 'Следующий эффект', 0x2E: 'Предыдущий эффект', 0x2C: 'Подсветка выкл',
+    0x32: 'Яркость +', 0x33: 'Яркость −', 0x35: 'Яркость вкл/выкл',
+    0x36: 'Скорость +', 0x37: 'Скорость −',
+    0x3E: 'Пресет цветов +', 0x3C: 'Пресет цветов −', 0x3D: 'Пресет цветов −',
+    0x40: 'Основной цвет −', 0x41: 'Основной цвет +',
+    0x42: 'Вторичный цвет −', 0x43: 'Вторичный цвет +',
+    0x04: 'Режим Windows', 0x05: 'Режим macOS',
+    0x51: 'Win+Space', 0x53: 'Win+Shift+3', 0x54: 'Win+Shift+4',
+    0x57: 'Shift+F12', 0x58: 'Win+Q',
+  };
+  const F0_SPECIAL_OPTIONS = [
+    [0x2F, 'Следующий эффект подсветки'], [0x2E, 'Предыдущий эффект подсветки'],
+    [0x2C, 'Подсветка выключена'],
+    [0x32, 'Яркость +'], [0x33, 'Яркость −'], [0x35, 'Яркость вкл/выкл (0 ↔ последняя)'],
+    [0x36, 'Скорость +'], [0x37, 'Скорость −'],
+    [0x40, 'Основной цвет −'], [0x41, 'Основной цвет +'],
+    [0x42, 'Вторичный цвет −'], [0x43, 'Вторичный цвет +'],
+    [0x3E, 'Пресет цветов + (устар.)'], [0x3C, 'Пресет цветов − (устар.)'],
+    [0x04, 'Режим Windows'], [0x05, 'Режим macOS'],
+    [0x51, 'Win+Space'], [0x53, 'Win+Shift+3'], [0x54, 'Win+Shift+4'],
+    [0x57, 'Shift+F12'], [0x58, 'Win+Q'],
+  ];
+  const DEFAULT_PALETTE = [
+    { name: 'Красный', color: [255, 48, 48] }, { name: 'Оранжевый', color: [255, 128, 0] },
+    { name: 'Жёлтый', color: [255, 214, 0] }, { name: 'Лайм', color: [170, 255, 48] },
+    { name: 'Зелёный', color: [48, 224, 96] }, { name: 'Бирюзовый', color: [0, 224, 184] },
+    { name: 'Голубой', color: [0, 196, 255] }, { name: 'Синий', color: [64, 112, 255] },
+    { name: 'Индиго', color: [120, 72, 255] }, { name: 'Фиолетовый', color: [184, 80, 255] },
+    { name: 'Пурпурный', color: [236, 64, 220] }, { name: 'Розовый', color: [255, 88, 168] },
+  ];
+  function axisSlotLabel(slot) {
+    const cfg = app.axes && app.axes[slot];
+    const tgt = (cfg && typeof AXIS_TARGET_NAMES !== 'undefined' && AXIS_TARGET_NAMES[cfg.target]) || '';
+    return 'Ось ' + (slot + 1) + (tgt ? ' — ' + tgt : '');
+  }
   function actionLabel(a) {
     const t = a[0], x = a[1], y = a[2];
     if (t === 0x10) {
@@ -145,8 +185,10 @@
     }
     if (t === 0xF0) {
       if (x === 0xFF) return 'Fn → слой ' + (y + 1);
-      return 'Fn-код 0x' + x.toString(16).toUpperCase().padStart(2, '0');
+      const nm = F0_SPECIAL_NAMES[x];
+      return nm || ('Спецфункция 0x' + x.toString(16).toUpperCase().padStart(2, '0'));
     }
+    if (t === 0x80) return axisSlotLabel(x & 3);
     if (t === 0x60) {
       const nm = (typeof kmacSlotName === 'function') ? kmacSlotName(x) : '';
       const mn = y === 1 ? 'вкл/выкл' : (y === 2 ? '1 раз' : 'удерж.');
@@ -178,7 +220,9 @@
     kmacRecording: false, kmacRecLast: 0, kmacRecMod: 0, kmacRecMap: {},
     kmac: null, kmacSlot: 0, kmacSlots: [], kmacCaps: { slots: 8, max_steps: 32, name_len: 16 },
     selKey: -1, selLayer: 0, selMapKey: -1,
-    editor: { type: 0x10, mods: 0, usage: 0, media: 0xCD, fnLayer: 1, macroSlot: 0, macroMode: 0, profileSlot: 0 },
+    keySel: new Set(), keyMultiMode: false, zones: [], activeZone: -1, keysPollBusy: false,
+    editor: { type: 0x10, mods: 0, usage: 0, media: 0xCD, fnLayer: 1, f0IsLayer: true, f0special: 0x2F,
+              macroSlot: 0, macroMode: 0, profileSlot: 0, axisSlot: 0 },
     captureArmed: false, pollTimer: null, keysTimer: null, activePage: 'overview',
     statusTimer: null,
   };
@@ -201,7 +245,12 @@
     try {
       let res = await doFetch(API_TOKEN);
       if (res.status === 401) {
-        const entered = window.prompt('Требуется токен доступа cfgd.\nОн лежит в файле token.txt рядом с cfgd.exe:', '');
+        if (tokenPromptOpen) return { ok: false, error: 'unauthorized' };
+        tokenPromptOpen = true;
+        let entered = null;
+        try {
+          entered = window.prompt('Требуется токен доступа cfgd.\nОн лежит в файле token.txt рядом с cfgd.exe:', '');
+        } finally { tokenPromptOpen = false; }
         if (entered && entered.trim()) {
           API_TOKEN = entered.trim();
           try { localStorage.setItem(TOKEN_KEY, API_TOKEN); } catch (e) { /* ignore */ }
@@ -329,6 +378,13 @@
     else if (first) selectPage(first);
   }
   function selectPage(id) {
+    const prev = app.activePage;
+    if (prev !== id) {
+      if (app.kmacRecording) kmacRecordStop('Запись макроса остановлена');
+      app.captureArmed = false;
+      if ($('km-capture-hint')) $('km-capture-hint').hidden = true;
+      if (app.comboCapture) cancelComboCapture(true);
+    }
     app.activePage = id;
     if (history.replaceState) history.replaceState(null, '', '#' + id);
     document.body.classList.toggle('wide-layout', id === 'keys' || id === 'keymap' || id === 'macros' || id === 'lighting');
@@ -394,7 +450,7 @@
         c.style.gridColumn = 'span ' + Math.round((item.w || 1) * 4);
         c.dataset.w = item.w || 1;
         c.innerHTML = inner;
-        c.addEventListener('click', () => onKeyClick(item.i));
+        c.addEventListener('click', (ev) => onKeyClick(item.i, ev));
         r.appendChild(c);
       });
       box.appendChild(r);
@@ -417,6 +473,7 @@
       `<div class="bar"><div class="bar-fill" id="kbar-${i}"></div></div>`,
       selectKey);
     updateKeysCards();
+    updateKeysSelectionUi();
   }
   /* show current layer-0 action and RT mode badge on every key of the live layout */
   function updateKeysCards() {
@@ -585,6 +642,8 @@
   async function loadKeysPage() {
     await ensureLayer(0);
     setupAdvUi();
+    loadZones();
+    renderZones();
     if (!$('keys-grid').children.length) buildKeysGrid();
     const r = await api('/api/keys/config');
     if (r && r.ok) {
@@ -592,6 +651,7 @@
       updateKeysCards();
       if (app.selKey >= 0) fillKeyEditor(app.selKey);
     } else if (r) toast('Настройки клавиш: ' + (r.error || 'ошибка'), true);
+    updateKeysSelectionUi();
     await refreshFullCal();
     await pollKeysOnce();
   }
@@ -726,16 +786,110 @@
     return `${label}  (#${i}, слой 0: ${keyName(i)})`;
   }
 
-  function selectKey(i) {
-    app.selKey = i;
-    document.querySelectorAll('#keys-grid .kcard').forEach((el) => el.classList.remove('selected'));
-    const el = $('kcard-' + i); if (el) el.classList.add('selected');
-    fillKeyEditor(i);
-    const ed = $('keys-editor');
-    if (ed) {
-      const r = ed.getBoundingClientRect();
-      if (r.top > window.innerHeight - 140 || r.bottom < 80) {
-        ed.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  function zonesStorageKey() { return 'cfgd_zones_v1_' + ((app.profile && app.profile.id) || 'default'); }
+  function loadZones() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(zonesStorageKey()) || '[]');
+      app.zones = Array.isArray(arr) ? arr.map((z) => ({
+        name: String((z && z.name) || 'Зона').slice(0, 24),
+        keys: Array.isArray(z && z.keys) ? z.keys.filter((k) => Number.isInteger(k) && k >= 0 && k < 80) : [],
+      })).filter((z) => z.keys.length > 0).slice(0, 24) : [];
+    } catch (e) { app.zones = []; }
+    app.activeZone = -1;
+  }
+  function saveZones() {
+    try { localStorage.setItem(zonesStorageKey(), JSON.stringify(app.zones)); } catch (e) { /* ignore */ }
+  }
+  function renderZones() {
+    const box = $('keys-zones'); if (!box) return;
+    box.innerHTML = '';
+    if (!app.zones.length) {
+      const sp = document.createElement('span'); sp.className = 'muted small'; sp.textContent = 'нет';
+      box.appendChild(sp); return;
+    }
+    app.zones.forEach((z, idx) => {
+      const chip = document.createElement('div');
+      chip.className = 'zone-chip' + (idx === app.activeZone ? ' active' : '');
+      chip.dataset.zone = String(idx);
+      const sel = document.createElement('button');
+      sel.type = 'button'; sel.className = 'zone-select'; sel.title = 'Выбрать клавиши зоны';
+      sel.textContent = z.name + ' · ' + z.keys.length;
+      sel.addEventListener('click', () => selectZone(idx));
+      const del = document.createElement('button');
+      del.type = 'button'; del.className = 'zone-del'; del.textContent = '×'; del.title = 'Удалить зону';
+      del.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        app.zones.splice(idx, 1);
+        if (app.activeZone === idx) app.activeZone = -1;
+        else if (app.activeZone > idx) app.activeZone--;
+        saveZones(); renderZones(); updateKeysSelectionUi();
+      });
+      chip.appendChild(sel); chip.appendChild(del);
+      box.appendChild(chip);
+    });
+  }
+  function selectZone(idx) {
+    const z = app.zones[idx]; if (!z || !z.keys.length) return;
+    app.activeZone = idx;
+    app.keySel = new Set(z.keys);
+    app.selKey = z.keys[0];
+    fillKeyEditor(app.selKey);
+    renderZones();
+    updateKeysSelectionUi();
+  }
+  function updateKeysSelectionUi() {
+    if (!app.keySel) app.keySel = new Set();
+    const n = app.keySel.size;
+    for (let i = 0; i < app.keys; i++) {
+      const el = $('kcard-' + i); if (!el) continue;
+      el.classList.toggle('picked', app.keySel.has(i) && (n > 1 || app.keyMultiMode));
+      el.classList.toggle('selected', i === app.selKey);
+    }
+    const cnt = $('keys-sel-count');
+    if (cnt) cnt.textContent = n > 1 ? ('Выбрано: ' + n) : (app.keyMultiMode ? 'Режим выбора: кликайте клавиши' : '');
+    const bulk = $('ke-bulk-info');
+    if (bulk) {
+      if (n > 1) {
+        bulk.hidden = false;
+        bulk.textContent = `Выбрано клавиш: ${n} · параметры ниже применяются ко всем выбранным (базовая — #${app.selKey} ${layoutLabel(app.selKey)})`;
+      } else bulk.hidden = true;
+    }
+    const applyBtn = $('ke-apply');
+    if (applyBtn) applyBtn.textContent = n > 1 ? `Применить к выбранным (${n})` : 'Применить и сохранить';
+    const mb = $('keys-multi-toggle');
+    if (mb) {
+      mb.classList.toggle('active', app.keyMultiMode);
+      mb.textContent = app.keyMultiMode ? 'Режим выбора: вкл' : 'Режим выбора';
+    }
+    document.querySelectorAll('#keys-zones .zone-chip').forEach((el) => {
+      el.classList.toggle('active', Number(el.dataset.zone) === app.activeZone);
+    });
+  }
+  function selectKey(i, ev) {
+    const multiClick = app.keyMultiMode || (ev && (ev.ctrlKey || ev.metaKey || ev.shiftKey));
+    if (!app.keySel) app.keySel = new Set();
+    if (multiClick) {
+      if (app.keySel.has(i)) app.keySel.delete(i); else app.keySel.add(i);
+      app.activeZone = -1;
+      if (app.keySel.has(i)) app.selKey = i;
+      else if (app.keySel.size > 0 && !app.keySel.has(app.selKey)) app.selKey = Array.from(app.keySel).slice(-1)[0];
+      if (app.selKey >= 0) fillKeyEditor(app.selKey);
+      renderZones();
+    } else {
+      app.keySel = new Set([i]);
+      app.selKey = i;
+      app.activeZone = -1;
+      renderZones();
+      fillKeyEditor(i);
+    }
+    updateKeysSelectionUi();
+    if (!multiClick) {
+      const ed = $('keys-editor');
+      if (ed) {
+        const r = ed.getBoundingClientRect();
+        if (r.top > window.innerHeight - 140 || r.bottom < 80) {
+          ed.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
       }
     }
   }
@@ -748,6 +902,9 @@
   async function applyKeyCfg() {
     if (app.selKey < 0) return;
     const i = app.selKey;
+    const selKeys = (app.keySel && app.keySel.size > 1)
+      ? Array.from(app.keySel).filter((k) => k >= 0 && k < 80) : [i];
+    const multi = selKeys.length > 1;
     let act = Number($('ke-act-n').value) || 0;
     let rel = Number($('ke-rel-n').value) || 0;
     let range = Number($('ke-range-n').value) || 200;
@@ -767,6 +924,7 @@
     const adv_hold = [holdMods, Number($('ke-adv-hold-usage').value) || 0];
     let adv_time = Math.max(20, Math.min(2000, Math.round((Number($('ke-adv-time').value) || 200) / 10) * 10));
     if (adv_type === 3 || adv_type === 8 || adv_type === 9) {
+      if (multi) { toast('Парные функции (SOCD / RS / LT) нельзя массово применить к нескольким клавишам', true); return; }
       adv_partner = Number($('ke-adv-partner').value);
       if (adv_partner === i) { toast('Парная клавиша не может совпадать с выбранной', true); return; }
       adv_mode = adv_type === 3 ? (Number($('ke-adv-mode').value) || 0) : 0;
@@ -792,21 +950,28 @@
     const base = { index: i, act, rel, range, curve, mode, rt_down, rt_up, dz_top, dz_bottom,
                    adv_type, adv_partner, adv_mode, adv_hold, adv_time,
                    adv_dks_thr, adv_dks_actions, adv_tap2, adv_tap3 };
-    const items = [base];
-    const old = app.keycfg[i] || {};
-    const pairType = (adv_type === 3 || adv_type === 8 || adv_type === 9);
-    const needNewPair = pairType && adv_partner >= 0 && adv_partner < 80 && !(adv_type === 3 && adv_mode === 2);
-    if (needNewPair) {
-      items.push({ index: adv_partner, adv_type, adv_partner: i, adv_mode });
-    } else if (adv_type === 3 && adv_mode === 2 && adv_partner >= 0 && adv_partner < 80) {
-      const pc = app.keycfg[adv_partner];
-      if (pc && pc.adv_type === 3 && pc.adv_partner === i) items.push({ index: adv_partner, adv_type: 0, adv_partner: 255, adv_mode: 0 });
-    }
-    if ((old.adv_type === 3 || old.adv_type === 8 || old.adv_type === 9) && old.adv_partner >= 0 && old.adv_partner < 80) {
-      const oldp = old.adv_partner;
-      const pc = app.keycfg[oldp];
-      if (pc && (pc.adv_type === 3 || pc.adv_type === 8 || pc.adv_type === 9) && pc.adv_partner === i && !(needNewPair && oldp === adv_partner)) {
-        items.push({ index: oldp, adv_type: 0, adv_partner: 255, adv_mode: 0 });
+    const items = [];
+    if (multi) {
+      for (const k of selKeys) {
+        items.push(Object.assign({}, base, { index: k, adv_partner: 255, adv_mode: 0 }));
+      }
+    } else {
+      items.push(base);
+      const old = app.keycfg[i] || {};
+      const pairType = (adv_type === 3 || adv_type === 8 || adv_type === 9);
+      const needNewPair = pairType && adv_partner >= 0 && adv_partner < 80 && !(adv_type === 3 && adv_mode === 2);
+      if (needNewPair) {
+        items.push({ index: adv_partner, adv_type, adv_partner: i, adv_mode });
+      } else if (adv_type === 3 && adv_mode === 2 && adv_partner >= 0 && adv_partner < 80) {
+        const pc = app.keycfg[adv_partner];
+        if (pc && pc.adv_type === 3 && pc.adv_partner === i) items.push({ index: adv_partner, adv_type: 0, adv_partner: 255, adv_mode: 0 });
+      }
+      if ((old.adv_type === 3 || old.adv_type === 8 || old.adv_type === 9) && old.adv_partner >= 0 && old.adv_partner < 80) {
+        const oldp = old.adv_partner;
+        const pc = app.keycfg[oldp];
+        if (pc && (pc.adv_type === 3 || pc.adv_type === 8 || pc.adv_type === 9) && pc.adv_partner === i && !(needNewPair && oldp === adv_partner)) {
+          items.push({ index: oldp, adv_type: 0, adv_partner: 255, adv_mode: 0 });
+        }
       }
     }
     const r = await post('/api/keys/config', { items });
@@ -815,21 +980,28 @@
       if (cfg && cfg.ok) app.keycfg = cfg.keys;
       fillKeyEditor(i);
       updateKeysCards();
+      updateKeysSelectionUi();
       const mname = ['обычный', 'Rapid Trigger', 'непрерывный RT'][mode];
       const aname = ['', ', Toggle', ', Mod-Tap', ', SOCD', ', DKS', ', Auto-Shift', ', One-Shot', ', Tap-Dance', ', RS', ', LT'][adv_type];
-      toast(`Клавиша #${i}: act=${act}, rel=${rel}, range=${range}, кривая: ${curveName(curve)}, режим: ${mname}${aname} — сохранено`);
+      if (multi) toast(`Применено к ${selKeys.length} клавишам: act=${act}, rel=${rel}, range=${range}, кривая: ${curveName(curve)}, режим: ${mname}${aname} — сохранено`);
+      else toast(`Клавиша #${i}: act=${act}, rel=${rel}, range=${range}, кривая: ${curveName(curve)}, режим: ${mname}${aname} — сохранено`);
     } else toast('Ошибка: ' + r.error, true);
   }
 
   /* ---------- live polling ---------- */
   function startKeysPolling() {
     stopKeysPolling();
-    app.pollTimer = setInterval(() => { pollKeysOnce(); }, 120);
+    app.pollTimer = setInterval(() => { if (!document.hidden) pollKeysOnce(); }, 120);
   }
   function stopKeysPolling() {
     if (app.pollTimer) { clearInterval(app.pollTimer); app.pollTimer = null; }
   }
   async function pollKeysOnce() {
+    if (app.keysPollBusy) return;
+    app.keysPollBusy = true;
+    try { await pollKeysOnceInner(); } finally { app.keysPollBusy = false; }
+  }
+  async function pollKeysOnceInner() {
     if (app.activePage !== 'keys' && app.activePage !== 'keymap' && app.activePage !== 'lighting' && app.activePage !== 'axes') return;
     const s = await api('/api/keys/state');
     if (!s || !s.ok) {
@@ -936,7 +1108,7 @@
     $('km-title').textContent = 'Раскладка — ' + layerName(app.selLayer);
     buildKbLayout($('km-grid'), 'kmcard-', (i, label) => {
       const a = map[k2m(i)] || [0x10, 0, 0];
-      return `<span class="kname kmact">${actionLabel(a)}</span><span class="ksub">${label}</span>`;
+      return `<span class="kname kmact">${escHtml(actionLabel(a))}</span><span class="ksub">${escHtml(label)}</span>`;
     }, selectMapKey);
     if (app.selMapKey >= 0) {
       const el = $('kmcard-' + app.selMapKey); if (el) el.classList.add('selected');
@@ -945,7 +1117,13 @@
   async function loadKeymapPage() {
     await refreshProfilesCache();
     await refreshMacroSlotsCache();
+    if (!app.axes || !app.axes.length) {
+      const ar = await api('/api/axes');
+      if (ar && ar.ok) app.axes = ar.axes || [];
+    }
     await ensureLayer(0);
+    setupF0SpecialSelect();
+    setupAxisSlotSelect();
     buildLayerTabs();
     await renderKeymapGrid();
   }
@@ -1039,41 +1217,81 @@
     app.editor.profileSlot = slot;
     $('km-profile-preview').textContent = actionLabel([0x70, slot, 0]);
   }
+  function setupF0SpecialSelect() {
+    const sel = $('km-f0-special'); if (!sel || sel.options.length) return;
+    sel.innerHTML = '';
+    F0_SPECIAL_OPTIONS.forEach(([code, name]) => {
+      const o = document.createElement('option'); o.value = String(code);
+      o.textContent = name; sel.appendChild(o);
+    });
+  }
+  function setupAxisSlotSelect() {
+    const sel = $('km-axis-slot'); if (!sel) return;
+    const cur = sel.value;
+    sel.innerHTML = '';
+    for (let s = 0; s < 4; s++) {
+      const o = document.createElement('option'); o.value = String(s);
+      o.textContent = axisSlotLabel(s); sel.appendChild(o);
+    }
+    if (cur !== '') sel.value = cur;
+  }
+  function updateKmF0sPreview() {
+    const code = Number($('km-f0-special').value) || 0x2F;
+    app.editor.f0special = code;
+    $('km-f0s-preview').textContent = actionLabel([0xF0, code, 0]);
+  }
+  function updateKmAxisPreview() {
+    const slot = Math.max(0, Math.min(3, Number($('km-axis-slot').value) || 0));
+    app.editor.axisSlot = slot;
+    $('km-axis-preview').textContent = axisSlotLabel(slot) + ' · действие клавиши в раскладке';
+  }
   function readEditorToUi() {
     const e = app.editor;
-    $('km-type').value = (e.type === 0x10 && e.mods === 0 && e.usage === 0) ? 'none'
-      : (e.type === 0x10 ? '10' : (e.type === 0x30 ? '30' : (e.type === 0x40 ? '40' :
-        (e.type === 0xF0 ? 'f0' : (e.type === 0x60 ? '60' : (e.type === 0x70 ? '70' : '10'))))));
-    $('km-kbd-box').hidden = !(e.type === 0x10 && !(e.mods === 0 && e.usage === 0));
-    $('km-media-box').hidden = e.type !== 0x30;
-    $('km-sys-box').hidden = e.type !== 0x40;
-    $('km-fn-box').hidden = e.type !== 0xF0;
-    $('km-macro-box').hidden = e.type !== 0x60;
-    $('km-profile-box').hidden = e.type !== 0x70;
-    if (e.type === 0x10) {
+    let tv = '10';
+    if (e.type === 0x10) tv = (e.mods === 0 && e.usage === 0) ? 'none' : '10';
+    else if (e.type === 0x30) tv = '30';
+    else if (e.type === 0x40) tv = '40';
+    else if (e.type === 0xF0) tv = e.f0IsLayer === false ? 'f0s' : 'f0';
+    else if (e.type === 0x60) tv = '60';
+    else if (e.type === 0x70) tv = '70';
+    else if (e.type === 0x80) tv = '80';
+    $('km-type').value = tv;
+    $('km-kbd-box').hidden = tv !== '10';
+    $('km-media-box').hidden = tv !== '30';
+    $('km-sys-box').hidden = tv !== '40';
+    $('km-fn-box').hidden = tv !== 'f0';
+    $('km-f0s-box').hidden = tv !== 'f0s';
+    $('km-macro-box').hidden = tv !== '60';
+    $('km-profile-box').hidden = tv !== '70';
+    $('km-axis-box').hidden = tv !== '80';
+    if (tv === '10') {
       MODBITS.forEach(([bit]) => { const cb = $('km-mod-' + bit); if (cb) cb.checked = !!(e.mods & bit); });
       $('km-usage').value = String(e.usage || 0);
       $('km-kbd-preview').textContent = actionLabel([0x10, e.mods, e.usage]);
     }
-    if (e.type === 0x30) {
-      setMediaSelect(e.media);
+    if (tv === '30') setMediaSelect(e.media);
+    if (tv === '40') $('km-system').value = String(e.system || 0x81);
+    if (tv === 'f0') $('km-fn-layer').value = String(e.fnLayer || 1);
+    if (tv === 'f0s') {
+      setupF0SpecialSelect();
+      $('km-f0-special').value = String(e.f0special || 0x2F);
+      $('km-f0s-preview').textContent = actionLabel([0xF0, e.f0special || 0x2F, 0]);
     }
-    if (e.type === 0x40) {
-      $('km-system').value = String(e.system || 0x81);
-    }
-    if (e.type === 0xF0) {
-      $('km-fn-layer').value = String(e.fnLayer);
-    }
-    if (e.type === 0x60) {
+    if (tv === '60') {
       fillKmMacroSlotOptions(e.macroSlot || 0);
       $('km-macro-slot').value = String(e.macroSlot || 0);
       $('km-macro-mode').value = String(e.macroMode || 0);
       $('km-macro-preview').textContent = actionLabel([0x60, e.macroSlot || 0, e.macroMode || 0]);
     }
-    if (e.type === 0x70) {
+    if (tv === '70') {
       fillKmProfileSlotOptions(e.profileSlot || 0);
       $('km-profile-slot').value = String(Math.max(0, Math.min(7, e.profileSlot || 0)));
       $('km-profile-preview').textContent = actionLabel([0x70, e.profileSlot || 0, 0]);
+    }
+    if (tv === '80') {
+      setupAxisSlotSelect();
+      $('km-axis-slot').value = String(Math.max(0, Math.min(3, e.axisSlot || 0)));
+      $('km-axis-preview').textContent = axisSlotLabel(e.axisSlot || 0) + ' · действие клавиши в раскладке';
     }
   }
   function editAction(a) {
@@ -1081,9 +1299,13 @@
     e.type = a[0]; e.mods = a[1] & 0xFF; e.usage = a[2] & 0xFF;
     if (a[0] === 0x30) e.media = (a[1] | (a[2] << 8)) || 0xCD;
     if (a[0] === 0x40) e.system = (a[1] | (a[2] << 8)) || 0x81;
-    if (a[0] === 0xF0 && a[1] === 0xFF) e.fnLayer = a[2] || 1;
+    if (a[0] === 0xF0) {
+      if (a[1] === 0xFF) { e.f0IsLayer = true; e.fnLayer = a[2] || 1; }
+      else { e.f0IsLayer = false; e.f0special = a[1] & 0xFF; }
+    }
     if (a[0] === 0x60) { e.macroSlot = a[1] & 0xFF; e.macroMode = a[2] & 0xFF; }
     if (a[0] === 0x70) e.profileSlot = a[1] & 0xFF;
+    if (a[0] === 0x80) e.axisSlot = a[1] & 3;
     readEditorToUi();
   }
   function uiToAction() {
@@ -1104,15 +1326,18 @@
       return [0x40, u & 0xFF, (u >> 8) & 0xFF];
     }
     if (t === 'f0') return [0xF0, 0xFF, Number($('km-fn-layer').value) || 1];
+    if (t === 'f0s') return [0xF0, Number($('km-f0-special').value) || 0x2F, 0];
     if (t === '60') return [0x60, Number($('km-macro-slot').value) || 0, Number($('km-macro-mode').value) || 0];
     if (t === '70') return [0x70, Math.max(0, Math.min(7, Number($('km-profile-slot').value) || 0)), 0];
+    if (t === '80') return [0x80, Math.max(0, Math.min(3, Number($('km-axis-slot').value) || 0)), 0];
     return [0x10, 0, 0];
   }
   function onEditorTypeChange() {
     const t = $('km-type').value;
     const p = app.editor || {};
     const base = { media: p.media || 0xCD, fnLayer: p.fnLayer || 1, system: p.system || 0x81,
-                   macroSlot: p.macroSlot || 0, macroMode: p.macroMode || 0, profileSlot: p.profileSlot || 0 };
+                   macroSlot: p.macroSlot || 0, macroMode: p.macroMode || 0, profileSlot: p.profileSlot || 0,
+                   axisSlot: p.axisSlot || 0, f0special: p.f0special || 0x2F };
     if (t === 'none') app.editor = Object.assign({ type: 0x10, mods: 0, usage: 0 }, base);
     else if (t === '10') {
       const keepPrev = (p.type === 0x10 && (p.mods || p.usage));
@@ -1120,9 +1345,11 @@
     }
     else if (t === '30') app.editor = Object.assign({ type: 0x30, mods: 0, usage: 0 }, base);
     else if (t === '40') app.editor = Object.assign({ type: 0x40, mods: 0, usage: 0 }, base);
-    else if (t === 'f0') app.editor = Object.assign({ type: 0xF0, mods: 0, usage: 0xFF }, base);
+    else if (t === 'f0') app.editor = Object.assign({ type: 0xF0, mods: 0, usage: 0xFF, f0IsLayer: true }, base);
+    else if (t === 'f0s') app.editor = Object.assign({ type: 0xF0, mods: 0, usage: 0, f0IsLayer: false }, base);
     else if (t === '60') app.editor = Object.assign({ type: 0x60, mods: 0, usage: 0 }, base);
     else if (t === '70') app.editor = Object.assign({ type: 0x70, mods: 0, usage: 0 }, base);
+    else if (t === '80') app.editor = Object.assign({ type: 0x80, mods: 0, usage: 0 }, base);
     readEditorToUi();
   }
   async function applyKeymap() {
@@ -1681,7 +1908,7 @@
       if (has('wheel')) {
         const w = Math.round(num(s.wheel, 0)); if (w < -128 || w > 127) return null; out.wheel = w;
       }
-      if (!has('buttons') && !has('dx') && !has('wheel')) return null;
+      if (!has('buttons') && !has('dx') && !has('dy') && !has('wheel')) return null;
       return out;
     }
     if (op === 'end') return { op: 'end' };
@@ -1798,7 +2025,8 @@
   ];
   function lightingDefs() {
     const l = app.profile && app.profile.ui && app.profile.ui.lighting;
-    return { effects: (l && l.effects) || LIGHT_FX_FALLBACK, presets: (l && l.presets) || [] };
+    return { effects: (l && l.effects) || LIGHT_FX_FALLBACK,
+             palette: (l && l.palette && l.palette.length) ? l.palette : DEFAULT_PALETTE };
   }
   function rgbToHex(c) {
     return '#' + [c[0] || 0, c[1] || 0, c[2] || 0].map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
@@ -1881,20 +2109,28 @@
     renderLtColors();
   }
   function buildLtPresets() {
-    const box = $('lt-presets'); if (!box) return;
-    box.innerHTML = '';
     const defs = lightingDefs();
-    (defs.presets || []).forEach((p) => {
-      const b = document.createElement('button'); b.className = 'small';
-      const sw = document.createElement('span'); sw.className = 'sw';
-      sw.style.background = `linear-gradient(135deg, rgb(${p.color1.join(',')}), rgb(${p.color2.join(',')}))`;
-      b.appendChild(sw); b.appendChild(document.createTextNode(p.name));
-      b.addEventListener('click', () => {
-        $('lt-c1').value = rgbToHex(p.color1); $('lt-c1-hex').textContent = rgbToHex(p.color1).toUpperCase();
-        $('lt-c2').value = rgbToHex(p.color2); $('lt-c2-hex').textContent = rgbToHex(p.color2).toUpperCase();
-        queueLighting({ color1: p.color1, color2: p.color2 });
+    const palette = (defs.palette && defs.palette.length) ? defs.palette : DEFAULT_PALETTE;
+    const targets = [
+      ['lt-palette-1', 'color1', 'lt-c1', 'lt-c1-hex'],
+      ['lt-palette-2', 'color2', 'lt-c2', 'lt-c2-hex'],
+    ];
+    targets.forEach(([boxId, patchKey, inputId, hexId]) => {
+      const box = $(boxId); if (!box) return;
+      box.innerHTML = '';
+      palette.forEach((p) => {
+        const col = Array.isArray(p.color) ? p.color : [0, 0, 0];
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'lt-swatch';
+        b.title = p.name || 'цвет'; b.setAttribute('aria-label', p.name || 'цвет');
+        b.style.background = `rgb(${col[0]},${col[1]},${col[2]})`;
+        b.addEventListener('click', () => {
+          const inp = $(inputId); if (inp) inp.value = rgbToHex(col);
+          const hx = $(hexId); if (hx) hx.textContent = rgbToHex(col).toUpperCase();
+          const patch = {}; patch[patchKey] = [col[0], col[1], col[2]]; queueLighting(patch);
+        });
+        box.appendChild(b);
       });
-      box.appendChild(b);
     });
   }
   async function loadLtColors() {
@@ -2017,10 +2253,9 @@
   const AXIS_TARGET_NAMES = ['Mouse X', 'Mouse Y', 'Mouse wheel', 'Gamepad X', 'Gamepad Y', 'Gamepad Z', 'Gamepad Rz'];
   const AXIS_CURVE_NAMES = ['Линейная', 'Мягкая', 'Жёсткая', 'S-кривая'];
   function axVal(slot, suffix) { return $('ax' + slot + '-' + suffix); }
+  function m2s(m) { return (m & 1) ? (m + 2) % 80 : m; }
   function buildAxisCards() {
     const box = $('axes-list'); if (!box || box.children.length) return;
-    const layout = (app.profile && app.profile.ui && app.profile.ui.layout) || [];
-    const keys = layout.flatMap((row) => row.filter((it) => !it.gap && it.i !== undefined));
     box.innerHTML = '';
     for (let slot = 0; slot < 4; slot++) {
       const card = document.createElement('div');
@@ -2031,7 +2266,6 @@
            <label class="lt-inline"><input type="checkbox" id="ax${slot}-enabled"> включена</label>
          </div>
          <div class="ke-rt-grid">
-           <label class="field">Клавиша-источник <select id="ax${slot}-source"></select></label>
            <label class="field">Назначение <select id="ax${slot}-target"></select></label>
            <label class="field">Мёртвая зона, мм <input id="ax${slot}-dz" type="number" min="0" max="4" step="0.05"></label>
            <label class="field">Диапазон насыщения, мм <input id="ax${slot}-range" type="number" min="0.05" max="4" step="0.05"></label>
@@ -2044,11 +2278,6 @@
            <span id="ax${slot}-live" class="muted small mono">—</span>
          </div>`;
       box.appendChild(card);
-      const src = axVal(slot, 'source');
-      const optNone = document.createElement('option'); optNone.value = '255'; optNone.textContent = '— нет —'; src.appendChild(optNone);
-      keys.forEach((it) => {
-        const o = document.createElement('option'); o.value = String(it.i); o.textContent = `${it.label} (#${it.i})`; src.appendChild(o);
-      });
       const tgt = axVal(slot, 'target');
       AXIS_TARGET_NAMES.forEach((name, id) => {
         const o = document.createElement('option'); o.value = String(id); o.textContent = name; tgt.appendChild(o);
@@ -2063,7 +2292,6 @@
   function fillAxisCard(slot, c) {
     c = c || { enabled: 0, source: 255, target: 0, deadzone: 100, range: 1200, curve: 0, invert: 0, max_output: 16 };
     axVal(slot, 'enabled').checked = !!c.enabled;
-    axVal(slot, 'source').value = String(c.source);
     axVal(slot, 'target').value = String(c.target);
     axVal(slot, 'dz').value = (Number(c.deadzone) / 400).toFixed(2);
     axVal(slot, 'range').value = (Number(c.range) / 400).toFixed(2);
@@ -2078,7 +2306,7 @@
     return {
       index: slot,
       enabled: axVal(slot, 'enabled').checked ? 1 : 0,
-      source: Number(axVal(slot, 'source').value),
+      source: 255,              /* new model: source keys come from keymap action [0x80, slot, 0] */
       target: Number(axVal(slot, 'target').value),
       deadzone: Math.round(dz * 400),
       range: Math.round(rng * 400),
@@ -2093,16 +2321,28 @@
     if (r && r.ok) {
       app.axes = r.axes || [];
       for (let s = 0; s < 4; s++) fillAxisCard(s, app.axes[s]);
-      $('axes-info').textContent = '4 оси · общие для профилей';
+      $('axes-info').textContent = '4 оси · назначаются в раскладке как «Виртуальная ось»';
     } else if (r) toast('Оси: ' + (r.error || 'ошибка'), true);
+    await ensureLayer(0);
     await pollKeysOnce();
   }
   function updateAxesLive(s) {
+    const map0 = app.keymap[0] || [];
     for (let slot = 0; slot < 4; slot++) {
       const cfg = readAxisForm(slot), el = axVal(slot, 'live'); if (!el) continue;
       if (!cfg.enabled) { el.textContent = 'выключена'; continue; }
-      if (cfg.source >= 80) { el.textContent = 'источник не выбран'; continue; }
-      const depth = (s.depths && s.depths[cfg.source]) || 0;
+      let depth = 0, mapped = 0;
+      for (let m = 0; m < 80; m++) {
+        const a = map0[m];
+        if (a && a[0] === 0x80 && (a[1] & 3) === slot) {
+          mapped++;
+          depth += (s.depths[m2s(m)] || 0);
+        }
+      }
+      const legacy = app.axes && app.axes[slot] && app.axes[slot].source < 80 ? app.axes[slot].source : -1;
+      if (!mapped && legacy >= 0) { depth = s.depths[legacy] || 0; mapped = 1; }
+      if (depth > 1600) depth = 1600;
+      if (!mapped) { el.textContent = 'назначьте клавишу: Раскладка → Виртуальная ось ' + (slot + 1); continue; }
       const tname = AXIS_TARGET_NAMES[cfg.target] || '?';
       if (depth <= cfg.deadzone || cfg.range <= cfg.deadzone) {
         el.textContent = `глубина ${depth} · в мёртвой зоне`;
@@ -2120,17 +2360,17 @@
   }
   async function saveAxis(slot) {
     const cfg = readAxisForm(slot);
+    if (cfg.enabled && cfg.range <= cfg.deadzone) { toast('Диапазон насыщения должен быть больше мёртвой зоны', true); return; }
     const r = await post('/api/axis', cfg);
     if (r && r.ok) {
       app.axes[slot] = r.axis;
       fillAxisCard(slot, r.axis);
-      toast(`Ось ${slot + 1} сохранена во flash`);
+      toast(`Ось ${slot + 1} сохранена во флеш; назначьте её в раскладке`);
     } else {
       toast('Ось: ' + ((r && r.error) || 'ошибка'), true);
     }
   }
 
-  /* ---------- overview actions ---------- */
   async function loadUsbPoll() {
     const sel = $('usb-poll-mode'); const info = $('usb-poll-info');
     if (!sel) return;
@@ -2172,8 +2412,9 @@
   async function doRead() {
     const addr = parseAddr($('mem-addr').value);
     const len = parseInt($('mem-len').value, 10);
+    const readMax = (app.profile && app.profile.protocol && app.profile.protocol.read_max) || 48;
     if (addr === null) { toast('Некорректный адрес', true); return; }
-    if (!(len >= 1 && len <= 48)) { toast('Длина 1..48', true); return; }
+    if (!(len >= 1 && len <= readMax)) { toast('Длина 1..' + readMax, true); return; }
     const out = $('mem-out'); out.textContent = 'чтение…';
     const r = await post('/api/read', { addr: hex32(addr), len });
     if (!r.ok) { out.textContent = 'Ошибка: ' + r.error; return; }
@@ -2235,19 +2476,28 @@
   }
   function startScriptsPolling() {
     stopScriptsPolling();
-    app.scriptsTimer = setInterval(refreshScriptStatus, 500);
+    app.scriptsTimer = setInterval(() => { if (!document.hidden) refreshScriptStatus(); }, 500);
   }
   async function refreshScriptStatus() {
     const st = await api('/api/scripts/status');
     const el = $('sc-status'); if (!el) return;
     if (!st || !st.ok) { el.textContent = 'нет связи с сервером'; el.className = 'small sc-err'; return; }
     app.scRunning = !!st.running;
+    const logEl = $('sc-log');
+    if (logEl) {
+      const lg = st.log || '';
+      logEl.textContent = lg;
+      logEl.hidden = !lg;
+    }
     if (st.running) {
-      el.textContent = `выполняется: ${st.name} · ${Number(st.fps || 0).toFixed(1)} кадр/с`;
+      el.textContent = `выполняется: ${st.name} · ${Number(st.fps || 0).toFixed(1)} цикл/с`;
       el.className = 'small sc-ok';
     } else if (st.error) {
       el.textContent = 'ошибка: ' + st.error;
       el.className = 'small sc-err';
+    } else if (st.name) {
+      el.textContent = 'остановлен: ' + st.name;
+      el.className = 'muted small';
     } else {
       el.textContent = 'остановлен';
       el.className = 'muted small';
@@ -2310,13 +2560,13 @@
     const r = await post('/api/scripts/run', { name, params: collectScriptParams() });
     if (!r || !r.ok) { toast('Скрипт: ' + ((r && r.error) || 'ошибка'), true); $('sc-status').textContent = 'ошибка: ' + ((r && r.error) || '?'); $('sc-status').className = 'small sc-err'; return; }
     app.scRunning = true;
-    toast('Lua-эффект запущен: ' + name);
+    toast('Скрипт запущен: ' + name);
     await refreshScriptStatus();
   }
   async function stopScript() {
     await post('/api/scripts/stop', {});
     app.scRunning = false;
-    toast('Lua-эффект остановлен');
+    toast('Скрипт остановлен');
     await refreshScriptStatus();
   }
   async function saveScript() {
@@ -2330,8 +2580,27 @@
   function newScript() {
     stopScript();
     app.scCurrent = '';
-    $('sc-name').value = 'my_effect';
-    $('sc-source').value = `-- My Lua effect\nparams = {\n  speed = { min = 0.2, max = 3, default = 1, step = 0.1, label = "Скорость" },\n}\n\nfunction frame(ctx)\n  local p = ctx.param\n  for _, k in ipairs(ctx.keys) do\n    local hue = (k.x * 24 + ctx.t * 60 * p.speed) % 360\n    local r, g, b = hsv(hue, 0.9, 0.7)\n    if k.pressed then r, g, b = 255, 255, 255 end\n    ctx.set(k.index, r, g, b)\n  end\nend\n`;
+    $('sc-name').value = 'my_script';
+    $('sc-source').value = `-- Универсальный Lua-скрипт: обработчики необязательны.
+-- frame(ctx) — live-подсветка (только изменившиеся чанки по быстрой шине);
+-- tick(ctx) — каждый цикл (~25/с); on_press(ctx, key)/on_release(ctx, key) — события;
+-- init(ctx) — один раз при запуске (скрипт только с init — одноразовый).
+-- Инъекции: inject_kbd/inject_mouse/inject_consumer; устройство: macro_play/macro_stop/switch_profile.
+params = {
+  speed = { min = 0.2, max = 3, default = 1, step = 0.1, label = "Скорость" },
+  bright = { min = 0.1, max = 1, default = 0.7, step = 0.05, label = "Яркость" },
+}
+
+function frame(ctx)
+  local p = ctx.param
+  for _, k in ipairs(ctx.keys) do
+    local hue = (k.x * 24 + ctx.t * 60 * p.speed) % 360
+    local r, g, b = hsv(hue, 0.9, p.bright)
+    if k.pressed then r, g, b = 255, 255, 255 end
+    ctx.set(k.index, r, g, b)
+  end
+end
+`;
     renderScriptParams([]);
     $('sc-list').value = '';
     toast('Введите имя и нажмите «Сохранить»');
@@ -2507,6 +2776,31 @@
       $(r).addEventListener('input', () => { $(n).value = (Number($(r).value) / 100).toFixed(2); });
       $(n).addEventListener('input', () => { const mm = Number($(n).value); if (isFinite(mm)) $(r).value = Math.round(mm * 100); });
     });
+    $('keys-multi-toggle').addEventListener('click', () => {
+      app.keyMultiMode = !app.keyMultiMode;
+      updateKeysSelectionUi();
+    });
+    $('keys-select-all').addEventListener('click', () => {
+      app.keySel = new Set(Array.from({ length: app.keys }, (_, k) => k));
+      app.activeZone = -1;
+      if (app.selKey < 0) app.selKey = 0;
+      fillKeyEditor(app.selKey);
+      renderZones(); updateKeysSelectionUi();
+    });
+    $('keys-select-clear').addEventListener('click', () => {
+      app.keySel = new Set();
+      app.activeZone = -1;
+      renderZones(); updateKeysSelectionUi();
+    });
+    $('zone-add').addEventListener('click', () => {
+      if (!app.keySel || app.keySel.size < 1) { toast('Сначала выберите клавиши (Ctrl+клик или «Выбрать все»)', true); return; }
+      const name = (($('zone-name') && $('zone-name').value) || '').trim() || ('Зона ' + (app.zones.length + 1));
+      const keys = Array.from(app.keySel).filter((k) => k >= 0 && k < 80).sort((a, b) => a - b);
+      app.zones.push({ name: name.slice(0, 24), keys });
+      if (($('zone-name'))) $('zone-name').value = '';
+      saveZones(); renderZones(); updateKeysSelectionUi();
+      toast(`Зона «${name}»: ${keys.length} клав. — сохранено`);
+    });
     $('ke-apply').addEventListener('click', applyKeyCfg);
     $('ke-default').addEventListener('click', () => {
       $('ke-act-n').value = 416; $('ke-act-r').value = 416;
@@ -2534,7 +2828,7 @@
     $('btn-axes-refresh').addEventListener('click', async () => { await loadAxesPage(); toast('Оси перечитаны'); });
 
     /* keymap page */
-    setupUsageSelect(); setupModCheckboxes(); setupMediaSelect();
+    setupUsageSelect(); setupModCheckboxes(); setupMediaSelect(); setupF0SpecialSelect(); setupAxisSlotSelect();
     $('km-media').addEventListener('change', () => {
       app.editor.media = Number($('km-media').value) || 0xCD;
       setMediaSelect(app.editor.media);
@@ -2569,6 +2863,8 @@
     $('km-macro-slot').addEventListener('change', updateKmMacroPreview);
     $('km-macro-mode').addEventListener('change', updateKmMacroPreview);
     $('km-profile-slot').addEventListener('change', updateKmProfilePreview);
+    $('km-f0-special').addEventListener('change', updateKmF0sPreview);
+    $('km-axis-slot').addEventListener('change', updateKmAxisPreview);
     $('btn-keymap-refresh').addEventListener('click', async () => { app.keymap = {}; await loadKeymapPage(); toast('Раскладка перечитана'); });
     $('btn-keymap-reset').addEventListener('click', doResetSettings);
     $('km-json-export').addEventListener('click', kmJsonExport);
@@ -2640,7 +2936,6 @@
       app.profile = {}; $('profile-name').textContent = 'Профиль не загружен'; setupPages({});
     }
     await refreshStatus();
-    await loadUsbPoll();
     app.statusTimer = setInterval(refreshStatus, 3000);
   }
 

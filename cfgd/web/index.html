@@ -131,11 +131,27 @@
       <div class="keys-layout">
         <div class="card keys-card">
           <h2>Клавиатура (физическое расположение)</h2>
+          <div class="keys-tools row wrap">
+            <button id="keys-multi-toggle" class="small" type="button">Режим выбора</button>
+            <button id="keys-select-all" class="small" type="button">Выбрать все</button>
+            <button id="keys-select-clear" class="small" type="button">Снять выбор</button>
+            <span id="keys-sel-count" class="muted small"></span>
+          </div>
+          <div class="keys-zones-row row wrap">
+            <span class="muted small">Зоны:</span>
+            <div id="keys-zones" class="zones-list"></div>
+            <input id="zone-name" maxlength="24" placeholder="Название зоны">
+            <button id="zone-add" class="small" type="button">Создать из выбранных</button>
+          </div>
           <div class="kb-scroll"><div id="keys-grid" class="keys-grid"></div></div>
+          <p class="muted small">Ctrl+клик (или «Режим выбора») добавляет клавиши в выбор; затем настройте
+            параметры ниже и нажмите «Применить к выбранным». Зоны — сохранённые группы клавиш,
+            выбираются одним кликом.</p>
         </div>
 
         <div class="card key-editor" id="keys-editor">
           <h2>Настройка клавиши</h2>
+          <div id="ke-bulk-info" class="ke-bulk-info small" hidden></div>
           <div id="ke-empty" class="muted small">Выберите клавишу в матрице.</div>
           <div id="ke-body" hidden>
             <div class="ke-head">
@@ -340,11 +356,13 @@
           <span id="axes-info" class="muted small"></span>
         </div>
         <p class="muted small">
-          Глубина выбранной клавиши Холла преобразуется в относительное движение мыши (X/Y/колесо)
-          или ось HID-геймпада (report id 6: X/Y/Z/Rz, -127..127). Обновление ~125 Гц (8 мс).
-          Конфигурация общая для всех профилей и сохраняется отдельным блоком J75A во flash.
-          «Мёртвая зона» и «Диапазон насыщения» задаются в мм хода (4 мм = 1600 ед.).
-          Для мыши «Макс. выход» — единиц за тик 8 мс, для геймпада — максимальное отклонение оси.
+          Ось — это действие клавиши: настройте 4 оси ниже, затем на вкладке «Раскладка» назначьте
+          клавише тип действия «Виртуальная ось» и слот 1–4. Глубина этой клавиши Холла преобразуется
+          в относительное движение мыши (X / Y / колесо) или ось HID-геймпада (report id 6:
+          X / Y / Z / Rz, −127..127). Несколько клавиш на одной оси суммируются. Обновление ~125 Гц (8 мс),
+          настройки общие для всех профилей (блок J75A во flash). «Мёртвая зона» и «Диапазон насыщения» —
+          в мм хода (4 мм = 1600 ед.); для мыши «Макс. выход» — единиц за тик 8 мс, для геймпада —
+          максимальное отклонение оси.
         </p>
         <div id="axes-list" class="grid"></div>
       </div>
@@ -388,10 +406,12 @@
                 <option value="10">Клавиша клавиатуры (HID)</option>
                 <option value="30">Медиа-клавиша (Consumer)</option>
                 <option value="40">Системная (System: Power/Sleep/Wake)</option>
-                <option value="f0">Fn (удерживать слой)</option>
-                <option value="60">Макрос (встроенный, слот 0..7)</option>
+                <option value="f0">Fn — удерживать слой</option>
+                <option value="f0s">Спецфункция подсветки / режима ОС</option>
+                <option value="60">Макрос (слот 0..7)</option>
                 <option value="70">Профиль (переключить слот профиля)</option>
-                <option value="none">Нет / прозрачная (0x10,0,0)</option>
+                <option value="80">Виртуальная ось (слот 1..4)</option>
+                <option value="none">Нет / прозрачная</option>
               </select>
             </label>
 
@@ -431,6 +451,26 @@
               </label>
             </div>
 
+            <div id="km-f0s-box" hidden>
+              <label class="field">Функция
+                <select id="km-f0-special"></select>
+              </label>
+              <div class="muted small mono" id="km-f0s-preview">—</div>
+            </div>
+
+            <div id="km-axis-box" hidden>
+              <label class="field">Слот виртуальной оси
+                <select id="km-axis-slot">
+                  <option value="0">Ось 1</option>
+                  <option value="1">Ось 2</option>
+                  <option value="2">Ось 3</option>
+                  <option value="3">Ось 4</option>
+                </select>
+              </label>
+              <div class="muted small mono" id="km-axis-preview">—</div>
+              <div class="muted small">Параметры оси (цель, мёртвая зона, кривая, макс. выход) настраиваются на вкладке «Оси».</div>
+            </div>
+
             <div id="km-macro-box" hidden>
               <label class="field">Слот макроса
                 <select id="km-macro-slot"></select>
@@ -443,7 +483,7 @@
                 </select>
               </label>
               <div class="muted small mono" id="km-macro-preview">—</div>
-              <div class="muted small">Сами шаги макроса редактируются на вкладке «Макросы».</div>
+              <div class="muted small">Здесь макрос становится действием клавиши; шаги макроса редактируются на вкладке «Макросы».</div>
             </div>
 
             <div id="km-profile-box" hidden>
@@ -608,30 +648,41 @@
             <input id="lt-speed-n" type="number" min="0" max="100" step="1">
           </label>
         </div>
-        <div class="row wrap">
-          <label class="lt-inline">Базовый цвет
+        <div class="lt-color-row">
+          <label class="lt-inline">Основной цвет
             <input id="lt-c1" type="color">
             <span id="lt-c1-hex" class="mono small muted"></span>
           </label>
-          <label class="lt-inline">Активный цвет
+          <div id="lt-palette-1" class="lt-palette"></div>
+        </div>
+        <div class="lt-color-row">
+          <label class="lt-inline">Вторичный (активный) цвет
             <input id="lt-c2" type="color">
             <span id="lt-c2-hex" class="mono small muted"></span>
           </label>
-          <span id="lt-effect-desc" class="muted small"></span>
+          <div id="lt-palette-2" class="lt-palette"></div>
         </div>
+        <div class="row wrap"><span id="lt-effect-desc" class="muted small"></span></div>
         <div class="row wrap">
-          <span class="muted">Индикаторы:</span>
+          <span class="muted">Индикаторы и быстрые сочетания:</span>
           <label class="lt-inline"><input id="lt-flag-caps" type="checkbox"> Caps Lock — подсвечивать клавишу Caps при включённом Caps Lock</label>
-          <label class="lt-inline"><input id="lt-flag-fn" type="checkbox"> Fn — подсвечивать клавишу Fn, пока активен слой Fn (удержание или one-shot)</label>
+          <label class="lt-inline"><input id="lt-flag-fn" type="checkbox"> Fn — при удержании Fn показывать только доступные сочетания слоя Fn</label>
           <label class="lt-inline"><input id="lt-flag-profile" type="checkbox"> Смена профиля — короткая цветная вспышка по номеру слота</label>
         </div>
-        <div class="row wrap">
-          <span class="muted">Палитры:</span>
-          <div id="lt-presets" class="row wrap" style="margin-top:0"></div>
-        </div>
+        <p class="muted small lt-shortcuts">
+          <b>Fn-подсветка сочетаний:</b> пока удерживается Fn, обычный эффект выключается — горят только
+          назначенные клавиши текущего слоя Fn: основной цвет — текущим основным цветом, вторичный —
+          вторичным, яркость и скорость — по текущим значениям; остальные доступные действия — нейтральным.
+        </p>
+        <p class="muted small lt-shortcuts">
+          <b>По умолчанию:</b> Fn + ↑/↓ — яркость ±, Fn + ←/→ — скорость ∓/±,
+          Fn + PgUp/PgDn — следующий/предыдущий эффект,
+          Fn + −/= (клавиши «−» и «+») — основной цвет, Fn + ,/. (клавиши «&lt;» и «&gt;») — вторичный цвет.
+          O/P с Fn — режим Windows/macOS.
+        </p>
         <p class="muted small">Настройки подсветки сохраняются во flash автоматически через ~0.5 с после изменения.
-          Базовый/активный цвета используются эффектами «Отклик на нажатие», «Дыхание», «Градиент», «Радужная волна» (вспышки), «Шлейф нажатий», «Аврора» и «Рябь».
-          Индикаторы работают поверх любого включённого эффекта: клавиша Caps светится белым при Caps Lock, клавиша Fn — пока активен слой Fn; «Смена профиля» показывает ~0.3 с цветную вспышку по номеру слота.</p>
+          Основной/вторичный цвета используются эффектами «Отклик на нажатие», «Дыхание», «Градиент», «Радужная волна», «Шлейф нажатий», «Аврора» и «Рябь».
+          Индикаторы работают поверх любого включённого эффекта; «Смена профиля» показывает ~0.3 с цветную вспышку по номеру слота.</p>
       </div>
 
       <div class="keys-layout">
@@ -667,7 +718,7 @@
     <!-- ======================= LUA SCRIPTS ======================= -->
     <section id="page-scripts" class="page" hidden>
       <div class="card">
-        <h2>Lua-эффект</h2>
+        <h2>Скрипты Lua 5.4</h2>
         <div class="row wrap">
           <label class="lt-inline">Скрипт
             <select id="sc-list"></select>
@@ -679,16 +730,25 @@
           <span id="sc-status" class="muted small"></span>
         </div>
         <div id="sc-params" class="row wrap"></div>
-        <p class="muted small">Lua 5.4 эффект выполняется на ПК ~25 кадров/с и отправляет live-цвета на клавиатуру (RAM, без записи во flash;
-          при остановке через ~1 с возвращается встроенный эффект). В скрипте определите <code>frame(ctx)</code>:
-          <code>ctx.set(index,r,g,b)</code>, <code>ctx.fill(r,g,b)</code>, <code>ctx.get(index)</code>;
-          <code>ctx.keys</code> (index, scan, name, x, y, w, depth, pressed), <code>ctx.pressed</code>, <code>ctx.released</code>,
-          <code>ctx.t</code>, <code>ctx.dt</code>, <code>ctx.param</code>; хелперы <code>hsv()</code>, <code>mix()</code>, <code>clamp()</code>.
-          Индексы <code>index</code> — матричные (как в подсветке/раскладке).</p>
+        <pre id="sc-log" class="dump log sc-log" hidden></pre>
+        <p class="muted small">
+          Универсальные скрипты на Lua 5.4 (на ПК, ~25 циклов/с; параметры и <code>print()</code> в лог).
+          Обработчики необязательны: <code>frame(ctx)</code> — live-подсветка (<code>ctx.set/fill/get</code>;
+          отправляются только изменившиеся чанки по быстрой шине, без <code>frame</code> подсветка не трогается);
+          <code>tick(ctx)</code> — каждый цикл; <code>on_press(ctx, key)</code> / <code>on_release(ctx, key)</code> —
+          события клавиш; <code>init(ctx)</code> — один раз при запуске (скрипт только с init — одноразовый).
+          Доступны <code>ctx.keys</code> (index, scan, name, x, y, w, depth, pressed), <code>ctx.pressed</code>,
+          <code>ctx.released</code>, <code>ctx.t</code>, <code>ctx.dt</code>, <code>ctx.param</code>, <code>ctx.host.audio/cpu/temp</code>;
+          хелперы <code>hsv()</code>, <code>mix()</code>, <code>clamp()</code>; инъекции
+          <code>inject_kbd(mods, ...)</code>, <code>inject_mouse(buttons,dx,dy,wheel)</code>,
+          <code>inject_consumer(usage, system)</code>; действия устройства <code>macro_play(slot)</code>,
+          <code>macro_stop()</code>, <code>switch_profile(slot)</code>. Память ограничена 24 МБ,
+          остановка скрипта возвращает подсветку через ~1 с.
+        </p>
       </div>
       <div class="card">
         <div class="row wrap">
-          <label class="lt-inline">Имя файла <input id="sc-name" class="mono" size="26" placeholder="my_effect"></label>
+          <label class="lt-inline">Имя файла <input id="sc-name" class="mono" size="26" placeholder="my_script"></label>
           <button id="sc-new" class="small">Новый скрипт</button>
           <span id="sc-info" class="muted small"></span>
         </div>

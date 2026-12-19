@@ -35,6 +35,7 @@ CMD_READ_FLASH = 0x10
 CMD_OTA_BEGIN = 0x65
 CMD_OTA_DATA = 0x66
 CMD_OTA_FINISH = 0x67
+OTA_STAGE_MAX = 56320
 
 
 def log(msg):
@@ -49,7 +50,9 @@ def load_package(path):
     if ver != 1 or hdr_size != 16:
         raise SystemExit("%s: unsupported J75O version/header (%d/%d)" % (path, ver, hdr_size))
     raw = data[16:]
-    if raw_len == 0 or len(raw) != raw_len:
+    if raw_len == 0 or raw_len > OTA_STAGE_MAX:
+        raise SystemExit("%s: raw_len=%d out of range (1..%d)" % (path, raw_len, OTA_STAGE_MAX))
+    if len(raw) != raw_len:
         raise SystemExit("%s: package length mismatch (header raw_len=%d, payload=%d)" % (path, raw_len, len(raw)))
     got = zlib.crc32(raw) & 0xFFFFFFFF
     if got != crc:
@@ -210,17 +213,19 @@ def wait_reboot(timeout=20.0):
     while time.time() - t0 < timeout:
         devs = [d for d in enum_pid(PID_CUSTOM) if d.get("usage_page") == USAGE_PAGE]
         if devs:
+            d = None
             try:
                 d = CustomDev(timeout=0.6)
                 info = get_info(d, timeout=0.6)
                 if info and info.startswith("jet75-fw"):
                     last_info = info
                     if " bf=0" in info:
-                        d.close()
                         return "custom", info, time.time() - t0
-                d.close()
             except Exception:
                 pass
+            finally:
+                if d is not None:
+                    d.close()
         if enum_pid(PID_UPGRADER):
             if up_since is None:
                 up_since = time.time()
@@ -240,6 +245,9 @@ def verify_flash(dev, raw):
         n = min(48, len(raw) - len(got))
         payload = struct.pack("<IB", addr + len(got), n)
         r = dev.xfer(CMD_READ_FLASH, payload, timeout=0.8)
+        if len(r) < 2 + n:
+            raise RuntimeError("short READ_FLASH reply at 0x%08X: %d < %d bytes" %
+                               (addr + len(got), len(r), 2 + n))
         if r[1] != 0:
             raise RuntimeError("READ_FLASH status %d at 0x%08X" % (r[1], addr + len(got)))
         got += r[2:2 + n]

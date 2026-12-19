@@ -6,13 +6,61 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Fn-layer shortcut overlay (`settings_light_flags` bit1, enabled by default in fresh settings):
+  while an Fn layer is active (held Fn / one-shot) the normal effect and host live colours are
+  replaced by only the keys that have an action on the current layer. Primary-colour keys light in
+  c1, secondary-colour keys in c2, brightness/speed keys at intensity based on the current
+  brightness/speed values, other available actions neutral; all other LEDs are black. Master
+  brightness has a 40% visibility floor while the overlay is visible so Fn remains usable at
+  brightness 0.
+- New Fn special codes `0x40/0x41` (primary colour −/+) and `0x42/0x43` (secondary colour −/+)
+  cycling a standard 12-colour palette (red, orange, yellow, lime, green, teal, sky blue, blue,
+  indigo, violet, magenta, pink); old preset step now moves both colours along the same palette.
+- Intuitive default Fn layer (layers 1 and 3): `Fn+↑/↓` brightness ±10, `Fn+←/→` speed ∓/±10,
+  `Fn+PgUp/PgDn` next/previous effect, `Fn+-/=` primary colour −/+, `Fn+,/.` secondary colour −/+,
+  `Fn+O/P` Windows/macOS mode, F-row media keys; obsolete stock Fn codes cleared.
+- Settings blob v9 (same 4092-byte layout/CRC as v8): automatic non-destructive v8/v7 migration
+  updates only stock/untouched Fn-layer entries to the new defaults, preserving user customisations;
+  cfgd backup accepts v8 and v9 slots. `profiles_init()` writes default `J75P` metadata on a fresh
+  device so J75B backup works immediately; `profiles_switch()` flushes/rolls back meta errors and
+  `profiles_clear()` clears the slot name.
+- Virtual axes as keymap action `0x80 [slot, 0]` ("Виртуальная ось"): parameters (target,
+  deadzone/range, curve, invert, max output) are configured on the redesigned «Оси» page without a
+  fixed source key; firmware `keys.c` sums depths of keys mapped to the action on the active layer,
+  legacy J75A configs with `source 0..79` still work as fallback. Fixed axes fractional remainder
+  reset on config changes and forced gamepad resync report after USB resume.
+- Keys page zones and bulk editing: Ctrl/Cmd/Shift-click or «Режим выбора», «Выбрать все» /
+  «Снять выбор», named zones stored in `localStorage` per profile (select/delete), bulk apply of
+  act/rel/range/curve/RT/advanced settings to all selected keys in one cfgd request; pair advanced
+  functions rejected for multi-selection.
+- Keymap editor: concrete Fn special-function names instead of raw codes, new «Спецфункция
+  подсветки / режима ОС» picker, «Виртуальная ось» action with slot picker, macro/profile editors
+  and escaped key labels.
+- Universal Lua 5.4 scripting engine (cfgd): optional handlers `init(ctx)`, `tick(ctx)`,
+  `frame(ctx)`, `on_press(ctx, key)`, `on_release(ctx, key)` (script with only `init` is one-shot;
+  scripts without `frame` send no live colour traffic); helpers `print()` → status log shown in UI;
+  device actions `macro_play(slot)`, `macro_stop()`, `switch_profile(slot)`; 24 MB allocator cap;
+  syntax check no longer executes top-level twice; thread stop/status synchronized; status includes
+  `log`; new example `wasd_mouse.lua`. Live frame transmission now sends only changed 20-key chunks
+  (`proto_live_chunk`, low-rate keepalive), uses 30-key depth chunks (firmware `BOARD_PROTO_SENSOR_MAX`
+  24→30), and measured on device at 25 fps full-frame live animation: **~2425 Hall scans/s**,
+  `i2c_errors=0` (previously ~2160–2200 scans/s with blocking single-barrier pacing).
+- Standard palette shown as clickable swatches for primary and secondary colours in the lighting UI
+  (replaces old named pair presets); profile JSON stores `ui.lighting.palette`.
+
 ### Changed
 - Web panel UI redesign (`cfgd/web/index.html`, `style.css`, `app.js`): minimalist dark glass theme
   with a left navigation rail (inline SVG icons, active indicator), subtle animated background,
   page/card entry animations, custom buttons/inputs/checkboxes/range sliders/scrollbars and
-  responsive mobile tab bar; top cards of every page got consistent headings, and the profiles
-  grid now sits above the backup/OTA cards. Direct links (`#overview`, `#keys`, …), element IDs
-  and all HTTP/HID APIs are unchanged.
+  responsive mobile tab bar; consistent card headings, profiles grid above backup/OTA cards.
+- Removed «Комбо» and «Консоль» pages from the web panel and cfgd API (`/api/combos`, `/api/combo`,
+  `/api/raw` UI); firmware combo engine removed from `keys.c`, protocol commands `0x4C/0x4D` now
+  return status 4 (settings blob field kept reserved for v8/v9 compatibility).
+- cfgd lighting API accepts flags 0..7 (`proto.c` read mask `0x07` and validation 0..7), fixing the
+  profile-switch flash checkbox; USB polling labels fixed to `µs`; 401 token prompt single-flight;
+  key polling single-flight and paused when page hidden; key captures/recording stop on page change;
+  `read_max` from profile used by memory read.
 - Non-blocking runtime LED transport: `api_i2c_write_async()` drives I2C2 master writes from
   the I2C2 EV/ER interrupts (BTF-only master TX state machine, NVIC priority 2); blocking
   `api_i2c_write()` remains for boot-time LED controller configuration. `leds_service()` was
@@ -25,12 +73,27 @@ All notable changes to this project are documented here. The format follows
   (both banks) with `i2c_errors=0`; `hil_smoke.py` 14/14. Also strengthened
   `hil_smoke.py` `GET_LIGHTING` check (`effects_count >= 9`, `flags <= 7`, reject
   `SET_LIGHT_FLAGS(8)` with status 4 without changing active flags).
+- Firmware hardening: idle auto-trim checks raw resting deviation instead of curve depth and keeps
+  `key_filt` in sync (light finger pressure no longer shifts baseline); `keys_reset_state()` clears
+  injected HID state; lighting deferred save generation widened to 32-bit, paused during restore/OTA
+  writes (`lighting_hold_saves`), flushed before profile switch and acknowledged on
+  `settings_save()`; animation phase uses overflow-safe integer math; `settings_apply_common_v7()`
+  clamps act/rel/range/RT values; macro player validates slots/steps before/during playback to
+  prevent OOB; `hil_smoke.py` profiles check handles multiple valid slots correctly.
+- Tools/release hardening: `glw_flash`/`glw_hid` reject short reads and incomplete backup regions,
+  `cmd_flash` aborts on incomplete backup, `cmd_raw` checksum covers payload; `ota_cli` validates
+  stage limit and reply lengths and closes HID handles; `mkimage.py` rejects empty raw/invalid
+  stock/flag and writes atomically, Makefile depends on stock and has `.ota` target;
+  `release.py` bundles the public key, requires manifest/path-safe checksums/extra-file checks,
+  validates dirty tree and `.ota` vs `.bin`.
 
 ### Removed
-- Web panel mouse page (MCHOSE A7 Ultra) removed from the UI for now: `"mouse"` dropped from
+- Web panel mouse page (MCHOSE A7 Ultra) removed from the UI: `"mouse"` dropped from
   `profile.ui.pages`, `#page-mouse` markup and mouse-specific JS code/bindings deleted (CSS
   mouse styles removed). cfgd `/api/mouse*` backend endpoints and the A7 Ultra support code
   remain in place but are currently hidden from the panel.
+- Combos/chords engine (`settings_combos` runtime processing, cfgd combo API/UI); settings blob
+  bytes remain reserved for format compatibility.
 
 ## [0.3.0] - 2026-12-19
 

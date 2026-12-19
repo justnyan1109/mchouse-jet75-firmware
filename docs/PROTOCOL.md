@@ -35,7 +35,7 @@ protocol — see “CDC ACM host channel” below; it does not use HID report tr
 | `0x3B` | GET_LEDSTATS | — | [2..5] frames u32, [6..9] I2C errors u32 |
 | `0x40` | GET_LIGHTING | — | [2] effect (0..8), [3] brightness, [4] speed, [5..7] c1 RGB, [8..10] c2 RGB, [11] effects count (9), [12] flags (bit0 Caps, bit1 Fn, bit2 profile flash) |
 | `0x41` | SET_LIGHTING | effect, brightness, speed, c1[3], c2[3] | RAM; deferred save by lighting_tick |
-| `0x49` | SET_LIGHT_FLAGS | flags u8 (bit0 Caps Lock indicator, bit1 Fn indicator, bit2 profile-switch flash) | RAM; deferred save by lighting_tick; status 4 if bits outside 0x07 |
+| `0x49` | SET_LIGHT_FLAGS | flags u8 (bit0 Caps Lock indicator, bit1 Fn shortcut overlay, bit2 profile-switch flash) | RAM; deferred save by lighting_tick; status 4 if bits outside 0x07 |
 | `0x42` | GET_LIGHT_PERKEY | first u8, count u8 (≤20) | count × RGB (matrix indices) |
 | `0x43` | SET_LIGHT_PERKEY | first, count, pad, count × RGB | deferred save |
 | `0x44` | GET_TRIGGER | first u8, count u8 (≤12) | count × `{mode, rt_down, rt_up, dz_top, dz_bottom}` |
@@ -45,8 +45,8 @@ protocol — see “CDC ACM host channel” below; it does not use HID report tr
 | `0x48` | GET_FULLCAL | — | [2] active, [3] done count, [4..13] 10-byte done mask |
 | `0x4A` | GET_ADV2 | first u8, count u8 (≤3) | count × 16 B `{dks_thr[4], dks_key[4][mods,usage], tap2[mods,usage], tap3[mods,usage]}` |
 | `0x4B` | SET_ADV2 | first, count (≤3), pad, count × 16 B | extended advanced keys (DKS/Tap-Dance); RAM only; save `0x35` |
-| `0x4C` | GET_COMBO | first u8, count u8 (≤7) | count × 8 B `{keys[4], action[3], window10ms}` (chord table, 16 entries) |
-| `0x4D` | SET_COMBO | first, count (≤7), pad, count × 8 B | combo/chord table; RAM only; save `0x35` |
+| `0x4C` | GET_COMBO | — | removed feature; returns status 4 |
+| `0x4D` | SET_COMBO | — | removed feature; returns status 4 |
 | `0x4E` | GET_KEY_CURVE | first u8, count u8 (≤20) | count × depth-curve preset id (0 linear, 1 soft, 2 hard, 3 S-curve) |
 | `0x4F` | SET_KEY_CURVE | first, count (≤20), pad, count × preset id | per-key depth curve; RAM only; save `0x35`; status 4 if preset > 3 |
 | `0x50` | LIVE_SET | first, count (≤20), count × RGB | host live colours (matrix idx), 1 s timeout |
@@ -54,7 +54,7 @@ protocol — see “CDC ACM host channel” below; it does not use HID report tr
 | `0x52` | SET_AXIS | index u8 (0..3), 10-byte config | — (RAM only; save `0x53`; status 4 invalid config/index) |
 | `0x53` | SAVE_AXES | — | write `J75A` v1 axes blob at `0x08033000`; status 3 flash error |
 | `0x54` | GET_ADV | first u8, count u8 (≤8) | count × `{type, partner, mode, hold[3], time10ms}` |
-| `0x55` | SET_ADV | first, count, pad, count × 7 B | advanced keys (type 0..7); RAM only; save `0x35` |
+| `0x55` | SET_ADV | first, count, pad, count × 7 B | advanced keys (type 0..9); RAM only; save `0x35` |
 | `0x56` | MACRO_GET_CHUNK | slot u8, off u16, len u8 (1..60) | len raw `macro_def_t` bytes from offset `off` |
 | `0x57` | MACRO_SET_CHUNK | slot u8, off u16, len u8 (1..59), len data bytes | write chunk into RAM macro slot; save with `0x58` |
 | `0x58` | MACRO_SAVE | — | validate all slots, write macro blob to flash, verify CRC |
@@ -81,10 +81,18 @@ protocol — see “CDC ACM host channel” below; it does not use HID report tr
 
 Keymap action types: `0x10` mod/usage (`a`=mods, `b`=HID usage; `a=0,b=0` empty),
 `0x30` consumer usage (`a|b<<8`), `0x40` system usage (`a|b<<8`), `0xF0` Fn/special
-(`a=0xFF,b=layer` selects layer while held; other values are Fn lighting/Win/Mac shortcuts),
+(`a=0xFF,b=layer` selects layer while held; other values are one-shot specials:
+`0x2F` next effect, `0x2E` previous effect, `0x2C` lighting off, `0x32/0x33` brightness ±10,
+`0x35` brightness 0↔last, `0x36/0x37` speed ±10, `0x3E/0x3C/0x3D` legacy preset ±,
+`0x40/0x41` primary colour −/+, `0x42/0x43` secondary colour −/+, `0x04/0x05` Windows/macOS
+base mode, `0x51` Win+Space, `0x53/0x54` Win+Shift+3/4, `0x57` Shift+F12, `0x58` Win+Q),
 `0x60` onboard macro (`a`=slot 0..7, `b`=mode: 0 hold-loop while key is down, 1 toggle on
 press, 2 play once), `0x70` profile switch (`a`=slot 0..7, `b` unused; switch is deferred until
-all keys are released), `0x00:0:0` empty. See `firmware/src/keys.c` for the exact dispatcher.
+all keys are released), `0x80` virtual axis (`a`=axis slot 0..3; keys mapped to this action on
+the active layer feed the sum of their Hall depths to that axis), `0x00:0:0` empty.
+Default Fn layers 1/3: Fn+↑/↓ brightness ±, Fn+←/→ speed ∓/±, Fn+PgUp/PgDn effect next/prev,
+Fn+`-`/`=` primary colour −/+, Fn+`,`/`.` secondary colour −/+, Fn+O/P Windows/macOS, F-row
+media keys. See `firmware/src/keys.c` for the exact dispatcher.
 
 ## Onboard macros (`0x56`..`0x5B`)
 
@@ -163,26 +171,9 @@ Behavior:
   at the host. Releasing both keys together does not trigger. Uses only `partner`; plain keymap
   actions (keyboard/media/system) are expected.
 
-## Combos / chords (`0x4C`/`0x4D`, settings blob v7)
-
-The chord table has 16 entries, 8 bytes each: `keys[4]` (physical scan indices 0..79, unused
-slots `0xFF`), `action[3]` (keymap action: `0x10` keyboard key/mods, `0x30` consumer, `0x40`
-system) and `window` (press window in 10 ms units, 0 = disabled, 1..25 = 10..250 ms). An entry
-is active only when window > 0, it has 2..4 distinct valid keys and a non-empty supported action.
-`GET_COMBO` request `first, count` (count ≤ 7) returns `count × 8` bytes at `resp[2..]`;
-`SET_COMBO` request `first, count, pad, count × 8` bytes is RAM-only (save with `0x35`) and
-rejects invalid key indices (valid: 0..79 or 0xFF) and window > 25 with status 4.
-
-Runtime behavior: pressing a member key holds its normal output pending for the largest window
-among enabled combos containing it. If all member keys of a combo are physically down, captured
-as pending and within the combo's window, the combo triggers: the member keys are suppressed and
-the combo action is emitted while at least one member is still physically held; the chord ends
-only when all members are released. If no chord completes, the pending key is released to the
-normal engine (held keys start acting normally; already-released keys emit a 30 ms tap pulse), so
-standalone presses on combo keys incur only the window delay. Blocked member keys do not
-contribute to Fn layer selection, one-shot consumption, SOCD, DKS or other advanced key state.
-Combos are intended for ordinary keymap keys (keyboard/media/system actions); advanced-key
-functions / macros / SOCD on member keys are not composed with chords.
+The combo/chord engine, cfgd API and web page were removed. Protocol commands `0x4C/0x4D`
+are reserved and return status 4; the legacy `combos` field remains inside the settings blob
+as reserved/ignored bytes to keep v8/v9 blob layout and backup compatibility.
 
 ## Per-key depth curves (`0x4E`/`0x4F`, settings blob v8)
 
@@ -207,13 +198,16 @@ key editor.
 
 ## Virtual analog axes (`0x51`..`0x53`, blob `J75A` v1)
 
-Four virtual axes (shared across all profiles) map a source key's effective Hall depth (after
-the per-key depth curve) to relative mouse movement or a HID gamepad axis. Each axis config is
-10 bytes (GET at `resp[2+10*i]`, SET at `req[2..11]`) — wire layout:
+Four virtual axes (shared across all profiles) map effective Hall depth (after the per-key
+depth curve) to relative mouse movement or a HID gamepad axis. Since blob v9/default keymap
+model, the depth comes from keys whose resolved action on the active layer is `[0x80, axis, 0]`
+(sum of depths clamped to 1600); a legacy `source` 0..79 is still accepted as fallback when no
+keymap action is mapped, and `0xFF` means keymap-driven only. Each axis config is 10 bytes
+(GET at `resp[2+10*i]`, SET at `req[2..11]`) — wire layout:
 
 ```
 offset 0  enabled    0/1
-offset 1  source     scan index 0..79, 0xFF = none
+offset 1  source     legacy scan index 0..79, or 0xFF = from keymap action 0x80
 offset 2  target     0 mouse X, 1 mouse Y, 2 mouse wheel, 3 gamepad X, 4 gamepad Y, 5 gamepad Z, 6 gamepad Rz
 offset 3  curve      0 linear, 1 soft, 2 hard, 3 S-curve (same formulas as depth curves)
 offset 4  invert     0/1
@@ -225,7 +219,7 @@ offset 8  range      u16 LE saturation depth units 1..1600 (> deadzone when enab
 `GET_AXES` returns all 4 configs starting at `resp[2]` (40 bytes). `SET_AXIS` request is `index`
 at `req[1]` followed by the 10-byte config at `req[2..11]`; it is RAM-only (save with
 `0x53`) and validates enabled/source/target/curve/invert/max/deadzone/range (and for enabled
-axes requires source 0..79 and range > deadzone), returning status 4 on any violation.
+axes requires range > deadzone; source may be 0..79 or 0xFF), returning status 4 on any violation.
 `SAVE_AXES` writes the `J75A` v1 CRC32 blob (52 bytes used: 8 header + 4×10 config + 4 CRC) to
 its own flash page at `0x08033000` (returns status 3 on flash error). Invalid/missing blob loads
 defaults (all axes disabled, source 0xFF, deadzone 100, range 1200, curve 0, max 16).
@@ -240,14 +234,16 @@ Runtime (`axes.c`, ~125 Hz / 8 ms ticks): normalise `x = clamp((depth - deadzone
   collection (report id 6) alongside NKRO/consumer/system/mouse; Windows enumerates it as an
   additional HID gamepad collection.
 Axis updates pause while the USB bus is suspended. cfgd exposes `GET /api/axes` / `POST /api/axis`
-and the «Оси» page (source physical key, target, deadzone/range in mm, curve, invert, max output,
-live output preview, save to flash).
+and the «Оси» page (target, deadzone/range in mm, curve, invert, max output, live output preview,
+save to flash); assign the axis to a key via keymap action «Виртуальная ось» (0x80).
 
-The settings blob at `0x08028000` is version 8 (`0x1000` bytes = 16 pages, struct size 4092);
-v7 and older blobs are migrated automatically at boot with all previous settings preserved
-(v7 curves default to linear 0; v7 profiles in slots 1..7 are migrated on switch). v7 already
-stored `light_flags` (bit0 Caps Lock indicator, bit1 Fn indicator) in the former `light_pad`
-byte. The macro blob at `0x0802A000` stays separate and unaffected.
+The settings blob at `0x08028000` is version 9 (`0x1000` bytes = 16 pages, struct size 4092,
+same layout/CRC as v8); v8/v7 and older blobs are migrated automatically at boot/slot switch,
+preserving settings and upgrading only untouched stock Fn-layer entries to the new default
+shortcuts. v7 stored `light_flags` (bit0 Caps Lock indicator, bit1 Fn shortcut overlay, bit2
+profile flash) in the former `light_pad` byte; v8's `usb_poll_mode` byte is preserved. Fresh
+defaults enable the Fn overlay flag (0x02). cfgd backup/restore accepts J75S v8 and v9 slots.
+The macro blob at `0x0802A000` stays separate and unaffected.
 
 ## Lighting effects and status indicators
 
@@ -270,15 +266,21 @@ Flags (`GET_LIGHTING[12]` / `SET_LIGHT_FLAGS` `0x49`, mask `0x07`):
 
 - bit0 (`0x01`): any base-layer key mapped to HID Caps Lock (`{0x10,0,0x39}`) is lit white while
   the host keyboard LED output report has the Caps Lock LED bit set (`hid_kbd_leds & 0x02`).
-- bit1 (`0x02`): any base-layer key mapped to momentary Fn (`{0xF0,0xFF,layer}`) is lit white
-  while the effective keymap layer differs from the base layer (held Fn or armed one-shot layer).
+- bit1 (`0x02`): Fn shortcut overlay. While the effective keymap layer differs from the base
+  layer (held Fn or active one-shot layer), the normal effect/live frame is replaced: only keys
+  with a non-transparent action on the current layer are lit (transparent keys and extra LEDs
+  black). Fn key itself is white; primary-colour actions (0x40/0x41) use current c1; secondary
+  colour actions (0x42/0x43) use current c2; brightness actions (0x32/0x33/0x35) use white at
+  intensity 70..255 scaled by current brightness; speed actions (0x36/0x37) scaled by current
+  speed; other actions (effects, OS mode, media/keys/axes) use soft neutral blue-white. Master
+  brightness applies with a 40% floor while the overlay is shown.
 - bit2 (`0x04`): optional profile-switch flash; `profiles_switch()` calls
   `lighting_profile_flash(slot)` after `lighting_invalidate()`, overriding the active effect
   for 320 ms with a slot-coloured pulse toward white (hue = slot × 32°, rising/falling with
   master brightness; skipped while host live colours override the effect or effect 5/brightness 0).
-- Overlays apply on top of any effect except off (`5`)/brightness 0, respect master brightness
-  and are stored in `settings_light_flags` (deferred save; sanitized with `& 0x07` in settings
-  load/save). `0x49` rejects bits outside `0x07` with status 4. cfgd exposes all three bits as
+- Overlays/overrides are stored in `settings_light_flags` (deferred save; sanitized with `& 0x07`
+  in settings load/save); the Fn overlay takes precedence over effects/live/profile flash while an
+  Fn layer is active. `0x49` rejects bits outside `0x07` with status 4. cfgd exposes all three bits as
   checkboxes on the lighting page and `"flags"` in `GET/POST /api/lighting` (0..7).
 - Independently of protocol commands, while the host USB bus is suspended (PC sleep,
   hibernate or shutdown with +5V standby) the firmware stops rendering and sends one
@@ -494,13 +496,14 @@ Full list with examples is in `cfgd/README.md` and the route table in
   `GET/POST /api/keys/fullcal*`, `GET /api/keys/state`;
 - keymap: `GET/POST /api/keymap`;
 - macros: `GET /api/macros`, `POST /api/macro`, `POST /api/macro/play`, `POST /api/macro/stop`;
-- combos: `GET /api/combos`, `POST /api/combo`;
 - backup/restore: `GET /api/backup` (J75B metadata + hex data), `POST /api/restore {data}` (validate + write + reboot);
 - self-OTA: `POST /api/ota {data}` (J75O `.j75ota` hex, validate + staged upload + apply + reboot);
 - USB polling: `GET /api/usb_poll` (mode/intervals/hz/modes), `POST /api/usb_poll {mode}` (save + re-enumerate);
 - lighting: `GET/POST /api/lighting`, `GET/POST /api/lighting/perkey`;
-- Lua scripts: `GET /api/scripts`, `GET/POST /api/scripts/file`, `POST /api/scripts/params`,
-  `/api/scripts/host`, `/api/scripts/run`, `/api/scripts/stop`, `GET /api/scripts/status`;
+- Lua scripts (v2): `GET /api/scripts`, `GET/POST /api/scripts/file`, `POST /api/scripts/params`,
+  `/api/scripts/host`, `/api/scripts/run`, `/api/scripts/stop`, `GET /api/scripts/status` (includes
+  `log` from `print()`); handlers `init/tick/frame/on_press/on_release`, zero live traffic without
+  `frame`, changed-chunk live sends, device helpers `macro_play/macro_stop/switch_profile`;
 - host injection: `POST /api/inject/{kbd,consumer,mouse}`;
 - optional mouse (A7 Ultra): `/api/mouse*`.
 

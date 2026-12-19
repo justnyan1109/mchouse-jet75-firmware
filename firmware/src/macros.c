@@ -193,6 +193,7 @@ static void stop_slot( uint8_t slot )
 static void start_slot( uint8_t slot, uint8_t mode, uint8_t loop, uint8_t held )
 {
     if( slot >= MACROS_SLOTS ) return;
+    if( !slot_valid( &g_slots[ slot ] ) ) return;   /* never play partially written/invalid data */
     stop_slot( slot );
     runs[ slot ].running = 1;
     runs[ slot ].mode = mode;
@@ -257,13 +258,13 @@ static void run_key_step( uint8_t slot, const macro_step_t *s )
     macro_run_t *r = &runs[ slot ];
     if( s->flags & 1u )
     {
-        if( s->a != 0u )
+        if( s->a != 0u && s->a <= 127u )
             r->bitmap[ s->a >> 3 ] |= (uint8_t)( 1u << ( s->a & 7u ) );
         r->mods |= s->b;
     }
     else
     {
-        if( s->a != 0u )
+        if( s->a != 0u && s->a <= 127u )
             r->bitmap[ s->a >> 3 ] &= (uint8_t)~( 1u << ( s->a & 7u ) );
         r->mods &= (uint8_t)~s->b;
     }
@@ -283,9 +284,19 @@ void macros_tick( uint32_t now_ms )
             if( (int32_t)( now_ms - r->wait_until ) < 0 ) continue;
             r->waiting = 0;
         }
+        if( d->count > MACROS_MAX_STEPS )
+        {
+            stop_slot( (uint8_t)si );
+            continue;
+        }
         while( r->running && guard++ < 64 )
         {
             const macro_step_t *s;
+            if( r->idx >= MACROS_MAX_STEPS )
+            {
+                stop_slot( (uint8_t)si );
+                break;
+            }
             if( r->idx >= d->count )
             {
                 if( r->loop )
@@ -297,6 +308,11 @@ void macros_tick( uint32_t now_ms )
                 break;
             }
             s = &d->steps[ r->idx++ ];
+            if( !step_valid( s ) )
+            {
+                stop_slot( (uint8_t)si );
+                break;
+            }
             switch( s->op )
             {
                 case MACRO_OP_END:

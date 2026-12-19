@@ -33,5 +33,7 @@ int lua_engine_running( void );
 void lua_engine_set_host( double audio, double cpu, double temp );
 void lua_engine_status( char *name, size_t name_sz, int *running, double *fps,
                         char *error, size_t err_sz );
+/* Recent print()/log lines written by the running script (empty-terminated). */
+void lua_engine_get_log( char *out, size_t out_sz );
 
 #endif /* CFGD_LUA_ENGINE_H */

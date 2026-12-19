@@ -32,7 +32,7 @@ sys.path.insert(0, HERE)
 import hid
 from glw_hid import GlwDev, enum, PID_NORM, PID_BOOT, VID
 
-DEFAULT_IMAGE = os.path.join(HERE, '..', 'update_jet75II.bin')
+DEFAULT_IMAGE = os.path.join(HERE, '..', 'firmware', 'stock', 'update_jet75II.bin')
 EXPECTED_SHA256 = '5f2d85621ef24b38858bebf8797361309885c4b987aba4e84e0abd533bed7a4a'
 EXPECTED_SIZE = 147712
 UPGRADER_VID, UPGRADER_PID = VID, PID_BOOT
@@ -304,11 +304,20 @@ def read_region(d, cmd, off, size, timeout=0.5):
     while cur < size:
         n = min(56, size - cur)
         rb = d.cmd_raw(cmd, off + cur, n, timeout=timeout, retries=4)
+        if rb is None or len(rb) < 8:
+            raise RuntimeError('short reply header reading cmd %#x off %#x (got %s)' %
+                               (cmd, off + cur, None if rb is None else len(rb)))
         got = rb[4]
+        if got != n:
+            raise RuntimeError('short read cmd %#x off %#x: got %d of %d bytes' %
+                               (cmd, off + cur, got, n))
+        if len(rb) < 8 + got:
+            raise RuntimeError('truncated reply cmd %#x off %#x: %d < 8+%d' %
+                               (cmd, off + cur, len(rb), got))
         out += rb[8:8 + got]
-        cur += n
-        if got == 0:
-            break
+        cur += got
+    if len(out) != size:
+        raise RuntimeError('read_region size mismatch: %d != %d' % (len(out), size))
     return bytes(out)
 
 def _wchunk(d, cmd, off, part, tries=4):
@@ -358,7 +367,7 @@ def _rregion(d, cmd, off, size, tries=4):
                 last = e2
     raise last
 
-def do_backup(dirpath):
+def do_backup(dirpath, strict=False):
     if not dirpath:
         dirpath = os.path.join(HERE, '..', 'backups', time.strftime('backup_%Y%m%d_%H%M%S'))
     os.makedirs(dirpath, exist_ok=True)
@@ -374,26 +383,46 @@ def do_backup(dirpath):
         for name, rcmd, wcmd, off, size, overlap in settings_regions():
             try:
                 data = read_region(d, rcmd, off, size)
+                if len(data) != size:
+                    raise RuntimeError('incomplete region: %d of %d bytes' % (len(data), size))
                 manifest['regions'][name] = {'read_cmd': rcmd, 'write_cmd': wcmd, 'offset': off,
                                              'size': size, 'overlap': overlap, 'data': data.hex()}
-                if len(data) % 64 == 0 or name in ('base',):
-                    log('backup %-16s ok (%d bytes)' % (name, len(data)))
+                log('backup %-16s ok (%d bytes)' % (name, len(data)))
             except Exception as e:
                 manifest['errors'].append('%s: %r' % (name, e))
                 log('backup %-16s FAILED: %r' % (name, e))
     finally:
         d.close()
     path = os.path.join(dirpath, 'settings_backup.json')
-    json.dump(manifest, open(path, 'w'), indent=1)
+    with open(path, 'w', encoding='utf-8') as fh:
+        json.dump(manifest, fh, indent=1)
     log('settings backup saved: %s (regions ok=%d, errors=%d)' % (path, len(manifest['regions']), len(manifest['errors'])))
+    if strict and manifest['errors']:
+        raise RuntimeError('backup incomplete: %s' % '; '.join(manifest['errors'][:5]))
     return path
 
 def load_backup(dirpath):
     path = dirpath if os.path.isfile(dirpath) else os.path.join(dirpath, 'settings_backup.json')
-    return json.load(open(path))
+    with open(path, encoding='utf-8') as fh:
+        return json.load(fh)
 
 def do_restore(dirpath, only=None, verify=True):
     bk = load_backup(dirpath)
+    # validate every selected region before the first flash write
+    pre_errs = []
+    for name, r in bk.get('regions', {}).items():
+        if only and not any(name.startswith(o) for o in only):
+            continue
+        try:
+            data = bytes.fromhex(r['data'])
+            exp_size = int(r.get('size', len(data)))
+            if len(data) != exp_size or len(data) == 0:
+                pre_errs.append('%s: bad data size %d (expected %d)' % (name, len(data), exp_size))
+        except Exception as e:
+            pre_errs.append('%s: bad hex/data: %r' % (name, e))
+    if pre_errs:
+        log('restore aborted BEFORE writing: %s' % pre_errs[:5])
+        return pre_errs
     d = GlwDev()
     errs = []
     try:
@@ -409,7 +438,9 @@ def do_restore(dirpath, only=None, verify=True):
                 status = 'ok'
                 if verify:
                     back = _rregion(d, r['read_cmd'], r['offset'], len(data))
-                    if name.startswith('funcconfig'):
+                    if len(back) != len(data):
+                        status = 'MISMATCH'
+                    elif name.startswith('funcconfig'):
                         exp = bytearray(data); exp[1] &= 0xfe  # firmware clears byte1 bit0 on 0x06
                         status = 'verified' if back == bytes(exp) else 'MISMATCH'
                     else:
@@ -533,7 +564,7 @@ def cmd_flash(args):
         # Native bootloader only leaves Upgrader when flash[0x08020100] bit0 == 0, i.e. file offset 0x1B100
         if len(fw) < FLAG_OFF + 0x20 or (fw[FLAG_OFF] & 1) != 0:
             log('FAIL: custom image must be padded to >= 0x%X with byte[0x%X] bit0=0 (the boot flag chunk); '
-                'use work/fw/tools/mkimage.py' % (FLAG_OFF + 0x20, FLAG_OFF)); return 2
+                'use firmware/tools/mkimage.py' % (FLAG_OFF + 0x20, FLAG_OFF)); return 2
     nchunks = len(fw) // 32
     n = enum(PID_NORM); b = enum(PID_BOOT); cdev = enum_custom()
     if args.dry_run:
@@ -551,7 +582,7 @@ def cmd_flash(args):
     backup_path = None
     if n and not args.no_backup:
         try:
-            backup_path = do_backup(args.backup_dir)
+            backup_path = do_backup(args.backup_dir, strict=True)
         except Exception as e:
             log('settings backup failed: %r' % (e,))
             if not args.allow_no_backup:

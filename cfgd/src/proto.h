@@ -104,7 +104,8 @@ int proto_ota_finish( const profile_t *pf, uint32_t *pages );
 int proto_get_usb_poll( const profile_t *pf, int *mode, int *hs_interval, int *fs_interval, int *hz );
 int proto_set_usb_poll( const profile_t *pf, int mode );
 
-/* Live colours: set all 80 matrix LEDs (RGB triplets) on the keyboard (RAM, ~1 s timeout) */
+/* Live colours: set one 20-key matrix chunk or all 80 LEDs (RAM, ~1 s timeout) */
+int proto_live_chunk( const profile_t *pf, int first, const uint8_t *rgb20x3 );
 int proto_live_frame( const profile_t *pf, const uint8_t *rgb80x3 );
 
 /* Host HID injection: the keyboard emits these as normal HID reports to the PC */

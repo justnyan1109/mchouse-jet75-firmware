@@ -24,6 +24,15 @@ import hashlib, os, re, struct, sys, zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_STOCK = os.path.normpath(os.path.join(HERE, '..', 'stock', 'update_jet75II.bin'))
+STOCK_V116_SHA256 = '5f2d85621ef24b38858bebf8797361309885c4b987aba4e84e0abd533bed7a4a'
+STOCK_V116_SIZE = 147712
+
+
+def atomic_write(path, data):
+    tmp = path + '.tmp'
+    with open(tmp, 'wb') as f:
+        f.write(data)
+    os.replace(tmp, path)
 
 
 def parse_board_header(path):
@@ -64,16 +73,23 @@ def resolve(vals, name):
 def main():
     args = list(sys.argv[1:])
     board = os.path.join(HERE, '..', 'boards', 'jet75ii', 'board.h')
-    while '--board' in args:
-        i = args.index('--board')
-        board = args[i + 1]
-        del args[i:i + 2]
     stock = os.environ.get('STOCK_IMAGE', DEFAULT_STOCK)
-    while '--stock' in args:
-        i = args.index('--stock')
-        stock = args[i + 1]
-        del args[i:i + 2]
-    if len(args) < 2:
+    allow_other_stock = False
+    i = 0
+    while i < len(args):
+        if args[i] == '--board':
+            if i + 1 >= len(args):
+                raise SystemExit('mkimage: --board requires a path')
+            board = args[i + 1]; del args[i:i + 2]
+        elif args[i] == '--stock':
+            if i + 1 >= len(args):
+                raise SystemExit('mkimage: --stock requires a path')
+            stock = args[i + 1]; del args[i:i + 2]
+        elif args[i] == '--allow-other-stock':
+            allow_other_stock = True; del args[i]
+        else:
+            i += 1
+    if len(args) != 2:
         print(__doc__)
         return 2
     src, dst = args[0], args[1]
@@ -90,9 +106,20 @@ def main():
     flag_off = flag_page - app_base
     image_len = flag_off + flag_len
     if code_max != flag_off:
-        print('WARN: BOARD_IMAGE_CODE_MAX 0x%X != flag offset 0x%X' % (code_max, flag_off))
+        print('ERROR: BOARD_IMAGE_CODE_MAX 0x%X != flag offset 0x%X' % (code_max, flag_off))
+        return 2
+    if flag_byte & 1:
+        print('ERROR: BOARD_BOOTFLAG_BYTE 0x%02X has bit0 set (would boot into Upgrader)' % flag_byte)
+        return 2
 
-    raw = open(src, 'rb').read()
+    if not os.path.isfile(src):
+        print('ERROR: raw input %s not found' % src)
+        return 2
+    with open(src, 'rb') as f:
+        raw = f.read()
+    if len(raw) == 0:
+        print('ERROR: empty raw image %s' % src)
+        return 2
     if len(raw) > code_max:
         print('ERROR: firmware code+data %d bytes exceeds 0x%X (would overlap flag page)' % (len(raw), code_max))
         return 2
@@ -100,7 +127,16 @@ def main():
     img[0:len(raw)] = raw
     info_copied = False
     if os.path.isfile(stock):
-        st = open(stock, 'rb').read()
+        with open(stock, 'rb') as f:
+            st = f.read()
+        if len(st) != STOCK_V116_SIZE:
+            print('ERROR: stock image %s has size %d (expected V1.16 %d)' % (stock, len(st), STOCK_V116_SIZE))
+            return 2
+        sha = hashlib.sha256(st).hexdigest()
+        if sha != STOCK_V116_SHA256 and not allow_other_stock:
+            print('ERROR: stock image SHA-256 %s does not match V1.16 (%s); use --allow-other-stock to override' %
+                  (sha, STOCK_V116_SHA256))
+            return 2
         if len(st) >= info_off + info_len:
             img[info_off:info_off + info_len] = st[info_off:info_off + info_len]
             info_copied = True
@@ -108,7 +144,7 @@ def main():
         print('WARN: stock image %s not found/short; info page left zero' % stock)
         print('      (put official V1.16 update_jet75II.bin there or pass --stock PATH for a production image)')
     img[flag_off] = flag_byte
-    open(dst, 'wb').write(img)
+    atomic_write(dst, bytes(img))
     print('mkimage: raw=%d bytes -> image=%d bytes (0x%X), info page @0x%X %s, flag chunk @0x%X = 0x%02X, raw sha256=%s'
           % (len(raw), len(img), len(img), info_off, 'copied' if info_copied else 'ZERO',
              flag_off, flag_byte, hashlib.sha256(raw).hexdigest()[:16]))
@@ -119,10 +155,11 @@ def main():
     if stage_max and len(raw) <= stage_max:
         crc = zlib.crc32(raw) & 0xffffffff
         hdr = struct.pack('<4sHHII', b'J75O', 1, 16, len(raw), crc)
-        with open(ota_path, 'wb') as f:
-            f.write(hdr + raw)
+        atomic_write(ota_path, hdr + raw)
         print('mkimage: OTA package %s (%d bytes = 16-byte header + %d raw, crc32=0x%08X, stage max=%d)'
               % (ota_path, len(hdr) + len(raw), len(raw), crc, stage_max))
+        if stage_max - len(raw) < 4096:
+            print('mkimage: WARN OTA budget low: %d bytes free of %d' % (stage_max - len(raw), stage_max))
     else:
         if os.path.exists(ota_path):
             os.remove(ota_path)

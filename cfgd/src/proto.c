@@ -309,14 +309,14 @@ int proto_cmd_recalibrate( const profile_t *pf )
     return simple_cmd( pf, pf->cmd_recalibrate );
 }
 
-/* Read count u16 values via one of the 24-per-report array commands (sensor/depth/base/raw). */
+/* Read count u16 values via one of the 30-per-report array commands (sensor/depth/base/raw). */
 int proto_get_u16_array( const profile_t *pf, uint8_t cmd, uint16_t *out, int count )
 {
     int first = 0;
     while( first < count )
     {
         int n = count - first;
-        if( n > 24 ) n = 24;
+        if( n > 30 ) n = 30;
         uint8_t args[ 2 ];
         args[ 0 ] = (uint8_t)( first & 0xFF );
         args[ 1 ] = (uint8_t)n;
@@ -826,18 +826,26 @@ int proto_set_usb_poll( const profile_t *pf, int mode )
     return 0;
 }
 
+int proto_live_chunk( const profile_t *pf, int first, const uint8_t *rgb20x3 )
+{
+    if( first < 0 || first >= 80 || ( first % 20 ) != 0 ) return -4;
+    uint8_t args[ 62 ];
+    args[ 0 ] = (uint8_t)first;
+    args[ 1 ] = 20;
+    memcpy( args + 2, rgb20x3, 60 );
+    uint8_t resp[ 512 ];
+    int rc = proto_xfer( pf, pf->cmd_live_set, args, 62, resp, pf->report_size );
+    if( rc != 0 ) return rc;
+    if( resp[ 1 ] != 0 ) return -5;
+    return 0;
+}
+
 int proto_live_frame( const profile_t *pf, const uint8_t *rgb80x3 )
 {
     for( int first = 0; first < 80; first += 20 )
     {
-        uint8_t args[ 62 ];
-        args[ 0 ] = (uint8_t)first;
-        args[ 1 ] = 20;
-        memcpy( args + 2, rgb80x3 + first * 3, 60 );
-        uint8_t resp[ 512 ];
-        int rc = proto_xfer( pf, pf->cmd_live_set, args, 62, resp, pf->report_size );
+        int rc = proto_live_chunk( pf, first, rgb80x3 + first * 3 );
         if( rc != 0 ) return rc;
-        if( resp[ 1 ] != 0 ) return -5;
     }
     return 0;
 }
