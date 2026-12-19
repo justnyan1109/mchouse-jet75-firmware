@@ -463,7 +463,8 @@ replies `[2]=mode`, then if the active descriptor differs clears trial flag bit0
 PFIC reset so the host re-enumerates with the new bInterval (safe even if called during the
 first second after boot). Switching to a profile whose stored mode differs from the active
 descriptor triggers the same trial-clear + reset from the super-loop. Changing mode does not
-affect Hall scanning (~550–580 scans/s, sensor_errors=0), keymap, macros or settings.
+affect Hall scanning (interrupt-driven LED I2C keeps ~2162–2170 full scans/s during animated
+effects, ~2299 with lighting off, sensor_errors=0, i2c_errors=0), keymap, macros or settings.
 
 `INJECT_GAMEPAD` (`0x6A`) sends report id 6 with four signed 8-bit axes on EP4 with a short
 EP-busy retry; Windows HID collections for keyboard/mouse are OS-exclusive, so the latency

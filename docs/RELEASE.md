@@ -104,26 +104,11 @@ delivery on 1 ms EP1 is included, 25 samples):
 
 Mode switches succeeded with reconnect + confirmation in ~1.3–2.2 s; a rapid second switch
 issued while `bf=1` (first second after reconnect) still returned to the app with `bf=0`
-because `SET_USB_POLL` clears the trial flag before its self-reset. Hall scan timing remains
-~550–580 scans/s with `sensor_errors=0`, independent of polling mode.
-
-## Automated release workflow
-
-`.github/workflows/release.yml` runs on tag pushes `v*` and publishes a signed GitHub Release:
-
-1. `firmware` job installs xPack GCC, decodes the official stock image from the
-   `STOCK_IMAGE_B64` secret (base64 of `update_jet75II.bin`, SHA-256 verified), builds
-   production `jet75_fw.bin` + `jet75_fw.ota`, validates `tools/layout_map.py` and Python
-   tool syntax, uploads artifacts.
-2. `cfgd-linux` and `cfgd-windows` jobs build both cfgd binaries.
-3. `publish` job collects artifacts, installs PyNaCl, writes the `RELEASE_SIGNING_KEY` secret
-   (Ed25519 seed hex, matching `docs/release-signing-key.pub`) to a temporary key file, runs
-   `tools/release.py build --version "${GITHUB_REF_NAME}"` and `verify --dir dist`, then
-   `gh release create` with `dist/*` and `dist/RELEASE_NOTES.md`.
-
-Required repository secrets: `STOCK_IMAGE_B64` and `RELEASE_SIGNING_KEY`. If they are not
-configured the workflow fails with an explicit error; local releases via the commands above
-remain equivalent.
+because `SET_USB_POLL` clears the trial flag before its self-reset. Hall scan timing is
+independent of polling mode: after moving runtime LED frames to interrupt-driven non-blocking
+I2C (`api_i2c_write_async` + `leds_service` state machine), animated rainbow/aurora/ripple
+effects sustain ~2162–2170 full scans/s (lighting off ~2299 scans/s) with `sensor_errors=0`
+and `i2c_errors=0`; previously blocking LED chunks dragged the scan rate down to ~530 scans/s.
 
 ## Official release checklist
 

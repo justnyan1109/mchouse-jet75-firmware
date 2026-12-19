@@ -6,17 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-### Added
-- Automated GitHub Release workflow (`.github/workflows/release.yml`): on `v*` tag push builds
-  production firmware (stock info page decoded from `STOCK_IMAGE_B64` secret with SHA-256
-  check), cfgd Linux/Windows binaries, validates layout/tool syntax, builds and verifies the
-  Ed25519-signed bundle with `tools/release.py` using `RELEASE_SIGNING_KEY` secret, and
-  publishes a GitHub Release with all artifacts and `RELEASE_NOTES.md`; documented in
-  `docs/RELEASE.md`.
 ### Changed
-- `tools/hil_smoke.py` `GET_LIGHTING` check now requires `effects_count >= 9`, rejects
-  `flags > 7`, verifies `SET_LIGHT_FLAGS(8)` returns status 4 without changing active flags,
-  and documents/reports the guard in the check detail.
+- Non-blocking runtime LED transport: `api_i2c_write_async()` drives I2C2 master writes from
+  the I2C2 EV/ER interrupts (BTF-only master TX state machine, NVIC priority 2); blocking
+  `api_i2c_write()` remains for boot-time LED controller configuration. `leds_service()` was
+  reworked into a non-blocking per-bank transaction state machine (bank prefix C5FF/00FE,
+  18 chunks of C5FF + 00FE/01FE + 19-byte data, final 00FD) so the main loop keeps servicing
+  Hall ADC banks while each 2/19-byte LED transaction shifts out over I2C. `leds_off()` aborts
+  an in-flight async transaction before queueing the suspend black frame. Measured on device:
+  full Hall scan rate during animated rainbow/aurora/ripple effects is now **2162–2170 scans/s**
+  (was ~530 scans/s with blocking LED writes; lighting off ~2299 scans/s), LED frames ~37/s
+  (both banks) with `i2c_errors=0`; `hil_smoke.py` 14/14. Also strengthened
+  `hil_smoke.py` `GET_LIGHTING` check (`effects_count >= 9`, `flags <= 7`, reject
+  `SET_LIGHT_FLAGS(8)` with status 4 without changing active flags).
 
 ## [0.3.0] - 2026-12-19
 

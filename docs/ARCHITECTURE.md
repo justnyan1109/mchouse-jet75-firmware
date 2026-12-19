@@ -47,7 +47,9 @@ All chip/peripheral register access is concentrated in `src/api/` (see
    mods/layers, DKS stages, Auto-Shift, Tap-Dance and other advanced keys, tick/merge the macro
    player, idle rest-baseline auto-trim, send HID reports on change
 4. `profiles_tick()` — apply a pending key-requested profile switch once all keys are released
-5. `leds_service()` — send at most one LED I2C chunk
+5. `leds_service()` — advance the non-blocking LED frame transaction state machine (each
+   2/19-byte I2C2 transaction is shifted out by the I2C2 EV/ER interrupts while Hall banks
+   keep scanning)
 6. `lighting_tick(now)` — render effect frame if due (9 effects including typing trail 6,
    aurora 7, ripple 8; optional 320 ms profile-switch flash from `settings_light_flags` bit2;
    stop rendering and push one all-black frame while the host USB bus is suspended; redraw in

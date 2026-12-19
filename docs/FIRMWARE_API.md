@@ -96,8 +96,17 @@ typedef struct {
 } api_i2c_cfg_t;
 
 void api_i2c_init(const api_i2c_cfg_t *cfg);
-int  api_i2c_write(uint8_t addr7, const uint8_t *buf, uint16_t len); // 0 ok, -1 error
+int  api_i2c_write(uint8_t addr7, const uint8_t *buf, uint16_t len); // blocking, 0 ok, -1 error
+/* runtime LED frames: interrupt-driven I2C2 EV/ER master TX (BTF-only, NVIC priority 2) */
+int  api_i2c_write_async(uint8_t addr7, const uint8_t *buf, uint16_t len); // 0 started, -2 busy
+int  api_i2c_async_busy(void);
+int  api_i2c_async_result(void);      // 0 ok, -1 NACK/bus error when !busy
+void api_i2c_async_abort(void);       // STOP + disable IRQ, result -1
 ```
+Blocking `api_i2c_write()` (stock BTF-per-byte sequence) is used only for boot-time LED
+controller configuration (init blob + on-mask). Runtime frame chunks from `leds_service()`
+use the async transaction state machine; the buffer passed to `api_i2c_write_async` must stay
+alive until `api_i2c_async_busy()` clears.
 
 ### `api_flash.h` — internal flash (FPEC)
 ```c

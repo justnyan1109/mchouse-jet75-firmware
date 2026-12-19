@@ -28,4 +28,13 @@ void api_i2c_init( const api_i2c_cfg_t *cfg );
 /* Blocking master write to 7-bit address. Returns 0 on success, -1 on timeout/error. */
 int api_i2c_write( uint8_t addr7, const uint8_t *buf, uint16_t len );
 
+/* Interrupt-driven (non-blocking) master write for runtime LED frames. The buffer must
+ * stay valid until the transfer finishes. Returns 0 started, -1 invalid/error, -2 busy
+ * (another async transfer active or bus still busy after STOP: retry later). Completion is
+ * polled with api_i2c_async_busy()/api_i2c_async_result(). Only one transfer at a time. */
+int  api_i2c_write_async( uint8_t addr7, const uint8_t *buf, uint16_t len );
+int  api_i2c_async_busy( void );
+int  api_i2c_async_result( void );            /* 0 ok, -1 NACK/bus error (valid when !busy) */
+void api_i2c_async_abort( void );             /* STOP + disable IRQ, marks result -1 */
+
 #endif /* API_I2C_H */

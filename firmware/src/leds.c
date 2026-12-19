@@ -26,10 +26,21 @@ static uint8_t mask_dirty[ LED_BANKS ];
 static uint32_t i2c_errors;
 static uint32_t frames_sent;
 
-/* chunked frame transfer state */
-static uint8_t tx_active;               /* 0 = idle, 1 = sending a bank */
+/* chunked frame transfer state: one non-blocking I2C transaction at a time */
+#define TX_IDLE     0u
+#define TX_BP_A     1u                  /* bank prefix write16 C5FF */
+#define TX_BP_B     2u                  /* bank prefix write16 00FE */
+#define TX_P_A      3u                  /* chunk prefix write16 C5FF */
+#define TX_P_B      4u                  /* chunk prefix write16 00FE / 01FE */
+#define TX_DATA     5u                  /* 19-byte chunk packet */
+#define TX_FIN      6u                  /* bank commit write16 00FD */
+static uint8_t tx_active;               /* bank frame in progress */
+static uint8_t tx_busy;                 /* async I2C transaction outstanding */
 static uint8_t tx_bank;
 static uint8_t tx_chunk;
+static uint8_t tx_state;
+static uint8_t tx_word[ 2 ];
+static uint8_t tx_pkt[ 19 ];
 
 static uint8_t bank_addr( uint8_t bank )
 {
@@ -160,6 +171,8 @@ void leds_init( void )
     frame_dirty[ 0 ] = frame_dirty[ 1 ] = 0;
     mask_dirty[ 0 ] = mask_dirty[ 1 ] = 0;
     tx_active = 0;
+    tx_busy = 0;
+    tx_state = TX_IDLE;
     tx_chunk = 0;
     mask_set_all_on( );
     send_mask( 0 );
@@ -169,9 +182,12 @@ void leds_init( void )
 void leds_off( void )
 {
     int i;
+    api_i2c_async_abort( );
     for( i = 0; i < (int)sizeof( led_frame ); i++ ) ( (uint8_t *)led_frame )[ i ] = 0;
     frame_dirty[ 0 ] = frame_dirty[ 1 ] = 1;
     tx_active = 0;                      /* abandon any partially sent frame; service sends black */
+    tx_busy = 0;
+    tx_state = TX_IDLE;
     tx_chunk = 0;
 }
 
@@ -202,7 +218,7 @@ void leds_set_all( uint8_t r, uint8_t g, uint8_t b )
 
 int leds_busy( void )
 {
-    return tx_active || frame_dirty[ 0 ] || frame_dirty[ 1 ];
+    return tx_active || tx_busy || frame_dirty[ 0 ] || frame_dirty[ 1 ];
 }
 
 uint8_t leds_x( uint8_t matrix )
@@ -225,50 +241,25 @@ uint32_t leds_frames_sent( void )
     return frames_sent;
 }
 
-/* Send one chunk (prefix 0xC5FF + command + 18-byte packet) for the active bank. */
-static int send_chunk( uint8_t bank, uint8_t chunk )
+/* Fill tx_word for a little-endian 16-bit controller command. */
+static void set_word( uint16_t v )
 {
-    uint8_t addr7 = bank_addr( bank );
-    uint8_t pkt[ 19 ];
-    uint8_t k;
-    uint16_t src_off;
-
-    if( chunk < 14u )
-    {
-        k = chunk;
-        src_off = (uint16_t)( k * LED_CHUNK );
-        if( led_write16( addr7, 0xC5FFu ) != 0 ) return -1;
-        if( led_write16( addr7, 0x00FEu ) != 0 ) return -1;
-        pkt[ 0 ] = (uint8_t)src_off;
-    }
-    else
-    {
-        k = (uint8_t)( chunk - 14u );
-        src_off = (uint16_t)( 0x100u + (uint16_t)( k * LED_CHUNK ) );
-        if( led_write16( addr7, 0xC5FFu ) != 0 ) return -1;
-        if( led_write16( addr7, 0x01FEu ) != 0 ) return -1;
-        pkt[ 0 ] = (uint8_t)( k * LED_CHUNK );
-    }
-    {
-        int i;
-        for( i = 0; i < (int)LED_CHUNK; i++ )
-        {
-            pkt[ 1 + i ] = led_frame[ bank ][ src_off + i ];
-        }
-    }
-    return led_i2c_write( addr7, pkt, (uint16_t)sizeof( pkt ) );
+    tx_word[ 0 ] = (uint8_t)( v & 0xFFu );
+    tx_word[ 1 ] = (uint8_t)( v >> 8 );
 }
 
-/* Call from main loop. Sends at most one chunk (~0.7 ms) per call; alternates banks.
- * Mirrors stock 0xb1d2 wrapper: before chunk 0 of a bank frame the controller receives
- * an extra C5FF / 00FE pair, then 0xacd2's 18 chunks, then the 0x00FD commit. */
+/* Call from main loop. Drives the stock LED frame protocol (bank prefix C5FF/00FE, 18
+ * chunks of C5FF + 00FE/01FE + 18 data bytes, final 00FD) as a sequence of non-blocking
+ * interrupt-driven I2C writes, alternating dirty banks. Hall scans continue while the
+ * LED controllers receive each 2/19-byte transaction. */
 void leds_service( void )
 {
-    static uint8_t need_prefix;
+    static uint8_t prefer;
+    uint8_t addr7;
+    int rc;
+
     if( !tx_active )
     {
-        /* pick a dirty bank (prefer the one that has waited longer = alternate) */
-        static uint8_t prefer;
         uint8_t b;
         if( !frame_dirty[ prefer ] && !frame_dirty[ prefer ^ 1u ] )
         {
@@ -278,32 +269,105 @@ void leds_service( void )
         prefer ^= 1u;
         tx_bank = b;
         tx_chunk = 0;
+        tx_state = TX_BP_A;
         tx_active = 1;
-        need_prefix = 1;
+        tx_busy = 0;
     }
 
-    if( need_prefix )
+    if( tx_busy )
     {
-        uint8_t a = bank_addr( tx_bank );
-        if( led_write16( a, 0xC5FFu ) != 0 || led_write16( a, 0x00FEu ) != 0 )
+        if( api_i2c_async_busy( ) ) return;
+        tx_busy = 0;
+        if( api_i2c_async_result( ) != 0 )
         {
-            return;                     /* retry next call */
+            i2c_errors++;
+            tx_active = 0;              /* restart this bank from the beginning next call */
+            tx_state = TX_IDLE;
+            return;
         }
-        need_prefix = 0;
-        return;                         /* continue with chunk 0 on the next call */
+        switch( tx_state )
+        {
+            case TX_BP_A: tx_state = TX_BP_B; break;
+            case TX_BP_B: tx_state = TX_P_A; tx_chunk = 0; break;
+            case TX_P_A:  tx_state = TX_P_B; break;
+            case TX_P_B:  tx_state = TX_DATA; break;
+            case TX_DATA:
+                tx_chunk++;
+                tx_state = ( tx_chunk >= LED_CHUNKS ) ? TX_FIN : TX_P_A;
+                break;
+            case TX_FIN:
+                frame_dirty[ tx_bank ] = 0;
+                frames_sent++;
+                tx_active = 0;
+                tx_state = TX_IDLE;
+                return;
+            default:
+                tx_active = 0;
+                tx_state = TX_IDLE;
+                return;
+        }
     }
 
-    if( send_chunk( tx_bank, tx_chunk ) == 0 )
+    addr7 = bank_addr( tx_bank );
+    switch( tx_state )
     {
-        tx_chunk++;
-    }
-    if( tx_chunk >= LED_CHUNKS )
-    {
-        if( led_write16( bank_addr( tx_bank ), 0x00FDu ) == 0 )
+        case TX_BP_A:
+        case TX_P_A:
+            set_word( 0xC5FFu );
+            rc = api_i2c_write_async( addr7, tx_word, 2u );
+            break;
+        case TX_BP_B:
+            set_word( 0x00FEu );
+            rc = api_i2c_write_async( addr7, tx_word, 2u );
+            break;
+        case TX_P_B:
+            set_word( tx_chunk < 14u ? 0x00FEu : 0x01FEu );
+            rc = api_i2c_write_async( addr7, tx_word, 2u );
+            break;
+        case TX_DATA:
         {
-            frame_dirty[ tx_bank ] = 0;
-            frames_sent++;
+            uint8_t k;
+            uint16_t src_off;
+            int i;
+            if( tx_chunk < 14u )
+            {
+                k = tx_chunk;
+                src_off = (uint16_t)( k * LED_CHUNK );
+            }
+            else
+            {
+                k = (uint8_t)( tx_chunk - 14u );
+                src_off = (uint16_t)( 0x100u + (uint16_t)( k * LED_CHUNK ) );
+            }
+            tx_pkt[ 0 ] = (uint8_t)src_off;
+            for( i = 0; i < (int)LED_CHUNK; i++ )
+            {
+                tx_pkt[ 1 + i ] = led_frame[ tx_bank ][ src_off + i ];
+            }
+            rc = api_i2c_write_async( addr7, tx_pkt, (uint16_t)sizeof( tx_pkt ) );
+            break;
         }
+        case TX_FIN:
+            set_word( 0x00FDu );
+            rc = api_i2c_write_async( addr7, tx_word, 2u );
+            break;
+        default:
+            tx_active = 0;
+            tx_state = TX_IDLE;
+            return;
+    }
+    if( rc == 0 )
+    {
+        tx_busy = 1;
+    }
+    else if( rc == -2 )
+    {
+        /* bus still busy after the previous STOP: retry this transaction next call */
+    }
+    else
+    {
+        i2c_errors++;
         tx_active = 0;
+        tx_state = TX_IDLE;
     }
 }

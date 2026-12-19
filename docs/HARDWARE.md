@@ -90,6 +90,10 @@ raw code: 220 staging pages = `56,320` bytes (`0xDC00`).
   controllers to power up), PA13/PA14 low, PC0..PC3 low, PA0..7 analog inputs, PB0 AIN.
   `api_gpio` enables each port's APB2 clock before touching its registers — without that the
   writes are ignored and the LED controllers stay dark even though I2C ACKs.
+- Runtime LED frame chunks are sent by an interrupt-driven I2C2 master transmitter (EV/ER
+  IRQ priority 2, BTF events; boot-time controller config stays blocking); `leds_service()`
+  only advances the transaction state machine, so Hall scans continue during animations
+  (~2160–2170 full scans/s animated, ~2299 off, `i2c_errors=0`).
 - 82 mapped LEDs (80 keys + 2 extras), on-mask and frame layout ported from stock init
   sequence; generated map lives in `boards/jet75ii/leds_map.inc` (via
   `tools/gen_leds_inc.py`).

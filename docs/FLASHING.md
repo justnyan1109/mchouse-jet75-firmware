@@ -142,7 +142,9 @@ python tools/hid_latency.py --samples 25
 Measured on device (25 samples, vendor command EP1 1 ms delivery included; see
 `docs/RELEASE.md`): 8 kHz press avg ~0.31–0.37 ms (p95 0.51–0.68), 1 kHz ~1.01 ms,
 500 Hz ~1.06 ms press / ~1.93 ms release, 250 Hz ~2.88 ms press / ~3.99 ms release.
-Hall scan timing stays independent (~550–580 scans/s, `sensor_errors=0`).
+Hall scan timing stays independent (`sensor_errors=0`): animated effects sustain ~2162–2170
+full scans/s (~2299 with lighting off) after runtime LED I2C became interrupt-driven/non-blocking,
+with `i2c_errors=0`.
 
 ## Rollback to stock V1.16
 
