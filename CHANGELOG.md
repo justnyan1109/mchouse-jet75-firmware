@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Automated GitHub Release workflow (`.github/workflows/release.yml`): on `v*` tag push builds
+  production firmware (stock info page decoded from `STOCK_IMAGE_B64` secret with SHA-256
+  check), cfgd Linux/Windows binaries, validates layout/tool syntax, builds and verifies the
+  Ed25519-signed bundle with `tools/release.py` using `RELEASE_SIGNING_KEY` secret, and
+  publishes a GitHub Release with all artifacts and `RELEASE_NOTES.md`; documented in
+  `docs/RELEASE.md`.
+### Changed
+- `tools/hil_smoke.py` `GET_LIGHTING` check now requires `effects_count >= 9`, rejects
+  `flags > 7`, verifies `SET_LIGHT_FLAGS(8)` returns status 4 without changing active flags,
+  and documents/reports the guard in the check detail.
+
 ## [0.3.0] - 2026-12-19
 
 ### Added

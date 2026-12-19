@@ -129,12 +129,16 @@ def main():
     def c_lighting():
         r = xf(0x40)
         eff, bright, speed, count, flags = r[2], r[3], r[4], r[11], r[12]
-        if count < 7:
-            raise RuntimeError("effects_count=%d (<7)" % count)
-        if not (0 <= eff < count) or bright > 100 or speed > 100 or flags > 3:
+        if count < 9:
+            raise RuntimeError("effects_count=%d (<9)" % count)
+        if not (0 <= eff < count) or bright > 100 or speed > 100 or flags > 7:
             raise RuntimeError("bad state: effect=%d bright=%d speed=%d count=%d flags=%d" %
                                (eff, bright, speed, count, flags))
-        return "effect=%d bright=%d speed=%d count=%d flags=%d" % (eff, bright, speed, count, flags)
+        # flags=8 must be rejected with status 4 without changing the active flags
+        xf(0x49, bytes([8]), expect_status=4)
+        if xf(0x40)[12] != flags:
+            raise RuntimeError("rejected flags write changed state")
+        return "effect=%d bright=%d speed=%d count=%d flags=%d (guard ok)" % (eff, bright, speed, count, flags)
 
     check("GET_LIGHTING", c_lighting)
 

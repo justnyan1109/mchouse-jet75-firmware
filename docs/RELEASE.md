@@ -107,6 +107,24 @@ issued while `bf=1` (first second after reconnect) still returned to the app wit
 because `SET_USB_POLL` clears the trial flag before its self-reset. Hall scan timing remains
 ~550–580 scans/s with `sensor_errors=0`, independent of polling mode.
 
+## Automated release workflow
+
+`.github/workflows/release.yml` runs on tag pushes `v*` and publishes a signed GitHub Release:
+
+1. `firmware` job installs xPack GCC, decodes the official stock image from the
+   `STOCK_IMAGE_B64` secret (base64 of `update_jet75II.bin`, SHA-256 verified), builds
+   production `jet75_fw.bin` + `jet75_fw.ota`, validates `tools/layout_map.py` and Python
+   tool syntax, uploads artifacts.
+2. `cfgd-linux` and `cfgd-windows` jobs build both cfgd binaries.
+3. `publish` job collects artifacts, installs PyNaCl, writes the `RELEASE_SIGNING_KEY` secret
+   (Ed25519 seed hex, matching `docs/release-signing-key.pub`) to a temporary key file, runs
+   `tools/release.py build --version "${GITHUB_REF_NAME}"` and `verify --dir dist`, then
+   `gh release create` with `dist/*` and `dist/RELEASE_NOTES.md`.
+
+Required repository secrets: `STOCK_IMAGE_B64` and `RELEASE_SIGNING_KEY`. If they are not
+configured the workflow fails with an explicit error; local releases via the commands above
+remain equivalent.
+
 ## Official release checklist
 
 1. Ensure the changelog is up to date under `[Unreleased]`; add any final HIL/physical notes.
