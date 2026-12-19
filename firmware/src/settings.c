@@ -389,7 +389,7 @@ static void settings_apply_common_v7( const settings_blob_v7_t *b )
     if( settings_light_speed > 100 ) settings_light_speed = 100;
     memcpy( settings_light_c1, b->light_c1, 3 );
     memcpy( settings_light_c2, b->light_c2, 3 );
-    settings_light_flags = b->light_flags & 0x03u;
+    settings_light_flags = b->light_flags & SETTINGS_LIGHT_FLAG_MASK;
     memcpy( settings_light_perkey, b->light_perkey, sizeof( settings_light_perkey ) );
     memcpy( settings_key_mode, b->key_mode, sizeof( settings_key_mode ) );
     memcpy( settings_rt_down, b->rt_down, sizeof( settings_rt_down ) );
@@ -713,7 +713,7 @@ static uint32_t settings_build_blob( void )
     b->light_speed = settings_light_speed;
     memcpy( b->light_c1, settings_light_c1, 3 );
     memcpy( b->light_c2, settings_light_c2, 3 );
-    b->light_flags = settings_light_flags & 0x03u;
+    b->light_flags = settings_light_flags & SETTINGS_LIGHT_FLAG_MASK;
     b->usb_poll_mode = ( settings_usb_poll_rate < 6u ) ? settings_usb_poll_rate : 0u;
     memcpy( b->light_perkey, settings_light_perkey, sizeof( settings_light_perkey ) );
     memcpy( b->key_mode, settings_key_mode, sizeof( settings_key_mode ) );

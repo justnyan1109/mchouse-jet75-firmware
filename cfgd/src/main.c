@@ -2189,7 +2189,7 @@ static void api_lighting_post( http_req_t *r )
     if( ( v = j_get( j, "flags" ) ) != NULL )
     {
         long long f = j_int( v, -1 );
-        if( f < 0 || f > 3 ) { json_free( (jval_t *)j ); http_reply_error( r, 400, "bad 'flags' (0..3 bits: 1 Caps, 2 Fn)" ); return; }
+        if( f < 0 || f > 7 ) { json_free( (jval_t *)j ); http_reply_error( r, 400, "bad 'flags' (0..7 bits: 1 Caps, 2 Fn, 4 profile flash)" ); return; }
         c.flags = (int)f;
         flags_set = 1;
     }

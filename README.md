@@ -22,9 +22,10 @@ Clean-room custom firmware for the **MCHOSE Jet75-II** 75% Hall-effect keyboard
 - supplemental **USB CDC ACM virtual COM port** (bulk, independent of HID) for debug snapshots,
   high-rate Hall-depth telemetry and PC-offloaded live RGB frames, with host CLI/library
   `tools/cdc_cli.py`;
-- 7 lighting effects (including typing-trail decay), per-key static colours, Caps Lock / Fn
-  status indicators, automatic backlight shutoff on PC sleep/hibernate (USB bus suspend)
-  with full restore on resume, live colour stream, **Lua 5.4** lighting scripts and packaged
+- 9 lighting effects (including typing-trail decay, aurora waves and centre ripple), per-key
+  static colours, Caps Lock / Fn status indicators, optional profile-switch flash, automatic
+  backlight shutoff on PC sleep/hibernate (USB bus suspend) with full restore on resume, live
+  colour stream, **Lua 5.4** lighting scripts and packaged
   host-fed visualizers (audio VU / CPU load / temperature via `tools/host_visualizer.py`,
   CDC `HOST_FRAME` or cfgd Lua `ctx.host`);
 - full `.j75bak` backup/restore (J75B v1, CRC32/version validation) of all 8 profiles, macros,

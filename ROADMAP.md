@@ -9,8 +9,11 @@ firmware and cfgd changes go into `CHANGELOG.md`.
 1. **0.2 stabilization and release — done (`v0.2.0`)**: firmware/cfgd version 0.2, lighting
    stale-controls guard, `tools/hil_layout_check.py` mapping check, `tools/hil_smoke.py`
    automated post-flash checks; physical feel items tracked below.
-2. **0.3.1 Lighting extras** (in progress): typing-trail effect and Caps/Fn status indicators
-   done on `main`; next add more built-in effects/zones and optional profile-switch flash.
+2. **0.3.1 Lighting extras — done on `main`**: typing-trail effect, Caps/Fn status indicators,
+   aurora (`7`) and ripple (`8`) effects (9 total, `GET_LIGHTING[11]=9`), optional
+   profile-switch 320 ms slot-coloured flash via `settings_light_flags` bit2 (`0x49` mask
+   `0x07`, cfgd «Смена профиля» checkbox), USB-suspend blackout; physical visual check
+   pending user.
 3. **0.3.2 Analog extras — done on `main`**: per-key depth-curve presets (linear/soft/hard/
    S-curve, protocol `0x4E/0x4F`, settings blob v8 migration, cfgd graph preview) and
    4 virtual analog axes (mouse X/Y/wheel or gamepad X/Y/Z/Rz report id 6, deadzone/range/
@@ -106,12 +109,14 @@ firmware and cfgd changes go into `CHANGELOG.md`.
   key-bound profile switch, full QWERTY rows via `tools/hil_layout_check.py`.
 
 ### 0.3 — Analog & lighting extras
-- **Lighting extras (started, on `main`)**: typing-trail effect `6` (depth-reactive flash
-  decaying back to base colour over ~0.6 s), status indicator overlay flags (Caps Lock key lit
-  from host LED report; Fn key lit while held/one-shot layer active), protocol
-  `0x49 SET_LIGHT_FLAGS` + `GET_LIGHTING[12]`, cfgd checkboxes + `/api/lighting` `flags`;
+- **Lighting extras (done on `main`)**: typing-trail effect `6`, aurora effect `7`
+  (interfering diagonal sine waves between c1/c2), ripple effect `8` (concentric waves with
+  white crests) — 9 effects total (`GET_LIGHTING[11]=9`); status indicator flags bit0 Caps/
+  bit1 Fn and optional bit2 profile-switch 320 ms slot-colour flash (`settings_light_flags`,
+  `0x49` mask `0x07`, `lighting_profile_flash()` called by `profiles_switch()`); protocol
+  `0x49 SET_LIGHT_FLAGS` + `GET_LIGHTING[12]`, cfgd checkboxes + `/api/lighting` `flags` 0..7;
   automatic blackout on USB bus suspend (PC sleep/hibernate/shutdown) with full redraw on
-  resume. Still to do: more effects/zones, optional profile-switch flash, additional statuses.
+  resume. Physical visual check of effects/flash pending user.
 - **Custom depth curves per key (done on `main`)**: presets (linear/soft/hard/S-curve) per key
   affecting actuation/RT/DKS/trail, protocol `0x4E/0x4F`, cfgd key-editor selector + graph
   preview, settings blob v8 migration (v7 auto-migrates, 2-bit packed curves, struct 4092 B).

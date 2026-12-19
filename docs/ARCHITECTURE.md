@@ -48,8 +48,10 @@ All chip/peripheral register access is concentrated in `src/api/` (see
    player, idle rest-baseline auto-trim, send HID reports on change
 4. `profiles_tick()` — apply a pending key-requested profile switch once all keys are released
 5. `leds_service()` — send at most one LED I2C chunk
-6. `lighting_tick(now)` — render effect frame if due (stop rendering and push one all-black
-   frame while the host USB bus is suspended; redraw in full after resume), deferred settings save
+6. `lighting_tick(now)` — render effect frame if due (9 effects including typing trail 6,
+   aurora 7, ripple 8; optional 320 ms profile-switch flash from `settings_light_flags` bit2;
+   stop rendering and push one all-black frame while the host USB bus is suspended; redraw in
+   full after resume), deferred settings save
 7. Trial-boot confirmation / USB enumeration deadline check
 8. `proto_poll()` if `hid_rx_flag` is set (vendor protocol command handler)
 9. `cdc_tick(now)` — parse/drain CDC ACM frames, flush the bulk TX ring, push optional depth

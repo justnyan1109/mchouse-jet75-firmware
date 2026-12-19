@@ -33,9 +33,9 @@ protocol — see “CDC ACM host channel” below; it does not use HID report tr
 | `0x39` | GET_SENSOR_MODE | — | [2] mode: 0 precise/raw, 1 balanced, 2 quiet |
 | `0x3A` | SET_SENSOR_MODE | mode u8 | RAM only; save with `0x35` |
 | `0x3B` | GET_LEDSTATS | — | [2..5] frames u32, [6..9] I2C errors u32 |
-| `0x40` | GET_LIGHTING | — | [2] effect, [3] brightness, [4] speed, [5..7] c1 RGB, [8..10] c2 RGB, [11] effects count (7), [12] status flags |
+| `0x40` | GET_LIGHTING | — | [2] effect (0..8), [3] brightness, [4] speed, [5..7] c1 RGB, [8..10] c2 RGB, [11] effects count (9), [12] flags (bit0 Caps, bit1 Fn, bit2 profile flash) |
 | `0x41` | SET_LIGHTING | effect, brightness, speed, c1[3], c2[3] | RAM; deferred save by lighting_tick |
-| `0x49` | SET_LIGHT_FLAGS | flags u8 (bit0 Caps Lock key, bit1 Fn key) | RAM; deferred save by lighting_tick; status 4 if bits above 0x03 |
+| `0x49` | SET_LIGHT_FLAGS | flags u8 (bit0 Caps Lock indicator, bit1 Fn indicator, bit2 profile-switch flash) | RAM; deferred save by lighting_tick; status 4 if bits outside 0x07 |
 | `0x42` | GET_LIGHT_PERKEY | first u8, count u8 (≤20) | count × RGB (matrix indices) |
 | `0x43` | SET_LIGHT_PERKEY | first, count, pad, count × RGB | deferred save |
 | `0x44` | GET_TRIGGER | first u8, count u8 (≤12) | count × `{mode, rt_down, rt_up, dz_top, dz_bottom}` |
@@ -252,7 +252,7 @@ byte. The macro blob at `0x0802A000` stays separate and unaffected.
 ## Lighting effects and status indicators
 
 `GET_LIGHTING` / `SET_LIGHTING` manage effect, brightness (0..100), speed (0..100), colours c1/c2
-and `effects_count = 7`:
+and `effects_count = 9`:
 
 | effect | meaning |
 |---|---|
@@ -263,17 +263,23 @@ and `effects_count = 7`:
 | 4 | horizontal gradient c1 → c2 |
 | 5 | off (black) |
 | 6 | typing trail: held keys glow c2/white by depth, released keys decay back to c1 (~0.6 s) |
+| 7 | aurora: two interfering diagonal sine waves flowing between c1 and c2, pressed keys wash white |
+| 8 | ripple: concentric waves radiating from the centre with white crests, pressed keys wash white |
 
-Status indicator overlay flags (`GET_LIGHTING[12]` / `SET_LIGHT_FLAGS` `0x49`):
+Flags (`GET_LIGHTING[12]` / `SET_LIGHT_FLAGS` `0x49`, mask `0x07`):
 
 - bit0 (`0x01`): any base-layer key mapped to HID Caps Lock (`{0x10,0,0x39}`) is lit white while
   the host keyboard LED output report has the Caps Lock LED bit set (`hid_kbd_leds & 0x02`).
 - bit1 (`0x02`): any base-layer key mapped to momentary Fn (`{0xF0,0xFF,layer}`) is lit white
   while the effective keymap layer differs from the base layer (held Fn or armed one-shot layer).
-- Overlay applies on top of any effect except off (`5`)/brightness 0, respects master brightness
-  and is stored in `settings_light_flags` (deferred save). `0x49` rejects bits outside `0x03` with
-  status 4. cfgd exposes both bits as checkboxes on the lighting page and `"flags"` in
-  `GET/POST /api/lighting`.
+- bit2 (`0x04`): optional profile-switch flash; `profiles_switch()` calls
+  `lighting_profile_flash(slot)` after `lighting_invalidate()`, overriding the active effect
+  for 320 ms with a slot-coloured pulse toward white (hue = slot × 32°, rising/falling with
+  master brightness; skipped while host live colours override the effect or effect 5/brightness 0).
+- Overlays apply on top of any effect except off (`5`)/brightness 0, respect master brightness
+  and are stored in `settings_light_flags` (deferred save; sanitized with `& 0x07` in settings
+  load/save). `0x49` rejects bits outside `0x07` with status 4. cfgd exposes all three bits as
+  checkboxes on the lighting page and `"flags"` in `GET/POST /api/lighting` (0..7).
 - Independently of protocol commands, while the host USB bus is suspended (PC sleep,
   hibernate or shutdown with +5V standby) the firmware stops rendering and sends one
   all-black frame to both LED controllers, then re-sends the active effect/overlay on resume.

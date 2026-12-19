@@ -22,14 +22,19 @@ extern uint8_t  settings_sensor_mode;
 extern uint8_t  settings_usb_poll_rate;
 
 /* ---- lighting ---- */
-#define SETTINGS_LIGHT_EFFECTS 7      /* 0 static, 1 reactive, 2 rainbow wave, 3 breathing, 4 gradient, 5 off, 6 trail */
+#define SETTINGS_LIGHT_EFFECTS 9      /* 0 static, 1 reactive, 2 rainbow, 3 breathing, 4 gradient, 5 off, 6 trail, 7 aurora, 8 ripple */
 extern uint8_t  settings_light_effect;
 extern uint8_t  settings_light_brightness;   /* 0..100 */
 extern uint8_t  settings_light_speed;        /* 0..100 */
 extern uint8_t  settings_light_c1[ 3 ];      /* base / primary colour */
 extern uint8_t  settings_light_c2[ 3 ];      /* active / secondary colour */
 extern uint8_t  settings_light_perkey[ SETTINGS_KEYS ][ 3 ]; /* static effect per-key colours (matrix index) */
-/* status indicator overlay flags: bit0 Caps Lock key, bit1 Fn key while layer held */
+/* lighting flags: bit0 Caps Lock indicator, bit1 Fn indicator (while layer active),
+ * bit2 optional profile-switch flash animation */
+#define SETTINGS_LIGHT_FLAG_CAPS          0x01u
+#define SETTINGS_LIGHT_FLAG_FN            0x02u
+#define SETTINGS_LIGHT_FLAG_PROFILE_FLASH 0x04u
+#define SETTINGS_LIGHT_FLAG_MASK          0x07u
 extern uint8_t  settings_light_flags;
 
 /* ---- per-key trigger / rapid trigger (indexed by physical scan index, same as act/rel/range) ---- */

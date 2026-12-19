@@ -146,6 +146,23 @@ All notable changes to this project are documented here. The format follows
   process, signing key handling, HIL checklist and measured USB polling latency table;
   CI uploads `jet75_fw.ota`; ROADMAP 0.4.3 marked done on `main`.
 
+- Lighting extras completion (0.3.1): two new built-in effects — `7` «Аврора» (two
+  interfering diagonal integer-sine waves flowing between colour1 and colour2 with depth
+  white-wash) and `8` «Рябь» (concentric waves radiating from the centre with white crests and
+  depth wash); `SETTINGS_LIGHT_EFFECTS` is now 9 (`GET_LIGHTING[11]=9`, Fn effect cycling
+  0..8 skipping off/5, cfgd effect list/fallback updated). Optional profile-switch flash:
+  `settings_light_flags` bit2 (`0x04`, mask extended to `0x07` in settings sanitize/save,
+  protocol `0x49` and cfgd `/api/lighting` `flags` 0..7); `profiles_switch()` calls
+  `lighting_profile_flash(slot)` after `lighting_invalidate()`, overriding the active effect
+  for 320 ms with a slot-coloured pulse toward white (hue = slot×32°, scaled by master
+  brightness; skipped for live colours/off/brightness 0). cfgd lighting page adds checkbox
+  «Смена профиля»; docs updated (PROTOCOL, FLASHING, FIRMWARE_API, README, cfgd/README,
+  ROADMAP). Verified on device: GET_LIGHTING effects_count=9, effect set/readback for 7/8,
+  flags=7 accepted and flags=8 rejected status 4; save/store/profile switch round-trip kept
+  flags=7 and switching slots exercised `lighting_profile_flash()` without reboot/errors
+  (slot 1 cleared and flags restored to 3 afterwards). Physical appearance of the new effects
+  and profile-switch flash awaits user visual check.
+
 ## [0.2.0] - 2026-12-19
 
 ### Added

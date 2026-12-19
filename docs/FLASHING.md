@@ -210,10 +210,11 @@ Start `cfgd` (`cfgd.exe` or `./cfgd`). The panel tabs:
   delay, media, system, mouse buttons/dx/dy/wheel), live recording of key presses/releases with
   modifiers and delays into the current slot, JSON export/import of slot steps (copy/paste,
   validated), save to keyboard flash, save + preview once, stop; macros keep working without cfgd;
-- **Подсветка / Lighting** — 7 effects (incl. typing trail «Шлейф нажатий»), brightness/speed/
-  colours, per-key static colours, presets, Caps Lock / Fn status indicator checkboxes
-  (flags in `/api/lighting`), automatic backlight off while the host USB bus is suspended
-  (PC sleep/hibernate) and full restore on resume, LIVE colour API;
+- **Подсветка / Lighting** — 9 effects (incl. typing trail «Шлейф нажатий», «Аврора» and
+  «Рябь»), brightness/speed/colours, per-key static colours, presets, Caps Lock / Fn status
+  indicators and optional profile-switch flash checkboxes (flags 0..7 in `/api/lighting`),
+  automatic backlight off while the host USB bus is suspended (PC sleep/hibernate) and full
+  restore on resume, LIVE colour API;
 - **Lua-скрипты** — edit/run scripts from `cfgd/scripts/*.lua`, parameters, fps/status;
   встроенные host-fed визуализаторы `audio_vu`, `cpu_load`, `temp_heat` (метрики через
   `POST /api/scripts/host`, например `tools/host_visualizer.py --sink cfgd`, либо прямые

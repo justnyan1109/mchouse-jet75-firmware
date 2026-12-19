@@ -154,6 +154,7 @@ int profiles_switch( uint8_t slot )
         return -4;
     }
     lighting_invalidate( );
+    lighting_profile_flash( slot );
     keys_reset_state( );
     meta_load( &m );
     m.active = slot;

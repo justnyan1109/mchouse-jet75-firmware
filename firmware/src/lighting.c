@@ -7,8 +7,11 @@
  *   4 horizontal gradient colour1 -> colour2, pressed keys brighten
  *   5 off (black)
  *   6 typing trail: pressed keys glow colour2/white, released keys decay back to colour1
- * Status indicator overlay (settings_light_flags): bit0 lights Caps Lock keys when the host
- * Caps LED is on; bit1 lights Fn keys while a Fn layer is active (held or one-shot).
+ *   7 aurora: two interfering diagonal sine waves flowing between colour1 and colour2
+ *   8 ripple: concentric waves radiating from the centre with white crests
+ * Status/layout flags (settings_light_flags): bit0 lights Caps Lock keys when the host Caps
+ * LED is on; bit1 lights Fn keys while a Fn layer is active (held or one-shot); bit2 enables
+ * a short slot-coloured flash overriding the effect on profile switch.
  * Master brightness 0..100 scales all channels. Rendering is throttled to ~30 fps and
  * only changed LEDs mark the LED transport dirty, so static/off effects cost no I2C traffic.
  * While the host bus is suspended (PC sleep/hibernate/shutdown with standby power) the
@@ -39,6 +42,9 @@ static uint8_t  saved_gen;
 static uint32_t change_ms;
 static uint8_t  last_brightness;
 static uint8_t  usb_off;                       /* host suspended -> black frame pushed */
+#define LIGHT_PROFILE_FLASH_MS 320u
+static uint32_t flash_until_ms;
+static uint8_t  flash_slot;
 
 /* host live colours (Lua scripts / screen sync): RAM buffer, overrides effect for 1 s after last chunk */
 static uint8_t  live_buf[ LIGHT_KEYS ][ 3 ];
@@ -113,6 +119,23 @@ static void hue_to_rgb( uint8_t hue, uint8_t *r, uint8_t *g, uint8_t *b )
     }
 }
 
+/* Smooth integer sine approximation: phase 0..255 -> -128..128 (parabola per half-wave). */
+static int32_t sin_q8( uint8_t x )
+{
+    uint32_t t = ( x & 0x80u ) ? (uint32_t)( 256u - x ) : (uint32_t)x;
+    int32_t y = (int32_t)( ( 4u * t * ( 128u - t ) ) / 128u );
+    return ( x & 0x80u ) ? -y : y;
+}
+
+/* Map a -128..128 wave value to a colour mix 0..1600 around center with amplitude. */
+static uint32_t wave_to_k( int32_t w, int32_t center, int32_t amp )
+{
+    int32_t v = center + ( w * amp ) / 128;
+    if( v < 0 ) v = 0;
+    if( v > 1600 ) v = 1600;
+    return (uint32_t)v;
+}
+
 /* Status overlay: override the colour of indicator keys (Caps Lock / Fn keys). */
 static int status_override( uint8_t m, uint8_t *r, uint8_t *g, uint8_t *b )
 {
@@ -153,6 +176,31 @@ static void emit( uint8_t m, uint8_t r, uint8_t g, uint8_t b, uint8_t bright )
     leds_set( m, r, g, b );
 }
 
+/* Short slotted flash on profile switch (bit2 of settings_light_flags); hue identifies slot. */
+static void render_profile_flash( uint32_t now_ms )
+{
+    uint32_t elapsed;
+    uint32_t p;
+    uint32_t k;
+    uint8_t hue, hr, hg, hb;
+    int m;
+
+    if( flash_until_ms == 0u || (int32_t)( flash_until_ms - now_ms ) <= 0 ) return;
+    elapsed = LIGHT_PROFILE_FLASH_MS - ( flash_until_ms - now_ms );
+    p = ( elapsed * 1600u ) / LIGHT_PROFILE_FLASH_MS;
+    k = ( p < 800u ) ? ( p * 2u ) : ( ( 1600u - p ) * 2u );
+    hue = (uint8_t)( ( flash_slot & 7u ) * 32u );
+    hue_to_rgb( hue, &hr, &hg, &hb );
+    for( m = 0; m < 82; m++ )
+    {
+        uint8_t r = mix_ch( hr, 255u, k );
+        uint8_t g = mix_ch( hg, 255u, k );
+        uint8_t b = mix_ch( hb, 255u, k );
+        uint8_t bb = (uint8_t)( ( (uint32_t)settings_light_brightness * k ) / 1600u );
+        emit( (uint8_t)m, r, g, b, bb );
+    }
+}
+
 static void render_effect( void )
 {
     const uint8_t eff = settings_light_effect;
@@ -179,6 +227,12 @@ static void render_effect( void )
         {
             emit( (uint8_t)m, 0, 0, 0, 100 );
         }
+        return;
+    }
+
+    if( flash_until_ms != 0u && (int32_t)( flash_until_ms - last_now_ms ) > 0 )
+    {
+        render_profile_flash( last_now_ms );
         return;
     }
 
@@ -294,6 +348,70 @@ static void render_effect( void )
         return;
     }
 
+    if( eff == 7u )
+    {
+        /* aurora: two interfering diagonal sine waves flowing between c1 and c2 */
+        uint32_t phase = ( anim_ms * ( sp + 20u ) ) / 600u;
+        for( m = 0; m < 82; m++ )
+        {
+            uint8_t x = leds_x( (uint8_t)m );
+            uint8_t y = leds_y( (uint8_t)m );
+            int32_t w1 = sin_q8( (uint8_t)( ( (uint32_t)x * 3u ) / 4u + phase ) );
+            int32_t w2 = sin_q8( (uint8_t)( ( (uint32_t)y * 2u ) / 3u + ( x >> 2 ) - ( phase >> 1 ) ) );
+            uint32_t k = wave_to_k( w1 + w2 / 2, 800, 520 );
+            uint8_t r = mix_ch( c1[ 0 ], c2[ 0 ], k );
+            uint8_t g = mix_ch( c1[ 1 ], c2[ 1 ], k );
+            uint8_t b = mix_ch( c1[ 2 ], c2[ 2 ], k );
+            if( m < (int)LIGHT_KEYS )
+            {
+                uint32_t dk = depth_curve( keys_get_depth_matrix( (uint8_t)m ) );
+                dk = ( dk * 2u ) / 3u;
+                r = mix_ch( r, 255, dk );
+                g = mix_ch( g, 255, dk );
+                b = mix_ch( b, 255, dk );
+            }
+            emit( (uint8_t)m, r, g, b, bright );
+        }
+        return;
+    }
+
+    if( eff == 8u )
+    {
+        /* ripple: concentric waves radiating from the centre with white crests */
+        uint32_t phase = ( anim_ms * ( sp + 20u ) ) / 550u;
+        for( m = 0; m < 82; m++ )
+        {
+            int32_t dx = (int32_t)leds_x( (uint8_t)m ) - 128;
+            int32_t dy = (int32_t)leds_y( (uint8_t)m ) - 128;
+            uint32_t adx = (uint32_t)( dx < 0 ? -dx : dx );
+            uint32_t ady = (uint32_t)( dy < 0 ? -dy : dy );
+            uint32_t rdist = adx + ady;
+            int32_t w = sin_q8( (uint8_t)( rdist * 2u - phase ) );
+            uint32_t k = wave_to_k( w, 800, 640 );
+            uint8_t r = mix_ch( c1[ 0 ], c2[ 0 ], k );
+            uint8_t g = mix_ch( c1[ 1 ], c2[ 1 ], k );
+            uint8_t b = mix_ch( c1[ 2 ], c2[ 2 ], k );
+            if( w > 72 )
+            {
+                uint32_t wh = ( (uint32_t)( w - 72 ) * 1600u ) / 56u;
+                if( wh > 1600u ) wh = 1600u;
+                r = mix_ch( r, 255, wh );
+                g = mix_ch( g, 255, wh );
+                b = mix_ch( b, 255, wh );
+            }
+            if( m < (int)LIGHT_KEYS )
+            {
+                uint32_t dk = depth_curve( keys_get_depth_matrix( (uint8_t)m ) );
+                dk = ( dk * 3u ) / 4u;
+                r = mix_ch( r, 255, dk );
+                g = mix_ch( g, 255, dk );
+                b = mix_ch( b, 255, dk );
+            }
+            emit( (uint8_t)m, r, g, b, bright );
+        }
+        return;
+    }
+
     /* eff == 4: horizontal gradient colour1 -> colour2, pressed keys brighten */
     for( m = 0; m < (int)LIGHT_KEYS; m++ )
     {
@@ -323,6 +441,19 @@ void lighting_init( void )
     change_ms = 0;
     last_brightness = settings_light_brightness ? settings_light_brightness : 80;
     usb_off = 0;
+    flash_until_ms = 0;
+    flash_slot = 0;
+}
+
+void lighting_profile_flash( uint8_t slot )
+{
+    if( ( settings_light_flags & SETTINGS_LIGHT_FLAG_PROFILE_FLASH ) == 0u )
+    {
+        flash_until_ms = 0;
+        return;
+    }
+    flash_slot = slot & 7u;
+    flash_until_ms = last_now_ms + LIGHT_PROFILE_FLASH_MS;
 }
 
 void lighting_notify_changed( void )
@@ -420,12 +551,12 @@ void lighting_tick( uint32_t now_ms )
 void lighting_effect_step( int dir )
 {
     int e = (int)settings_light_effect;
-    if( e == 5 ) e = ( dir > 0 ) ? -1 : 7;
+    if( e == 5 ) e = ( dir > 0 ) ? -1 : 9;
     do
     {
         e += dir;
-        if( e < 0 ) e = 6;
-        else if( e > 6 ) e = 0;
+        if( e < 0 ) e = 8;
+        else if( e > 8 ) e = 0;
     } while( e == 5 );
     settings_light_effect = (uint8_t)e;
     lighting_notify_changed( );
