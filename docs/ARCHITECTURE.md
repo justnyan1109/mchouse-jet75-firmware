@@ -78,6 +78,15 @@ save) to keep Hall scan latency low.
    (our app).
 7. **On-demand**: vendor command `0xFE ENTER_BOOT` responds, writes trial bit 1, delays ~5 ms
    and resets to Upgrader. Command `0xFD REBOOT` resets without forcing Upgrader.
+8. **Self-OTA (`0x65..0x67`, `J75O` v1)**: `OTA_BEGIN`/`OTA_DATA` stage the raw linked code in
+   free flash regions (`A 0x08034000..0x0803FDFF` 190 pages, `B 0x0802B100..0x0802BFFF`
+   15 pages, `C 0x08033100..0x08033FFF` 15 pages; last two pages of the 256 KiB window are
+   never written) with per-page verify. `OTA_FINISH` recomputes CRC32 from staging flash,
+   sets trial bit 1, acknowledges and calls `ota_apply_ram()` — a `.ramfunc` routine placed
+   in `.data` by `Link.ld`/copied to SRAM at startup, calling no flash functions: it erases,
+   programs and byte-verifies every app page at `0x08005000`, rewrites the bootflag page
+   preserving it but clearing bit0, locks FPEC and resets. Errors before apply leave the
+   running firmware untouched; errors during apply keep trial bit 1 → native Upgrader.
 
 The custom image is linked at `0x5000`; `mkimage.py` pads code/data to the fixed
 `0x1B120` layout, copies the stock info page (`0x08020000`, 0x100 bytes) and sets the flag
@@ -105,6 +114,12 @@ image boots into the app after the `succRom` handshake.
   header with payload CRC32 + 8 slot blobs + macros + metadata + axes page) and restores via
   restricted firmware command `0x64 WRITE_FLASH_PAGE` (chunked 256-byte pages, data-flash
   range only, per-page verify); see [PROTOCOL.md](PROTOCOL.md) and cfgd API.
+- **Self-OTA staging**: free flash regions at `0x08034000..0x0803FDFF` (190 pages),
+  `0x0802B100..0x0802BFFF` (15 pages after metadata), `0x08033100..0x08033FFF` (15 pages
+  after axes); 220 pages = 56,320 bytes max `J75O` raw code. The last two pages
+  `0x0803FE00..0x0803FFFF` are intentionally excluded (writing them breaks boot). Raw code
+  is applied to `0x08005000` by `ota_apply_ram()` in `.ramfunc` (`.data` VMA in SRAM, LMA
+  flash, copied by startup), with trial-flag fallback to the native Upgrader.
 - **Virtual axes blob**: `0x08033000`, 1 page (`0x100` bytes, 52 used), magic `J75A` version 1,
   CRC32; 4 × 10-byte axis configs (source scan key, target mouse/gamepad, deadzone/range,
   curve, invert, max output) shared across profiles; `axes.c` ticks at ~125 Hz, feeds mouse

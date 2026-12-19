@@ -27,9 +27,11 @@ Put the official stock V1.16 update file at `firmware/stock/update_jet75II.bin` 
 5f2d85621ef24b38858bebf8797361309885c4b987aba4e84e0abd533bed7a4a
 ```
 
-Output: `firmware/build/jet75_fw.bin` (110,880 bytes, `0x1B120`, flag chunk `0x50`).
-Without a stock image `mkimage.py` warns and leaves the info page zero; that image is only
-for compile/CI checks.
+Output: `firmware/build/jet75_fw.bin` (110,880 bytes, `0x1B120`, flag chunk `0x50`) and,
+alongside it, `firmware/build/jet75_fw.ota` (compact `J75O` v1 self-OTA package:
+16-byte header with raw length/CRC32 + linked raw code, ≤ 56,320 bytes). Without a stock
+image `mkimage.py` warns and leaves the info page zero; that image is only for compile/CI
+checks.
 
 ## Build cfgd
 
@@ -79,6 +81,38 @@ generated in `token.txt`; API requests need `X-CFGD-Token`, `Authorization: Bear
    python tools/custom_hid.py depth
    ```
 
+## Self-OTA from custom firmware (`J75O` `.ota`)
+
+When the custom firmware is already running, it can update itself over HID without entering
+the native Upgrader first:
+
+```bash
+python tools/ota_cli.py firmware/build/jet75_fw.ota --verify
+```
+
+In cfgd, open «Профили» → card «Прошивка (OTA)» → «Обновить прошивку из файла (.j75ota)…»
+(API: `POST /api/ota {"data":"<hex .j75ota>"}`). `tools/ota_cli.py --check` validates a package
+offline.
+
+Safety model:
+
+- The `J75O` v1 header carries `raw_len` and `raw_crc32`; cfgd/`ota_cli.py` validate it before
+  sending. Firmware stages chunks via `0x65/0x66/0x67` into free flash regions
+  (`0x08034000..0x0803FDFF`, `0x0802B100..0x0802BFFF`, `0x08033100..0x08033FFF`; the last
+  two pages of the 256 KiB window are never written) and verifies each staged page.
+- `OTA_FINISH` recomputes CRC32 from staging flash. Any error before apply (status 3/4/5)
+  leaves the running firmware untouched.
+- On success the trial flag is set, the device acknowledges, disables interrupts and runs
+  `ota_apply_ram()` from SRAM (`.ramfunc`): it erases/programs every app page at
+  `0x08005000`, compares every byte to staged data, clears the trial flag, locks FPEC and resets.
+- If apply fails, the trial flag stays set, so reset lands in the native Upgrader
+  `0x41E4:0x211B`. Recover with the full image or stock V1.16 via `tools/glw_flash.py`
+  (see below); the native bootloader is never touched.
+
+Verified on device: self-OTA of the full build reboots into custom firmware `bf=0`, and
+`--verify` reads back all 49,520 bytes identical to the package; wrong CRC returns status 5
+with old firmware still responding; zero size / idle `OTA_DATA` / incomplete finish return 4.
+
 ## Rollback to stock V1.16
 
 Always keep the official stock image. From custom firmware or Upgrader:
@@ -125,7 +159,9 @@ Start `cfgd` (`cfgd.exe` or `./cfgd`). The panel tabs:
   rename up to 16 UTF-8 bytes, «Сохранить текущие» snapshot, «Переключить» (reload settings,
   full LED frame, reset key state), «Очистить» non-active slot; «Скачать резервную копию
   (.j75bak)» / «Восстановить из файла…» full J75B v1 backup covering all 8 profiles, macros,
-  metadata/names and virtual axes with CRC/version validation and verified page writes; macros shared across profiles;
+  metadata/names and virtual axes with CRC/version validation and verified page writes;
+  card «Прошивка (OTA)» uploads `build/jet75_fw.ota` (`J75O` v1 raw code: staged upload,
+  CRC32 validation, RAM apply with per-page verify, Upgrader fallback); macros shared across profiles;
 - **Комбо / Combos** — 16 chord slots: clickable physical layout to pick 2–4 keys, window
   10–250 ms, keyboard/media/system action, preview, save to keyboard flash;
 - **Макросы / Macros** — 8 onboard macro slots × 32 steps: step editor (key + modifiers,

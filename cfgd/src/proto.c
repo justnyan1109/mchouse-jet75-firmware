@@ -776,6 +776,64 @@ int proto_write_flash_page( const profile_t *pf, uint32_t addr, const uint8_t pa
     return 0;
 }
 
+int proto_ota_begin( const profile_t *pf, uint32_t size, uint32_t crc, uint32_t *max_size, uint8_t *max_chunk )
+{
+    uint8_t args[ 8 ];
+    args[ 0 ] = (uint8_t)( size & 0xFF );
+    args[ 1 ] = (uint8_t)( ( size >> 8 ) & 0xFF );
+    args[ 2 ] = (uint8_t)( ( size >> 16 ) & 0xFF );
+    args[ 3 ] = (uint8_t)( ( size >> 24 ) & 0xFF );
+    args[ 4 ] = (uint8_t)( crc & 0xFF );
+    args[ 5 ] = (uint8_t)( ( crc >> 8 ) & 0xFF );
+    args[ 6 ] = (uint8_t)( ( crc >> 16 ) & 0xFF );
+    args[ 7 ] = (uint8_t)( ( crc >> 24 ) & 0xFF );
+    uint8_t resp[ 512 ];
+    int rc = proto_xfer( pf, pf->cmd_ota_begin, args, 8, resp, pf->report_size );
+    if( rc != 0 ) return rc;
+    if( resp[ 1 ] != 0 ) return -5;
+    if( max_size )
+    {
+        *max_size = (uint32_t)resp[ 2 ] | ( (uint32_t)resp[ 3 ] << 8 ) |
+                    ( (uint32_t)resp[ 4 ] << 16 ) | ( (uint32_t)resp[ 5 ] << 24 );
+    }
+    if( max_chunk ) *max_chunk = resp[ 6 ];
+    return 0;
+}
+
+int proto_ota_data( const profile_t *pf, uint32_t offset, const uint8_t *data, int len )
+{
+    if( len < 1 || len > 56 ) return -4;
+    uint8_t args[ 5 + 56 ];
+    args[ 0 ] = (uint8_t)( offset & 0xFF );
+    args[ 1 ] = (uint8_t)( ( offset >> 8 ) & 0xFF );
+    args[ 2 ] = (uint8_t)( ( offset >> 16 ) & 0xFF );
+    args[ 3 ] = (uint8_t)( ( offset >> 24 ) & 0xFF );
+    args[ 4 ] = (uint8_t)len;
+    memcpy( args + 5, data, (size_t)len );
+    uint8_t resp[ 512 ];
+    int rc = proto_xfer( pf, pf->cmd_ota_data, args, 5 + len, resp, pf->report_size );
+    if( rc != 0 ) return rc;
+    if( resp[ 1 ] != 0 ) return -5;
+    uint32_t received = (uint32_t)resp[ 2 ] | ( (uint32_t)resp[ 3 ] << 8 ) |
+                        ( (uint32_t)resp[ 4 ] << 16 ) | ( (uint32_t)resp[ 5 ] << 24 );
+    if( received != offset + (uint32_t)len ) return -5;
+    return 0;
+}
+
+int proto_ota_finish( const profile_t *pf, uint32_t *pages )
+{
+    uint8_t resp[ 512 ];
+    int rc = proto_xfer( pf, pf->cmd_ota_finish, NULL, 0, resp, pf->report_size );
+    if( rc != 0 ) return rc;
+    if( resp[ 1 ] != 0 ) return -5;
+    if( pages )
+    {
+        *pages = (uint32_t)resp[ 2 ] | ( (uint32_t)resp[ 3 ] << 8 ) |
+                 ( (uint32_t)resp[ 4 ] << 16 ) | ( (uint32_t)resp[ 5 ] << 24 );
+    }
+    return 0;
+}
+
 int proto_live_frame( const profile_t *pf, const uint8_t *rgb80x3 )
 {
     for( int first = 0; first < 80; first += 20 )

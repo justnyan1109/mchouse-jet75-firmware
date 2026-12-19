@@ -70,6 +70,9 @@ protocol — see “CDC ACM host channel” below; it does not use HID report tr
 | `0x62` | INJECT_MOUSE | buttons u8, dx i8, dy i8, wheel i8 | injected relative mouse report |
 | `0x63` | PROFILE_CLEAR | slot u8 (non-active) | invalidate slot blob (erase first page); [2] slot; status 4 bad/active slot, 6 flash error |
 | `0x64` | WRITE_FLASH_PAGE | addr u32, offset u16, len u8 (≤56), data | chunked 256-byte data-flash page write; offset 0 starts, sequential chunks fill page, last chunk erases+writes+verifies; only `0x08028000..0x080330FF`; status 3 flash/verify error, 4 bad addr/offset/len/order |
+| `0x65` | OTA_BEGIN | size u32, crc32 u32 | starts staged raw-code upload; reply `[2..5]` max stage size (`56320`), `[6]` max chunk (`56`); status 4 bad/zero size |
+| `0x66` | OTA_DATA | offset u32, len u8 (1..56), data | sequential chunk at `offset == received`; buffers 256-byte pages and erases/programs/verifies staging flash; reply `[2..5]` current received offset; status 3 flash/verify error, 4 bad args/order/no session |
+| `0x67` | OTA_FINISH | — | pads last page, recomputes staging CRC32 from flash (status 5 on mismatch, old firmware untouched), sets trial flag, replies `[2..5]` page count, then RAM-resident apply rewrites/verifies app pages, clears trial flag and resets; status 3/4/5 on pre-apply failure; apply failure stays in native Upgrader |
 | `0xFD` | REBOOT | — | reset without setting trial flag |
 | `0xFE` | ENTER_BOOT | — | set trial flag + reset → native Upgrader (`0x41E4:0x211B`) |
 
@@ -378,6 +381,53 @@ file; `POST /api/restore` takes `{"data":"<hex>"}`, validates the whole image be
 writes slot pages, macros, axes then metadata last (each page verified by `0x64`) and reboots the
 keyboard. The cfgd «Профили» page exposes download/upload of `.j75bak` files.
 
+## Safe self-OTA over HID (`J75O` v1, `0x65`..`0x67`)
+
+`firmware/tools/mkimage.py` also writes a compact self-OTA package next to the full Upgrader
+image (`build/jet75_fw.ota`, magic `J75O` v1): 16-byte header
+`"J75O" u32 | version u16=1 | header_size u16=16 | raw_len u32 | raw_crc32 u32` followed by
+`raw_len` bytes of the linked raw code (`raw_len <= 56320`, otherwise only `.bin` is built).
+CRC32 is the standard zlib CRC32 of the raw bytes.
+
+`OTA_BEGIN` (`0x65`) records size/CRC and returns the device staging limit (`56320` bytes,
+chunk `56`). `OTA_DATA` (`0x66`) accepts sequential chunks (`offset` must equal bytes received,
+len 1..56, response `[2..5]` always carries the current received offset). Incoming bytes fill a
+256-byte buffer; completed pages are written to free staging flash via `api_flash_write` and
+read-back verified. Staging regions (see `board.h`) avoid all app/data/bootloader areas:
+
+| Region | Address | Pages |
+|---|---|---|
+| A | `0x08034000..0x0803FDFF` | 190 |
+| B | `0x0802B100..0x0802BFFF` (after profile metadata page) | 15 |
+| C | `0x08033100..0x08033FFF` (after virtual axes page) | 15 |
+
+The last two pages of the 256 KiB window (`0x0803FE00..0x0803FFFF`) are **never written**:
+hardware testing showed writing them breaks bootloader boot after reset. Total staging capacity
+is 220 pages = `56320` bytes.
+
+`OTA_FINISH` (`0x67`) pads the last page with `0xFF`, writes/verifies it, re-reads the staged
+bytes and computes CRC32 independently; mismatch returns status 5 (or 3 flash error / 4
+incomplete session) and the running firmware keeps working, with no app flash touched. On
+success it sets the trial flag bit0=1 (`bootflag_write_bit0(1)`), replies status 0 with
+`[2..5]=page count`, waits 20 ms and disables interrupts before calling `ota_apply_ram()`.
+That routine is linked in `.ramfunc` (copied to SRAM by startup) and calls no flash functions:
+it unlocks FPEC, erases/programs each destination page at `0x08005000 + page*256` from the
+staging mapping, compares every byte with the staged source, then rewrites the boot flag page
+preserving all other bytes and clearing bit0, locks FPEC and issues a PFIC reset. Any failure
+leaves the trial flag set so reset enters the native Upgrader (`0x41E4:0x211B`), from where
+`tools/glw_flash.py` can flash the full `.bin` / stock V1.16.
+
+Host tooling: `tools/ota_cli.py firmware/build/jet75_fw.ota [--verify]` validates the package,
+uploads chunks with retries, waits for reboot into custom `bf=0` (detects Upgrader fallback) and
+optionally reads app flash back via `READ_FLASH` for byte comparison; `--check` validates
+offline. cfgd profile commands add `ota_begin: 101`, `ota_data: 102`, `ota_finish: 103`; cfgd API
+`POST /api/ota {"data":"<hex .j75ota>"}` validates header/length/CRC32, streams chunks to the
+device and returns `{ok:true,accepted:true,rebooting:true,bytes,crc32,chunks,pages}`; the
+«Профили» page has an «Прошивка (OTA)» card to upload `.j75ota`. Verified on device: self-OTA
+of a full build reboots into custom firmware `bf=0` and `--verify` reads back all 49520 bytes
+identical; wrong CRC returns status 5 with old firmware still alive; bad size/idle session
+return status 4; writing the last two flash pages was confirmed to break boot, hence excluded.
+
 ## Flash layout / image format
 
 OTA image `jet75_fw.bin` is 0x1B120 bytes, built by `firmware/tools/mkimage.py` from a raw
@@ -399,6 +449,7 @@ Full list with examples is in `cfgd/README.md` and the route table in
 - macros: `GET /api/macros`, `POST /api/macro`, `POST /api/macro/play`, `POST /api/macro/stop`;
 - combos: `GET /api/combos`, `POST /api/combo`;
 - backup/restore: `GET /api/backup` (J75B metadata + hex data), `POST /api/restore {data}` (validate + write + reboot);
+- self-OTA: `POST /api/ota {data}` (J75O `.j75ota` hex, validate + staged upload + apply + reboot);
 - lighting: `GET/POST /api/lighting`, `GET/POST /api/lighting/perkey`;
 - Lua scripts: `GET /api/scripts`, `GET/POST /api/scripts/file`, `POST /api/scripts/params`,
   `/api/scripts/host`, `/api/scripts/run`, `/api/scripts/stop`, `GET /api/scripts/status`;

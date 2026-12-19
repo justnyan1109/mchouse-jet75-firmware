@@ -8,12 +8,19 @@ Layout comes from the board profile boards/<board>/board.h (BOARD_* numeric macr
                    (bit0 = 0 -> native bootloader boots our app after succRom; bit0 = 1 -> Upgrader)
   - total image length: BOARD_BOOTFLAG_PAGE - BOARD_APP_BASE + BOARD_IMAGE_FLAG_CHUNK_LEN
 
+Alongside the full Upgrader image, mkimage writes a compact self-OTA package
+(<output without .bin>.ota, magic "J75O" v1): 16-byte header
+  "J75O" u32 | version u16=1 | header_size u16=16 | raw_len u32 | raw_crc32 u32
+followed by raw_len bytes of the linked raw code. It is used by tools/ota_cli.py and
+cfgd POST /api/ota; the firmware stages it in free flash and applies it via a RAM
+routine. When raw_len exceeds BOARD_OTA_STAGE_MAX, only the full .bin is produced.
+
 The stock V1.16 update image is NOT redistributed: put your own copy at
 firmware/stock/update_jet75II.bin or pass --stock PATH (or STOCK_IMAGE env).
 The info page copied from it is required for a production image; without it a
 warning is printed (fine for CI/compile-only checks).
 """
-import hashlib, os, re, sys
+import hashlib, os, re, struct, sys, zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_STOCK = os.path.normpath(os.path.join(HERE, '..', 'stock', 'update_jet75II.bin'))
@@ -106,6 +113,21 @@ def main():
           % (len(raw), len(img), len(img), info_off, 'copied' if info_copied else 'ZERO',
              flag_off, flag_byte, hashlib.sha256(raw).hexdigest()[:16]))
     print('mkimage: image sha256=%s' % hashlib.sha256(img).hexdigest())
+
+    ota_path = os.path.splitext(dst)[0] + '.ota'
+    stage_max = resolve(b, 'BOARD_OTA_STAGE_MAX') if 'BOARD_OTA_STAGE_MAX' in b else 0
+    if stage_max and len(raw) <= stage_max:
+        crc = zlib.crc32(raw) & 0xffffffff
+        hdr = struct.pack('<4sHHII', b'J75O', 1, 16, len(raw), crc)
+        with open(ota_path, 'wb') as f:
+            f.write(hdr + raw)
+        print('mkimage: OTA package %s (%d bytes = 16-byte header + %d raw, crc32=0x%08X, stage max=%d)'
+              % (ota_path, len(hdr) + len(raw), len(raw), crc, stage_max))
+    else:
+        if os.path.exists(ota_path):
+            os.remove(ota_path)
+        print('mkimage: WARN raw=%d exceeds OTA stage max=%d (or macro missing); .ota not written'
+              % (len(raw), stage_max))
     return 0
 
 

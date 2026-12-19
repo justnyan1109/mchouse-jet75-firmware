@@ -81,6 +81,25 @@
 #define BOARD_AXES_FLASH_ADDR       0x08033000UL
 #define BOARD_AXES_FLASH_LEN        0x100UL        /* one flash page, blob uses 44 B */
 
+/* ---- self-OTA staging: free flash pages outside app/data/bootloader areas ----
+ * Stage A = 0x08034000..0x0803FDFF (190 pages; the last two pages of the
+ *           256 KiB window at 0x0803FE00..0x0803FFFF must never be written:
+ *           writing them breaks bootloader boot on hardware, verified)
+ * Stage B = 0x0802B100..0x0802BFFF (15 pages after profile metadata page)
+ * Stage C = 0x08033100..0x08033FFF (15 pages after virtual axes page)
+ * Total 220 pages = 56,320 bytes. OTA_FINISH validates the staged CRC32 and then
+ * ota_apply_ram() (RAM-resident, .ramfunc) copies/verifies raw code to BOARD_APP_BASE,
+ * clears bootflag bit0 and resets; any failure leaves the trial flag set so the device
+ * falls back to the native Upgrader (0x41E4:0x211B). */
+#define BOARD_OTA_STAGE_A_ADDR      0x08034000UL
+#define BOARD_OTA_STAGE_A_PAGES     190u
+#define BOARD_OTA_STAGE_B_ADDR      0x0802B100UL
+#define BOARD_OTA_STAGE_B_PAGES     15u
+#define BOARD_OTA_STAGE_C_ADDR      0x08033100UL
+#define BOARD_OTA_STAGE_C_PAGES     15u
+#define BOARD_OTA_STAGE_PAGES       220u
+#define BOARD_OTA_STAGE_MAX         56320UL
+
 /* ---- key engine defaults (stock trigger defaults: press 0x1a0, release 0x95, range 0x73a) ---- */
 #define BOARD_KEY_CAL_SCANS         128u            /* scans averaged for rest baseline at boot */
 #define BOARD_KEY_RANGE_DEFAULT     1850u           /* depth = delta * 1024 / range, clamp 1600 */

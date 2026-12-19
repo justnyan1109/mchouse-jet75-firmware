@@ -29,6 +29,9 @@ Clean-room custom firmware for the **MCHOSE Jet75-II** 75% Hall-effect keyboard
   CDC `HOST_FRAME` or cfgd Lua `ctx.host`);
 - full `.j75bak` backup/restore (J75B v1, CRC32/version validation) of all 8 profiles, macros,
   metadata/names and virtual axes from the cfgd «Профили» page or JSON API;
+- safe self-OTA over HID (`J75O` v1 `.ota` from `mkimage.py`, staged in free flash with CRC32
+  validation and RAM-resident verified apply, cfgd «Профили» upload or `tools/ota_cli.py`,
+  fallback to the native Upgrader on failure);
 - fail-safe trial boot and guaranteed rollback to the stock V1.16 firmware via the native Upgrader.
 
 Status: **v0.2.0** — current release. See [CHANGELOG.md](CHANGELOG.md) and
@@ -84,7 +87,8 @@ use such an image for CI/compile checks only.
 
 Expected V1.16 file: `update_jet75II.bin`, SHA-256
 `5f2d85621ef24b38858bebf8797361309885c4b987aba4e84e0abd533bed7a4a`.
-Output: `firmware/build/jet75_fw.bin` (0x1B120 bytes, includes flag chunk `0x50`).
+Output: `firmware/build/jet75_fw.bin` (0x1B120 bytes, includes flag chunk `0x50`) and
+`firmware/build/jet75_fw.ota` (`J75O` v1 package for self-OTA from running custom firmware).
 
 ### cfgd (configurator)
 

@@ -108,6 +108,7 @@ cfgd.exe [--port 8756] [--bind 127.0.0.1] [--profile jet75ii|<path.json>] [--web
 | POST | `/api/profile/clear` | `{"slot":0..7}` | очищает неактивный слот (первая страница blob стирается) |
 | GET | `/api/backup` | — | `{ok, format:"J75B", version:1, header_size:16, payload_len:37376, size:37392, crc32, active, slots:[8×bool], names:[8×string], data:"<hex 74784 символа>"}` — полный бинарный дамп всех профилей, макросов, метаданных и осей |
 | POST | `/api/restore` | `{"data":"<hex файла .j75bak, 74784 hex-символа>"}` | проверяет заголовок/CRC32/все блоки (J75S v8 слоты, J75M макросы, J75P метаданные, J75A оси, активный слот), пишет страницы через `0x64 WRITE_FLASH_PAGE` с проверкой каждой, перезагружает клавиатуру; ответ `{ok:true,restored:true,rebooted:true,active,slots,names}`; при ошибке валидации 400 без записи |
+| POST | `/api/ota` | `{"data":"<hex файла .j75ota (J75O v1)>"}` | проверяет заголовок `J75O` v1/длину/CRC32 raw-кода, запускает `0x65 OTA_BEGIN`, шлёт `0x66 OTA_DATA` чанками по 56 Б, вызывает `0x67 OTA_FINISH` (валидация staged CRC, RAM-применение, перезагрузка); ответ `{ok:true,accepted:true,rebooting:true,bytes,crc32,chunks,pages}`; ошибка до применения — 400/502 и старая прошивка продолжает работать |
 | GET | `/api/axes` | — | `{ok, count:4, axes:[{index, enabled, source, target, deadzone, range, curve, invert, max_output}×4]}` (глубины 0..1600, 400 = 1 мм; target 0..6 = mouse X/Y/wheel, gamepad X/Y/Z/Rz) |
 | POST | `/api/axis` | `{"index":0..3,"enabled"?:0/1,"source"?:0..79 или 255,"target"?:0..6,"deadzone"?:0..1600,"range"?:1..1600,"curve"?:0..3,"invert"?:0/1,"max_output"?:1..127}` | проверяет поля (включённая ось требует source 0..79 и range > deadzone), пишет RAM + сохраняет `J75A` во flash; ответ `{ok:true,saved:true,axis:{...}}` |
 | GET | `/api/combos` | — | `{ok, count:16, combos:[{index, keys:[scan-индексы 0..79], action:[type,a,b], window_ms}×16]}` |
@@ -245,6 +246,7 @@ per-key Rapid Trigger/мёртвые зоны, кривые глубины (пр
 запуске с невалидным блоком прошивка записывает дефолты (act=416, rel=149, range=1850, кривая
 линейная, раскладка и подсветка по умолчанию). Команды протокола:
 `0x30/0x31 GET/SET_KEYCFG`, `0x32/0x33 GET/SET_KEYMAP`, `0x35 SAVE_SETTINGS`,
+`0x64 WRITE_FLASH_PAGE`, `0x65/0x66/0x67 OTA_BEGIN/OTA_DATA/OTA_FINISH`,
 `0x36 RESET_SETTINGS`, `0x37 RECALIBRATE`, `0x38 GET_KEYSTATE`, `0x40/0x41 GET/SET_LIGHTING`,
 `0x42/0x43 GET/SET_LIGHT_PERKEY`, `0x44/0x45 GET/SET_TRIGGER`, `0x4A/0x4B GET/SET_ADV2`
 (расширенные поля DKS/Tap-Dance), `0x4C/0x4D GET/SET_COMBO` (таблица комбо),
@@ -270,6 +272,23 @@ version=1, header_size=16, payload_len=0x9200, payload_crc32), затем payloa
 версии и активный слот. Запись идёт через `0x64 WRITE_FLASH_PAGE` (чанки по ≤56 байт,
 только диапазон `0x08028000..0x080330FF`, каждая страница стирается/пишется/проверяется),
 метаданные пишутся последними, затем клавиатура перезагружается.
+
+Безопасное самообновление (`.j75ota`, `J75O` v1, создаётся `mkimage.py` как
+`firmware/build/jet75_fw.ota`): заголовок 16 байт (`J75O`, version=1, header_size=16,
+raw_len, raw_crc32) + linked raw-код (≤ 56320 Б). Прошивка принимает образ командами
+`0x65 OTA_BEGIN`, `0x66 OTA_DATA` (чанки по ≤56 Б, последовательный offset, ответ `[2..5]` —
+текущий received) и `0x67 OTA_FINISH`; staging-страницы пишутся в свободные области
+`0x08034000..0x0803FDFF` (190 стр.), `0x0802B100..0x0802BFFF` (15 стр.) и
+`0x08033100..0x08033FFF` (15 стр.); последние две страницы окна 256 КиБ
+(`0x0803FE00..0x0803FFFF`) не используются (запись в них ломает загрузку загрузчиком).
+`OTA_FINISH` пересчитывает CRC32 из staging flash (status 5 при несовпадении, status 4 при
+неполной сессии, status 3 при ошибке flash — старая прошивка не тронута), ставит trial-флаг,
+отвечает числом страниц и вызывает RAM-функцию `.ramfunc`: она стирает/пишет/побайтно
+проверяет страницы приложения с `0x08005000`, сбрасывает бит 0 boot-флага (сохраняя
+остальные байты), запирает FPEC и перезагружает MCU. При сбое применения trial-флаг остаётся
+установленным → клавиатура уходит в штатный Upgrader `0x41E4:0x211B` (восстановление полным
+`.bin` через `tools/glw_flash.py`). В панели «Профили» — карточка «Прошивка (OTA)» с выбором
+`.j75ota`; API — `POST /api/ota {data}`; CLI — `python tools/ota_cli.py firmware/build/jet75_fw.ota [--verify]`.
 
 Слоты профилей: слот 0 — регион `0x08028000` выше; слоты 1..7 — `0x0802C000 + (slot-1)*0x1000`
 (полные blob'ы v8; старые v7-слоты мигрируют при переключении); страница метаданных `0x0802B000` (`J75P` v1, CRC32, активный слот + 8 имён

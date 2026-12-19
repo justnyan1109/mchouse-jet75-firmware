@@ -68,7 +68,10 @@
       "profile_store": 94,
       "profile_rename": 95,
       "profile_clear": 99,
-      "write_flash_page": 100
+      "write_flash_page": 100,
+      "ota_begin": 101,
+      "ota_data": 102,
+      "ota_finish": 103
     },
     "read_max": 48,
     "ping_max": 56

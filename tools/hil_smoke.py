@@ -208,6 +208,19 @@ def main():
 
     check("GET_AXES", c_axes)
 
+    # 13) OTA 0x65..0x67: bad begin size rejected, capabilities sane, incomplete session rejected
+    def c_ota():
+        xf(0x65, struct.pack("<II", 0, 0), expect_status=4)
+        r = xf(0x65, struct.pack("<II", 256, 0))
+        max_size = r[2] | (r[3] << 8) | (r[4] << 16) | (r[5] << 24)
+        chunk = r[6]
+        if max_size != 56320 or chunk != 56:
+            raise RuntimeError("caps max=%d chunk=%d" % (max_size, chunk))
+        xf(0x67, b"", expect_status=4)  # incomplete staged image -> status 4, old fw running
+        return "max=%d chunk=%d, bad/incomplete sessions rejected" % (max_size, chunk)
+
+    check("OTA protocol guards", c_ota)
+
     failed = [x for x in results if not x[0]]
     print("\n%d/%d checks passed" % (len(results) - len(failed), len(results)))
     return 1 if failed else 0

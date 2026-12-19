@@ -22,8 +22,13 @@ firmware and cfgd changes go into `CHANGELOG.md`.
    37392 bytes) covering all 8 profile slots, macro blob, profile metadata/names/active slot
    and virtual axes page; firmware `0x64 WRITE_FLASH_PAGE` chunked verified page writer limited
    to data flash; cfgd `GET /api/backup`, `POST /api/restore` and «Профили» download/restore UI.
-6. **0.4.2 Recovery & OTA**: boot recovery key combination, safe self-OTA over HID with image
-   validation and fallback to native Upgrader.
+6. **0.4.2 Recovery & OTA — self-OTA done on `main`**: `J75O` v1 `.ota` package from
+   `mkimage.py`; firmware `0x65 OTA_BEGIN` / `0x66 OTA_DATA` / `0x67 OTA_FINISH` stages raw
+   code in free flash regions A/B/C (220 pages = 56,320 B, last two flash pages excluded
+   after hardware showed writing them breaks boot), verifies read-back CRC32, sets trial flag
+   and applies via RAM-resident `.ramfunc` with byte-per-page verify and reset; failures fall
+   back to native Upgrader. Tools `ota_cli.py` (`--verify`/`--check`), cfgd `POST /api/ota`
+   and «Профили» OTA card, `hil_smoke.py` guard check. Remaining: boot recovery key combination.
 7. **0.4.3 USB/polish**: tunable USBHS polling rate up to 8 kHz with latency verification,
    signed release artifacts, automated HIL smoke scripts (`GET_INFO`/`PING`/`READ_FLASH`/
    `GET_LEDSTATS`/profiles/lighting flags) and release notes.
@@ -121,8 +126,13 @@ firmware and cfgd changes go into `CHANGELOG.md`.
   names/meta/active slot, macros and virtual axes; CRC/version/active-slot validation before
   writing; firmware `0x64` verified page writer restricted to data flash; cfgd API
   `GET /api/backup` / `POST /api/restore` and file download/upload in «Профили».
-- Recovery key combination at boot, safe self-OTA over HID with image validation and fallback
-  to native Upgrader.
+- **Safe self-OTA over HID (done on `main`)**: `J75O` v1 package (`raw_len` + CRC32 + raw
+  code, max 56,320 B) built by `mkimage.py`; staged upload `0x65/0x66/0x67` into free flash
+  regions A `0x08034000..0x0803FDFF` / B `0x0802B100..0x0802BFFF` / C
+  `0x08033100..0x08033FFF` (last two pages of the 256 KiB window excluded), read-back CRC32
+  check, trial-flag + RAM-resident `.ramfunc` apply with per-page byte verify and reset,
+  fallback to native Upgrader; `tools/ota_cli.py`, cfgd `POST /api/ota` + «Профили» UI.
+- Recovery key combination at boot (remaining 0.4.2 item).
 - Tunable polling rate up to 8 kHz on USBHS, verify latency and scan timing.
 - Signed release artifacts, automated HIL smoke scripts (`GET_INFO`/`PING`/`READ_FLASH`/
   `GET_LEDSTATS`/profiles/lighting flags), signed release notes.

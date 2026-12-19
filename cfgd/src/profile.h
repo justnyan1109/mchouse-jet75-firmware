@@ -79,6 +79,9 @@ typedef struct
     uint8_t cmd_profile_rename;
     uint8_t cmd_profile_clear;
     uint8_t cmd_write_flash_page;
+    uint8_t cmd_ota_begin;
+    uint8_t cmd_ota_data;
+    uint8_t cmd_ota_finish;
     int read_max;
     int ping_max;
 

@@ -96,6 +96,12 @@ int proto_save_axes( const profile_t *pf );
 int proto_read_chunks( const profile_t *pf, uint32_t addr, uint8_t *out, int len );
 int proto_write_flash_page( const profile_t *pf, uint32_t addr, const uint8_t page[ 256 ] );
 
+/* Safe self-OTA over HID (J75O raw code package): begin staged upload, 56-byte data chunks,
+ * finish validation/apply (device reboots; on failure before apply old firmware stays). */
+int proto_ota_begin( const profile_t *pf, uint32_t size, uint32_t crc, uint32_t *max_size, uint8_t *max_chunk );
+int proto_ota_data( const profile_t *pf, uint32_t offset, const uint8_t *data, int len );
+int proto_ota_finish( const profile_t *pf, uint32_t *pages );
+
 /* Live colours: set all 80 matrix LEDs (RGB triplets) on the keyboard (RAM, ~1 s timeout) */
 int proto_live_frame( const profile_t *pf, const uint8_t *rgb80x3 );
 

@@ -128,6 +128,9 @@ int profile_load( const char *path, profile_t *pf, char *err, size_t err_sz )
     pf->cmd_profile_rename = (uint8_t)j_u32( j_get( cmds, "profile_rename" ), 0x5F );
     pf->cmd_profile_clear = (uint8_t)j_u32( j_get( cmds, "profile_clear" ), 0x63 );
     pf->cmd_write_flash_page = (uint8_t)j_u32( j_get( cmds, "write_flash_page" ), 0x64 );
+    pf->cmd_ota_begin = (uint8_t)j_u32( j_get( cmds, "ota_begin" ), 0x65 );
+    pf->cmd_ota_data = (uint8_t)j_u32( j_get( cmds, "ota_data" ), 0x66 );
+    pf->cmd_ota_finish = (uint8_t)j_u32( j_get( cmds, "ota_finish" ), 0x67 );
     pf->read_max = (int)j_u32( j_get( pr, "read_max" ), (uint32_t)( pf->report_size - 16 ) );
     pf->ping_max = (int)j_u32( j_get( pr, "ping_max" ), (uint32_t)( pf->report_size - 8 ) );
     if( pf->read_max < 1 || pf->read_max > pf->report_size - 2 ) pf->read_max = pf->report_size - 2;

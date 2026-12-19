@@ -151,6 +151,10 @@ SECTIONS
     	*(.srodata.cst2)
     	*(.srodata .srodata.*)
     	. = ALIGN(4);
+		/* self-OTA flash apply routine: copied to RAM by startup so it can erase/write
+		   the app flash region it is linked from */
+		*(.ramfunc .ramfunc.*)
+		. = ALIGN(4);
 		PROVIDE( _edata = .);
 	} >RAM AT>FLASH
 

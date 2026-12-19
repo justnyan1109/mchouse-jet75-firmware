@@ -1285,6 +1285,36 @@
     setTimeout(async () => { await loadProfilesPage(); if ($('backup-info')) $('backup-info').textContent = 'Готово · профиль ' + r.active; }, 1800);
   }
 
+  async function uploadOtaFile(file) {
+    if (!file) return;
+    if (!confirm('Обновить прошивку из «' + file.name + '»? Пакет J75O будет проверен, записан во flash и клавиатура перезагрузится.')) return;
+    const buf = await file.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    if (bytes.length < 32 || bytes.length > 56336 ||
+        !(bytes[0] === 0x4a && bytes[1] === 0x37 && bytes[2] === 0x35 && bytes[3] === 0x4f)) {
+      toast('Это не пакет .j75ota (J75O v1). Соберите прошивку: make -C firmware', true);
+      return;
+    }
+    let hex = '';
+    for (let i = 0; i < bytes.length; i++) hex += bytes[i].toString(16).padStart(2, '0');
+    const btn = $('btn-ota-upload');
+    if ($('ota-info')) $('ota-info').textContent = 'Загрузка и проверка CRC32…';
+    if (btn) btn.disabled = true;
+    const r = await post('/api/ota', { data: hex });
+    if (btn) btn.disabled = false;
+    if (!r || !r.ok) {
+      if ($('ota-info')) $('ota-info').textContent = 'Ошибка';
+      toast('OTA: ' + ((r && r.error) || 'ошибка'), true);
+      return;
+    }
+    if ($('ota-info')) $('ota-info').textContent = `Принято ${r.bytes} Б (${r.pages} стр.) · перезагрузка…`;
+    toast('Прошивка принята, клавиатура перезагружается');
+    setTimeout(async () => {
+      await loadProfilesPage();
+      if ($('ota-info')) $('ota-info').textContent = `Готово · ${r.bytes} Б · CRC ${r.crc32.toString(16)}`;
+    }, 3500);
+  }
+
   /* ---------- keyboard combos / chords page ---------- */
   function comboKeyLabel(i) {
     return layoutLabel(i) || ('#' + i);
@@ -3236,6 +3266,12 @@
       const f = e.target.files && e.target.files[0];
       e.target.value = '';
       await restoreBackupFile(f);
+    });
+    $('btn-ota-upload').addEventListener('click', () => $('ota-file').click());
+    $('ota-file').addEventListener('change', async (e) => {
+      const f = e.target.files && e.target.files[0];
+      e.target.value = '';
+      await uploadOtaFile(f);
     });
 
     /* keyboard macros page */

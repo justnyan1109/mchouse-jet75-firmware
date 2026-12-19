@@ -39,8 +39,12 @@ and [`Link.ld`](../firmware/boards/jet75ii/Link.ld). Add a new board by creating
 | Profile metadata | `0x0802B000` (`0x100` bytes used, 1 page) | magic `J75P` v1, CRC32; active profile slot + 8 × 16-byte names |
 | Profile slots 1..7 | `0x0802C000` + (slot−1)×`0x1000` (7 × `0x1000` bytes) | full v8 settings blobs (old v7 slots auto-migrate on switch); slot 0 is the legacy settings region above |
 | Virtual axes blob | `0x08033000` (`0x100` bytes = 1 page) | magic `J75A` v1, CRC32; 52 B used (4 × 10-byte axis configs), shared across profiles |
+| OTA staging A | `0x08034000–0x0803FDFF` (190 pages) | self-OTA raw-code staging; last two pages of the 256 KiB window (`0x0803FE00–0x0803FFFF`) are never written (writing them breaks bootloader boot, verified) |
+| OTA staging B | `0x0802B100–0x0802BFFF` (15 pages) | free pages after profile metadata page `0x0802B000` (0x100 used) |
+| OTA staging C | `0x08033100–0x08033FFF` (15 pages) | free pages after virtual axes page `0x08033000` (0x100 used) |
 
-Total OTA image length: `0x1B120` bytes (`110,880`).
+Total Upgrader image length: `0x1B120` bytes (`110,880`); self-OTA package `J75O` v1 max
+raw code: 220 staging pages = `56,320` bytes (`0xDC00`).
 
 ### Hall sensor matrix
 

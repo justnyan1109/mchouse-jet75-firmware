@@ -475,6 +475,23 @@
           клавиатура перезагружается.
         </p>
       </div>
+      <div class="card">
+        <h2>Прошивка (OTA)</h2>
+        <div class="row wrap">
+          <input id="ota-file" type="file" accept=".j75ota" hidden>
+          <button id="btn-ota-upload" class="warn">Обновить прошивку из файла (.j75ota)…</button>
+          <span id="ota-info" class="muted small"></span>
+        </div>
+        <p class="muted small">
+          Безопасное самообновление по HID: пакет <code>J75O</code> v1 (создаётся
+          <code>mkimage.py</code> как <code>build/jet75_fw.ota</code> рядом с полным
+          <code>jet75_fw.bin</code>) проверяется по CRC32, загружается в staging-область свободной
+          flash и применяется RAM-программой с побайтовой проверкой каждой страницы. При ошибке
+          до применения старая прошивка продолжает работать; если сбой случился при записи,
+          клавиатура остаётся в штатном Upgrader (<code>0x41E4:0x211B</code>) — восстановление
+          полным <code>.bin</code> через <code>tools/glw_flash.py</code>.
+        </p>
+      </div>
       <div id="profiles-list" class="profiles-grid"></div>
     </section>
 

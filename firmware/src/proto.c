@@ -53,6 +53,14 @@
  *   0x64 WRITE_FLASH_PAGE -> [addr u32 LE, offset u16 LE, len u8, data len<=56]; chunks fill a 256-byte
  *        page (offset 0 starts, sequential), last chunk erases+writes+verifies the page; only data
  *        flash 0x08028000..0x080330FF allowed (settings/profile slots/macros/meta/axes); status 3 flash error, 4 bad args
+ *   0x65 OTA_BEGIN -> [size u32 LE, crc32 u32 LE] -> [2..5]=max stage size u32, [6]=max chunk (56);
+ *        starts staged raw-code upload session; status 4 bad size, 0 ok
+ *   0x66 OTA_DATA -> [offset u32 LE, len u8 (1..56), data]; sequential offset == received;
+ *        writes 256-byte staging pages; response [2..5]=current received offset; status 3 flash/verify error, 4 bad args/order
+ *   0x67 OTA_FINISH -> validates staged image CRC32 from flash, sets trial flag, acknowledges
+ *        ([2..5]=page count), then RAM apply rewrites app flash, verifies every page, clears
+ *        trial flag and resets; failure before apply returns status 3/4/5 and old firmware keeps
+ *        running; failure during apply resets into native Upgrader (trial flag stays set)
  *   0x35 SAVE_SETTINGS -> write RAM settings to active profile slot
  *   0x36 RESET_SETTINGS -> stock defaults + save
  *   0x37 RECALIBRATE -> restart resting baseline calibration
@@ -79,6 +87,7 @@
 #include "macros.h"
 #include "profiles.h"
 #include "axes.h"
+#include "ota.h"
 
 #define PROTO_REPORT_SIZE   64u
 #define PROTO_PING_LEN      56u
@@ -861,6 +870,66 @@ void proto_poll( void )
                 }
                 proto_flash_len = 0;
             }
+            break;
+        }
+        case 0x65:                                  /* OTA_BEGIN: start staged raw-code upload */
+        {
+            uint32_t size = (uint32_t)req[ 1 ] | ( (uint32_t)req[ 2 ] << 8 ) |
+                            ( (uint32_t)req[ 3 ] << 16 ) | ( (uint32_t)req[ 4 ] << 24 );
+            uint32_t crc = (uint32_t)req[ 5 ] | ( (uint32_t)req[ 6 ] << 8 ) |
+                           ( (uint32_t)req[ 7 ] << 16 ) | ( (uint32_t)req[ 8 ] << 24 );
+            uint32_t max_size = 0;
+            uint8_t max_chunk = 0;
+            int st = ota_begin( size, crc, &max_size, &max_chunk );
+            resp[ 1 ] = (uint8_t)st;
+            if( st == 0 )
+            {
+                resp[ 2 ] = (uint8_t)max_size;
+                resp[ 3 ] = (uint8_t)( max_size >> 8 );
+                resp[ 4 ] = (uint8_t)( max_size >> 16 );
+                resp[ 5 ] = (uint8_t)( max_size >> 24 );
+                resp[ 6 ] = max_chunk;
+            }
+            break;
+        }
+        case 0x66:                                  /* OTA_DATA: sequential staged image chunk */
+        {
+            uint32_t offset = (uint32_t)req[ 1 ] | ( (uint32_t)req[ 2 ] << 8 ) |
+                              ( (uint32_t)req[ 3 ] << 16 ) | ( (uint32_t)req[ 4 ] << 24 );
+            uint8_t len = req[ 5 ];
+            uint32_t received = 0;
+            int st = ota_data( offset, req + 6, len, &received );
+            resp[ 1 ] = (uint8_t)st;
+            resp[ 2 ] = (uint8_t)received;
+            resp[ 3 ] = (uint8_t)( received >> 8 );
+            resp[ 4 ] = (uint8_t)( received >> 16 );
+            resp[ 5 ] = (uint8_t)( received >> 24 );
+            break;
+        }
+        case 0x67:                                  /* OTA_FINISH: validate staged image + RAM apply */
+        {
+            uint32_t pages = 0;
+            int st = ota_finish_prepare( &pages );
+            if( st != 0 )
+            {
+                resp[ 1 ] = (uint8_t)st;
+                ota_abort( );
+                break;
+            }
+            if( bootflag_write_bit0( 1 ) != 0 || bootflag_get( ) != 1 )
+            {
+                resp[ 1 ] = 3;
+                ota_abort( );
+                break;
+            }
+            resp[ 2 ] = (uint8_t)pages;
+            resp[ 3 ] = (uint8_t)( pages >> 8 );
+            resp[ 4 ] = (uint8_t)( pages >> 16 );
+            resp[ 5 ] = (uint8_t)( pages >> 24 );
+            send_resp( resp );
+            api_time_delay_ms( 20 );
+            irq_disable( );
+            ota_apply_ram( pages << 8 );             /* never returns */
             break;
         }
         case 0x60:                                  /* INJECT_KBD: full injected keyboard state */

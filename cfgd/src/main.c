@@ -2617,6 +2617,98 @@ static void api_restore_post( http_req_t *r )
     sb_free( &b );
 }
 
+/* ---------- safe self-OTA over HID (J75O v1 package) ---------- */
+
+#define OTA_STAGE_MAX 56320u   /* matches BOARD_OTA_STAGE_MAX in firmware/boards/jet75ii/board.h */
+
+static void api_ota_post( http_req_t *r )
+{
+    app_t *app = (app_t *)r->user;
+    const profile_t *pf = &app->profile;
+    const jval_t *j = body_json( r );
+    if( !j ) { http_reply_error( r, 400, "invalid JSON body" ); return; }
+    const char *hex = j_str( j_get( j, "data" ), NULL );
+    if( !hex )
+    {
+        json_free( (jval_t *)j );
+        http_reply_error( r, 400, "'data' must be a hex string of a .j75ota package" );
+        return;
+    }
+    size_t hexlen = strlen( hex );
+    if( hexlen < 32u || ( hexlen & 1u ) != 0u || hexlen / 2u > 16u + (size_t)OTA_STAGE_MAX )
+    {
+        json_free( (jval_t *)j );
+        http_reply_error( r, 400, "bad J75O package hex size" );
+        return;
+    }
+    size_t total = hexlen / 2u;
+    uint8_t *pkg = (uint8_t *)malloc( total );
+    if( !pkg ) { json_free( (jval_t *)j ); http_reply_error( r, 500, "out of memory" ); return; }
+    int n = hex2bytes( hex, pkg, (int)total );
+    json_free( (jval_t *)j );
+    if( n != (int)total ) { free( pkg ); http_reply_error( r, 400, "bad J75O package hex length" ); return; }
+    if( total < 16u || memcmp( pkg, "J75O", 4 ) != 0 || bk_rd16( pkg + 4 ) != 1u || bk_rd16( pkg + 6 ) != 16u )
+    {
+        free( pkg );
+        http_reply_error( r, 400, "not a valid J75O v1 package (.j75ota from build)" );
+        return;
+    }
+    uint32_t raw_len = bk_rd32( pkg + 8 );
+    uint32_t crc = bk_rd32( pkg + 12 );
+    if( raw_len == 0u || raw_len > (uint32_t)OTA_STAGE_MAX || total != 16u + (size_t)raw_len )
+    {
+        free( pkg );
+        http_reply_error( r, 400, "J75O raw size mismatch or exceeds OTA stage max" );
+        return;
+    }
+    if( backup_crc32( pkg + 16, raw_len ) != crc )
+    {
+        free( pkg );
+        http_reply_error( r, 400, "J75O CRC32 mismatch" );
+        return;
+    }
+    uint32_t max_size = 0;
+    uint8_t max_chunk = 56;
+    int rc = proto_ota_begin( pf, raw_len, crc, &max_size, &max_chunk );
+    if( rc != 0 ) { free( pkg ); reply_proto_fail( r, rc ); return; }
+    if( raw_len > max_size || max_chunk == 0u )
+    {
+        free( pkg );
+        http_reply_error( r, 400, "image exceeds device OTA staging limit" );
+        return;
+    }
+    int chunk_size = max_chunk > 56u ? 56 : (int)max_chunk;
+    uint32_t off = 0;
+    int chunks = 0;
+    while( off < raw_len )
+    {
+        int len = (int)( raw_len - off );
+        if( len > chunk_size ) len = chunk_size;
+        rc = proto_ota_data( pf, off, pkg + 16u + off, len );
+        if( rc != 0 )
+        {
+            char msg[ 128 ];
+            snprintf( msg, sizeof( msg ), "OTA_DATA failed at offset %u (rc %d); old firmware untouched",
+                      (unsigned)off, rc );
+            free( pkg );
+            http_reply_error( r, 502, msg );
+            return;
+        }
+        off += (uint32_t)len;
+        chunks++;
+    }
+    free( pkg );
+    uint32_t pages = 0;
+    rc = proto_ota_finish( pf, &pages );
+    if( rc != 0 ) { reply_proto_fail( r, rc ); return; }
+    sb_t b;
+    sb_init( &b );
+    sb_printf( &b, "{\"ok\":true,\"accepted\":true,\"rebooting\":true,\"bytes\":%u,\"crc32\":%u,"
+                   "\"chunks\":%d,\"pages\":%u}", raw_len, crc, chunks, pages );
+    http_reply_json( r, 200, b.p );
+    sb_free( &b );
+}
+
 /* ---------- virtual analog axes API ---------- */
 
 static void append_axis_json( sb_t *j, int index, const uint8_t *c )
@@ -2959,6 +3051,7 @@ int main( int argc, char **argv )
         { "POST", "/api/axis",              api_axis_post },
         { "GET",  "/api/backup",            api_backup_get },
         { "POST", "/api/restore",           api_restore_post },
+        { "POST", "/api/ota",               api_ota_post },
         { "GET",  "/api/mouse",             api_mouse_get },
         { "POST", "/api/mouse/dpi",         api_mouse_dpi },
         { "POST", "/api/mouse/rate",        api_mouse_rate },

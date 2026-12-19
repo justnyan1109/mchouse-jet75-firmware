@@ -16,6 +16,7 @@ firmware/src/
   settings.c/.h            persistent settings blob (uses api_flash) + defaults + per-address snapshot/reload
   profiles.c/.h            8 profile slots: metadata page, active slot, switch/store/clear/rename (uses api_flash)
   bootflag.c/.h            trial-boot/force-Upgrader flag RMW (uses api_flash)
+  ota.c/.h                 self-OTA staged upload + CRC validation + RAM-resident flash apply (.ramfunc)
   leds.c/.h                two I2C LED controllers (uses api_i2c)
   lighting.c/.h            lighting effects engine, live colours, deferred save
   hid.c/.h                 USB HID endpoint send wrappers (EP2 config, EP3 keyboard, EP4 extra)
@@ -150,6 +151,7 @@ Keeps `mstatus` M-mode assumptions documented in one place.
 | `cdc.h` | `cdc_init`, `cdc_tick`, `cdc_send_frame` | CDC ACM host channel: framed binary requests/responses, debug snapshots/status, high-rate depth telemetry, PC-driven RGB frames (`HOST_FRAME`) |
 | `leds.h` | `leds_init`, `leds_off`, `leds_set`, `leds_set_all`, `leds_service`, `leds_busy`, `leds_error_count`, `leds_frames_sent` | LED frame transport to two I2C controllers; `leds_off` aborts a partial frame, zeroes both banks and marks them for black transmission (USB suspend) |
 | `bootflag.h` | `bootflag_get`, `bootflag_write_bit0` | Trial-boot / Upgrader flag RMW |
+| `ota.h` | `ota_begin`, `ota_data`, `ota_finish_prepare`, `ota_abort`; `ota_apply_ram` (`.ramfunc`, noreturn) | `J75O` v1 self-OTA: sequential 56-byte chunks → 256-byte staging pages in regions A/B/C (max 56,320 B, last two flash pages excluded), read-back CRC32 at finish, RAM-resident apply of raw code to `0x08005000` with byte verify, bootflag clear and reset; failures fall back to native Upgrader. `ota_apply_ram` must stay free of flash function calls |
 | `hid.h` | `hid_send` (config EP2), `hid_kbd_send` (EP3), `hid_ext_send` (EP4) | USB HID endpoint send wrappers |
 | `proto.h` | `proto_poll` | Vendor HID command dispatcher (see `proto.c` header comment) |
 

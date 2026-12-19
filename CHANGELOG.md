@@ -74,6 +74,35 @@ All notable changes to this project are documented here. The format follows
   `ui.layout` rows from coordinate JSON); `tools/hil_layout_check.py` now reads the canonical
   layout file (profile fallback). Docs updated (HARDWARE, tools README, cfgd README).
 
+- Safe self-OTA over HID (0.4.2): `firmware/tools/mkimage.py` now also writes
+  `build/jet75_fw.ota` (`J75O` v1, 16-byte header: magic, version=1, header_size=16, raw_len,
+  raw_crc32 + raw linked code, max 56,320 B; skipped with warning when raw exceeds staging).
+  Firmware protocol `0x65 OTA_BEGIN` (size/CRC, returns max stage 56320 and chunk 56),
+  `0x66 OTA_DATA` (sequential offset == received, 1..56 B chunks buffered into 256-byte pages
+  written+verified in staging flash, response always reports current received), `0x67
+  OTA_FINISH` (pads last page, recomputes CRC32 from staging flash; status 3/4/5 on flash/
+  args/CRC error leaves old firmware running; on success sets trial flag, replies page count,
+  then calls `ota_apply_ram`). New `ota.c/.h`: staging regions A `0x08034000..0x0803FDFF`
+  (190 pages), B `0x0802B100..0x0802BFFF` (15 pages after metadata), C
+  `0x08033100..0x08033FFF` (15 pages after axes) = 220 pages max; the last two pages of the
+  256 KiB window (`0x0803FE00..0x0803FFFF`) are never written (hardware test: writing them
+  breaks bootloader boot). `ota_apply_ram` is placed in `.ramfunc` inside `.data` (Link.ld;
+  copied to SRAM by startup), calls no flash functions, unlocks FPEC, erases/programs/byte-
+  verifies every app page at `0x08005000`, clears bootflag page bit0 preserving the rest,
+  locks FPEC and resets; failures leave trial bit 1 → native Upgrader `0x41E4:0x211B`.
+  Added `tools/ota_cli.py` (package validate, upload with retries, waits for custom `bf=0`,
+  detects Upgrader fallback, `--verify` READ_FLASH comparison, `--check` offline). cfgd:
+  profile commands `ota_begin: 101`, `ota_data: 102`, `ota_finish: 103`; proto helpers;
+  `POST /api/ota {data}` (hex `.j75ota`, validates J75O v1/size/CRC32, streams chunks, returns
+  bytes/crc32/chunks/pages/rebooting); «Профили» page adds «Прошивка (OTA)» card/file input;
+  `tools/hil_smoke.py` adds OTA guard check (bad begin size/status 4, idle finish status 4,
+  capabilities 56320/56); docs updated (PROTOCOL, ARCHITECTURE, HARDWARE, FIRMWARE_API,
+  FLASHING, README, cfgd/README, tools/README, ROADMAP). Verified on device: full 49520-byte
+  self-OTA rebooted into custom firmware `bf=0` and `--verify` matched all bytes; wrong CRC
+  returned status 5 with old firmware alive; 0-size begin/idle data/incomplete finish returned
+  status 4; diagnostic discovery: writing staging pages 190/191 (`0x0803FE00..0x0803FFFF`)
+  caused reset into Upgrader, fixed by limiting stage A to 190 pages.
+
 ## [0.2.0] - 2026-12-19
 
 ### Added
