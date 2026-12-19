@@ -484,7 +484,7 @@
         </div>
         <p class="muted small">
           Профиль хранит пороги и режимы клавиш, все 4 слоя раскладки, подсветку (эффект и per-key цвета),
-          Rapid Trigger/мёртвые зоны, доп. функции клавиш и комбо. Макросы общие для всех профилей.
+          Rapid Trigger/мёртвые зоны и доп. функции клавиш. Макросы общие для всех профилей.
           «Сохранить текущие» записывает текущие настройки в слот; «Переключить» загружает слот и делает его
           активным (в том числе после перезагрузки). Клавишу для переключения можно назначить на вкладке
           «Раскладка»: тип действия «Профиль».
@@ -500,7 +500,7 @@
           <span id="backup-info" class="muted small"></span>
         </div>
         <p class="muted small">
-          Полная копия всех 8 профилей (пороги, раскладки, подсветка, кривые, RT, доп. функции, комбо),
+          Полная копия всех 8 профилей (пороги, раскладки, подсветка, кривые, RT, доп. функции),
           макросов, виртуальных осей и метаданных имён с активным слотом. Бинарный формат <code>J75B</code> v1
           с CRC32: перед записью проверяются каждый блок, версии и активный слот; после восстановления
           клавиатура перезагружается.
@@ -522,71 +522,6 @@
           клавиатура остаётся в штатном Upgrader (<code>0x41E4:0x211B</code>) — восстановление
           полным <code>.bin</code> через <code>tools/glw_flash.py</code>.
         </p>
-      </div>
-    </section>
-
-    <!-- ======================= COMBOS ======================= -->
-    <section id="page-combos" class="page" hidden>
-      <div class="card">
-        <h2>Комбо-аккорды</h2>
-        <div class="row wrap">
-          <label class="field" style="margin-top:0">Комбо
-            <select id="cmb-slot" style="min-width:300px"></select>
-          </label>
-          <button id="cmb-refresh">Обновить из клавиатуры</button>
-          <button id="cmb-clear">Очистить</button>
-          <button id="cmb-save" class="primary">Сохранить в клавиатуру</button>
-        </div>
-        <p class="muted small">
-          Комбо (аккорд): удерживайте 2–4 клавиши и нажмите их вместе в пределах окна (10–250 мс) —
-          вместо обычного вывода сработает выбранное действие. Одиночное нажатие клавиши-участника
-          сработает как обычно после истечения окна. Окно 0 мс выключает комбо. Кликайте по клавишам
-          на раскладке, чтобы выбрать участников (до 4); для комбо лучше использовать обычные клавиши
-          без дополнительных функций (Toggle/Mod-Tap/DKS/Auto-Shift/One-Shot/Tap-Dance).
-        </p>
-        <div id="cmb-status" class="muted small"></div>
-      </div>
-      <div class="keys-layout">
-        <div class="card keys-card">
-          <h2>Участники комбо</h2>
-          <div class="kb-scroll"><div id="cmb-grid" class="keys-grid"></div></div>
-        </div>
-        <div class="card key-editor">
-          <h2>Действие и окно</h2>
-          <div id="cmb-members" class="muted small" style="margin-bottom:6px"></div>
-          <label class="field">Окно срабатывания, мс (0 = выключено)
-            <input id="cmb-window" type="number" min="0" max="250" step="10" value="40">
-          </label>
-          <label class="field">Тип действия
-            <select id="cmb-act-type">
-              <option value="10">Клавиша клавиатуры (HID)</option>
-              <option value="30">Медиа-клавиша (Consumer)</option>
-              <option value="40">Системная (Power/Sleep/Wake)</option>
-            </select>
-          </label>
-          <div id="cmb-kbd-box">
-            <div class="muted small" style="margin:6px 0 2px">Модификаторы:</div>
-            <div id="cmb-mods" class="mods"></div>
-            <label class="field">Код клавиши (HID usage)
-              <select id="cmb-usage"></select>
-            </label>
-          </div>
-          <div id="cmb-media-box" hidden>
-            <label class="field">Медиа-клавиша (Consumer Page)
-              <select id="cmb-media"></select>
-            </label>
-          </div>
-          <div id="cmb-sys-box" hidden>
-            <label class="field">Системное действие
-              <select id="cmb-system">
-                <option value="129">Power (выключение)</option>
-                <option value="130">Sleep (сон)</option>
-                <option value="131">Wake (пробуждение)</option>
-              </select>
-            </label>
-          </div>
-          <div class="muted small mono" id="cmb-preview" style="margin-top:8px">—</div>
-        </div>
       </div>
     </section>
 
@@ -758,21 +693,6 @@
           <span id="sc-info" class="muted small"></span>
         </div>
         <textarea id="sc-source" class="script-editor" spellcheck="false"></textarea>
-      </div>
-    </section>
-
-    <!-- ======================= CONSOLE ======================= -->
-    <section id="page-console" class="page" hidden>
-      <div class="card">
-        <h2>RAW-команды протокола</h2>
-        <div class="row wrap">
-          <label>cmd <input id="raw-cmd" class="mono" value="0x01" size="8"></label>
-          <label>data (hex) <input id="raw-data" class="mono" value="" size="40" placeholder="необязательно"></label>
-          <button id="btn-raw" class="primary">Отправить</button>
-          <button id="btn-raw-clear">Очистить лог</button>
-        </div>
-        <div id="raw-presets" class="row wrap"></div>
-        <pre id="raw-log" class="dump log"></pre>
       </div>
     </section>
 

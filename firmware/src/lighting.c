@@ -19,6 +19,7 @@
  * any host daemon; on resume the current effect is re-sent in full. */
 #include <string.h>
 #include "api/api.h"
+#include "api/api_time.h"
 #include "board.h"
 #include "settings.h"
 #include "keys.h"
@@ -36,10 +37,11 @@ static uint32_t last_now_ms;
 static uint32_t last_render_ms;
 static uint8_t  time_started;
 
-static uint8_t  change_gen;
-static uint8_t  seen_gen;
-static uint8_t  saved_gen;
+static uint32_t change_gen;
+static uint32_t seen_gen;
+static uint32_t saved_gen;
 static uint32_t change_ms;
+static uint32_t save_hold_until;
 static uint8_t  last_brightness;
 static uint8_t  usb_off;                       /* host suspended -> black frame pushed */
 #define LIGHT_PROFILE_FLASH_MS 320u
@@ -70,18 +72,45 @@ int lighting_live_active( void )
     return live_active ? 1 : 0;
 }
 
-/* colour presets cycled by Fn colour keys (c1 = base, c2 = active) */
-typedef struct { uint8_t c1[ 3 ]; uint8_t c2[ 3 ]; } light_preset_t;
-static const light_preset_t light_presets[ ] = {
-    { { 14, 12, 40 }, { 0, 220, 255 } },       /* indigo -> cyan (default) */
-    { { 30, 8, 40 },  { 255, 90, 40 } },       /* sunset */
-    { { 8, 24, 20 },  { 60, 255, 60 } },       /* neon green */
-    { { 24, 10, 48 }, { 200, 120, 255 } },     /* lavender */
-    { { 30, 18, 4 },  { 255, 200, 60 } },      /* gold */
-    { { 10, 24, 44 }, { 200, 240, 255 } },     /* ice */
-    { { 36, 8, 28 },  { 255, 80, 150 } },      /* rose */
+/* Standard colour palette (primary/secondary colour keys, previews). */
+static const uint8_t light_palette[ ][ 3 ] = {
+    { 255,  48,  48 },     /* red */
+    { 255, 128,   0 },     /* orange */
+    { 255, 214,   0 },     /* yellow */
+    { 170, 255,  48 },     /* lime */
+    {  48, 224,  96 },     /* green */
+    {   0, 224, 184 },     /* teal */
+    {   0, 196, 255 },     /* sky blue */
+    {  64, 112, 255 },     /* blue */
+    { 120,  72, 255 },     /* indigo */
+    { 184,  80, 255 },     /* violet */
+    { 236,  64, 220 },     /* magenta */
+    { 255,  88, 168 },     /* pink */
 };
-#define LIGHT_PRESET_COUNT ( (int)( sizeof( light_presets ) / sizeof( light_presets[ 0 ] ) ) )
+#define LIGHT_PALETTE_COUNT ( (int)( sizeof( light_palette ) / sizeof( light_palette[ 0 ] ) ) )
+
+static int palette_nearest( const uint8_t c[ 3 ] )
+{
+    int i, best = 0;
+    int32_t bestd = 0x7FFFFFFF;
+    for( i = 0; i < LIGHT_PALETTE_COUNT; i++ )
+    {
+        int32_t dr = (int32_t)c[ 0 ] - (int32_t)light_palette[ i ][ 0 ];
+        int32_t dg = (int32_t)c[ 1 ] - (int32_t)light_palette[ i ][ 1 ];
+        int32_t db = (int32_t)c[ 2 ] - (int32_t)light_palette[ i ][ 2 ];
+        int32_t d = dr * dr + dg * dg + db * db;
+        if( d < bestd ) { bestd = d; best = i; }
+    }
+    return best;
+}
+
+static void palette_step( uint8_t c[ 3 ], int dir )
+{
+    int idx = palette_nearest( c );
+    idx = ( idx + dir ) % LIGHT_PALETTE_COUNT;
+    if( idx < 0 ) idx += LIGHT_PALETTE_COUNT;
+    memcpy( c, light_palette[ idx ], 3 );
+}
 
 static uint8_t scale_bright( uint8_t v, uint8_t bright )
 {
@@ -136,12 +165,95 @@ static uint32_t wave_to_k( int32_t w, int32_t center, int32_t amp )
     return (uint32_t)v;
 }
 
+static void emit( uint8_t m, uint8_t r, uint8_t g, uint8_t b, uint8_t bright );
+
+/* Fn-layer shortcut overlay: while an Fn layer is held (and the Fn indicator flag is set),
+ * the normal effect/live frame is replaced by only the keys that have an action on the current
+ * layer. Primary colour keys use c1, secondary colour keys c2, brightness/speed keys are lit
+ * according to the current brightness/speed values; all other LEDs are off. */
+/* (anim_ms * mult) / div without 32-bit overflow or 64-bit libgcc division. */
+static uint32_t anim_phase( uint32_t mult, uint32_t div )
+{
+    return ( anim_ms / div ) * mult + ( ( anim_ms % div ) * mult ) / div;
+}
+
+static int fn_overlay_active( void )
+{
+    uint8_t layer, base;
+    if( ( settings_light_flags & SETTINGS_LIGHT_FLAG_FN ) == 0u ) return 0;
+    layer = keys_ui_layer( );
+    base = keys_ui_base_layer( );
+    return ( layer != base && layer < (uint8_t)SETTINGS_LAYERS ) ? 1 : 0;
+}
+
+static void fn_visible_colour( uint8_t r, uint8_t g, uint8_t b, uint8_t *ro, uint8_t *go, uint8_t *bo )
+{
+    uint8_t mx = ( r > g ) ? r : g;
+    if( b > mx ) mx = b;
+    if( mx == 0u )
+    {
+        *ro = 130; *go = 140; *bo = 170;
+        return;
+    }
+    if( mx < 110u )
+    {
+        uint32_t sc = ( 110u * 256u ) / mx;
+        r = (uint8_t)( ( (uint32_t)r * sc ) >> 8 );
+        g = (uint8_t)( ( (uint32_t)g * sc ) >> 8 );
+        b = (uint8_t)( ( (uint32_t)b * sc ) >> 8 );
+    }
+    *ro = r; *go = g; *bo = b;
+}
+
+static void render_fn_overlay( void )
+{
+    const uint8_t layer = keys_ui_layer( );
+    const uint8_t bright = settings_light_brightness;
+    const uint8_t out_b = ( bright < 40u ) ? 40u : bright;
+    uint8_t c1[ 3 ], c2[ 3 ];
+    uint8_t br_v = (uint8_t)( 70u + ( (uint32_t)bright * 185u ) / 100u );
+    uint8_t sp_v = (uint8_t)( 70u + ( (uint32_t)settings_light_speed * 185u ) / 100u );
+    int m;
+    fn_visible_colour( settings_light_c1[ 0 ], settings_light_c1[ 1 ], settings_light_c1[ 2 ], &c1[ 0 ], &c1[ 1 ], &c1[ 2 ] );
+    fn_visible_colour( settings_light_c2[ 0 ], settings_light_c2[ 1 ], settings_light_c2[ 2 ], &c2[ 0 ], &c2[ 1 ], &c2[ 2 ] );
+    for( m = 0; m < (int)LIGHT_KEYS; m++ )
+    {
+        const uint8_t *a = settings_keymap[ layer ][ m ];
+        uint8_t r = 0, g = 0, b = 0;
+        if( a[ 0 ] == 0x10u && a[ 1 ] == 0u && a[ 2 ] == 0u )
+        {
+            emit( (uint8_t)m, 0, 0, 0, 100 );
+            continue;
+        }
+        if( a[ 0 ] == 0xF0u )
+        {
+            switch( a[ 1 ] )
+            {
+                case 0xFF: r = g = b = 255; break;                 /* Fn key itself */
+                case 0x40: case 0x41: r = c1[ 0 ]; g = c1[ 1 ]; b = c1[ 2 ]; break;
+                case 0x42: case 0x43: r = c2[ 0 ]; g = c2[ 1 ]; b = c2[ 2 ]; break;
+                case 0x32: case 0x33: case 0x35: r = g = b = br_v; break;
+                case 0x36: case 0x37: r = g = b = sp_v; break;
+                default: r = 150; g = 170; b = 210; break;        /* effects/OS/legacy */
+            }
+        }
+        else
+        {
+            r = 150; g = 170; b = 210;                             /* media/keys/macros/axes */
+        }
+        emit( (uint8_t)m, r, g, b, out_b );
+    }
+    emit( 80, 0, 0, 0, 100 );
+    emit( 81, 0, 0, 0, 100 );
+}
+
 /* Status overlay: override the colour of indicator keys (Caps Lock / Fn keys). */
 static int status_override( uint8_t m, uint8_t *r, uint8_t *g, uint8_t *b )
 {
     uint8_t flags = settings_light_flags;
     uint8_t base;
     const uint8_t *a;
+    if( fn_overlay_active( ) ) return 0;
     if( flags == 0u || m >= LIGHT_KEYS || settings_light_effect == 5u ) return 0;
     base = keys_ui_base_layer( );
     if( base >= SETTINGS_LAYERS ) base = 0;
@@ -210,6 +322,12 @@ static void render_effect( void )
     uint32_t sp = settings_light_speed;
     int m;
 
+    if( fn_overlay_active( ) )
+    {
+        render_fn_overlay( );
+        return;
+    }
+
     if( live_active )
     {
         for( m = 0; m < (int)LIGHT_KEYS; m++ )
@@ -268,7 +386,7 @@ static void render_effect( void )
     if( eff == 2u )
     {
         /* rainbow wave across physical coordinates */
-        uint32_t phase = ( anim_ms * ( sp + 20u ) ) / 800u;
+        uint32_t phase = anim_phase( sp + 20u, 800u );
         for( m = 0; m < 82; m++ )
         {
             uint32_t hue = ( (uint32_t)leds_x( (uint8_t)m ) * 3u ) / 4u +
@@ -351,7 +469,7 @@ static void render_effect( void )
     if( eff == 7u )
     {
         /* aurora: two interfering diagonal sine waves flowing between c1 and c2 */
-        uint32_t phase = ( anim_ms * ( sp + 20u ) ) / 600u;
+        uint32_t phase = anim_phase( sp + 20u, 600u );
         for( m = 0; m < 82; m++ )
         {
             uint8_t x = leds_x( (uint8_t)m );
@@ -378,7 +496,7 @@ static void render_effect( void )
     if( eff == 8u )
     {
         /* ripple: concentric waves radiating from the centre with white crests */
-        uint32_t phase = ( anim_ms * ( sp + 20u ) ) / 550u;
+        uint32_t phase = anim_phase( sp + 20u, 550u );
         for( m = 0; m < 82; m++ )
         {
             int32_t dx = (int32_t)leds_x( (uint8_t)m ) - 128;
@@ -439,6 +557,7 @@ void lighting_init( void )
     seen_gen = 0;
     saved_gen = 0;
     change_ms = 0;
+    save_hold_until = 0;
     last_brightness = settings_light_brightness ? settings_light_brightness : 80;
     usb_off = 0;
     flash_until_ms = 0;
@@ -459,6 +578,25 @@ void lighting_profile_flash( uint8_t slot )
 void lighting_notify_changed( void )
 {
     change_gen++;
+}
+
+void lighting_ack_saved( void )
+{
+    saved_gen = change_gen;
+    seen_gen = change_gen;
+}
+
+void lighting_hold_saves( uint32_t ms )
+{
+    save_hold_until = api_time_ms( ) + ms;
+}
+
+void lighting_flush_pending( void )
+{
+    if( change_gen != saved_gen )
+    {
+        if( settings_save( ) == 0 ) lighting_ack_saved( );
+    }
 }
 
 void lighting_invalidate( void )
@@ -497,10 +635,14 @@ void lighting_tick( uint32_t now_ms )
         live_active = 0;                    /* host stopped sending live frames -> back to built-in effect */
     }
 
-    /* deferred save: 500 ms after last change and no keys held */
+    /* deferred save: 500 ms after last change and no keys held; paused during restore/OTA */
     if( change_gen != saved_gen )
     {
-        if( change_gen != seen_gen )
+        if( save_hold_until != 0u && (int32_t)( save_hold_until - now_ms ) > 0 )
+        {
+            change_ms = now_ms;
+        }
+        else if( change_gen != seen_gen )
         {
             seen_gen = change_gen;
             change_ms = now_ms;
@@ -509,7 +651,7 @@ void lighting_tick( uint32_t now_ms )
         {
             if( settings_save( ) == 0 )
             {
-                saved_gen = change_gen;
+                lighting_ack_saved( );
             }
             else
             {
@@ -601,22 +743,16 @@ void lighting_speed_step( int delta )
     lighting_notify_changed( );
 }
 
+void lighting_color_step( int which, int dir )
+{
+    uint8_t *c = which ? settings_light_c2 : settings_light_c1;
+    palette_step( c, dir );
+    lighting_notify_changed( );
+}
+
 void lighting_color_preset_step( int dir )
 {
-    int idx = 0, i;
-    /* find current preset by matching colour2, else start from 0 */
-    for( i = 0; i < LIGHT_PRESET_COUNT; i++ )
-    {
-        if( memcmp( settings_light_c2, light_presets[ i ].c2, 3 ) == 0 &&
-            memcmp( settings_light_c1, light_presets[ i ].c1, 3 ) == 0 )
-        {
-            idx = i;
-            break;
-        }
-    }
-    idx = ( idx + dir ) % LIGHT_PRESET_COUNT;
-    if( idx < 0 ) idx += LIGHT_PRESET_COUNT;
-    memcpy( settings_light_c1, light_presets[ idx ].c1, 3 );
-    memcpy( settings_light_c2, light_presets[ idx ].c2, 3 );
+    palette_step( settings_light_c1, dir );
+    palette_step( settings_light_c2, dir );
     lighting_notify_changed( );
 }

@@ -17,6 +17,7 @@
 #include "api/api_time.h"
 #include "macros.h"
 #include "profiles.h"
+#include "axes.h"
 #include "keys.h"
 
 static uint16_t key_base[ SENSOR_KEYS ];
@@ -36,6 +37,7 @@ static uint8_t  consumer_pending, system_pending;
 static uint8_t  key_prev[ SENSOR_KEYS ];      /* previous poll state for press-edge detection */
 static uint8_t  base_layer;                   /* 0 = Windows layers, 2 = Mac layers (Fn+O / Fn+P) */
 static uint8_t  ui_layer;                     /* last effective layer (held Fn / one-shot), for indicators */
+static uint16_t axis_key_depth[ AXES_COUNT ]; /* depth per virtual axis from keymap action 0x80 */
 static uint16_t key_min[ SENSOR_KEYS ];       /* RT: shallowest depth since release */
 static uint16_t key_max[ SENSOR_KEYS ];       /* RT: deepest depth since press */
 static uint8_t  nkro_last[ 18 ];              /* report id 2 + mods + 16-byte usage bitmap */
@@ -80,15 +82,6 @@ static uint8_t  os_mods_arm;
 static uint8_t  os_layer_arm = 0xFF;
 static uint8_t  os_active;
 static uint8_t  os_consumed;
-/* combo/chord runtime state */
-static uint8_t  combo_block[ SENSOR_KEYS ];       /* key output suppressed by combo engine */
-static uint8_t  combo_owner[ SENSOR_KEYS ];       /* active combo index 0..15 or 0xFF (pending/none) */
-static uint16_t combo_t0[ SENSOR_KEYS ];          /* ms timestamp truncated to 16 bits (window <= 250 ms) */
-static uint8_t  combo_tap_arm[ SENSOR_KEYS ];     /* flushed released key needs a delayed tap pulse */
-static uint8_t  combo_tap_active[ SENSOR_KEYS ];
-static uint16_t combo_tap_until[ SENSOR_KEYS ];
-static uint8_t  combo_tap_act[ SENSOR_KEYS ][ 3 ];
-static uint16_t combo_active_mask;
 
 /* host-injected HID state, merged with physical input */
 static uint8_t  inj_mods;
@@ -145,9 +138,13 @@ static void handle_special( uint8_t code )
         case 0x35: lighting_brightness_toggle( ); break; /* brightness 0 <-> last */
         case 0x36: lighting_speed_step( 10 ); break;     /* speed up */
         case 0x37: lighting_speed_step( -10 ); break;    /* speed down */
-        case 0x3E: lighting_color_preset_step( 1 ); break;  /* next colour preset */
+        case 0x3E: lighting_color_preset_step( 1 ); break;  /* next colour preset (legacy) */
         case 0x3C:
-        case 0x3D: lighting_color_preset_step( -1 ); break; /* previous colour preset */
+        case 0x3D: lighting_color_preset_step( -1 ); break; /* previous colour preset (legacy) */
+        case 0x40: lighting_color_step( 0, -1 ); break;     /* primary colour previous */
+        case 0x41: lighting_color_step( 0, 1 ); break;      /* primary colour next */
+        case 0x42: lighting_color_step( 1, -1 ); break;     /* secondary colour previous */
+        case 0x43: lighting_color_step( 1, 1 ); break;      /* secondary colour next */
         case 0x04: base_layer = 0; break;                /* Windows mode */
         case 0x05: base_layer = 2; break;                /* Mac mode */
         default: break;
@@ -264,43 +261,6 @@ static const uint8_t *resolve_action( uint8_t layer, int m )
     return a;
 }
 
-static void combo_reset( void )
-{
-    memset( combo_block, 0, sizeof( combo_block ) );
-    memset( combo_owner, 0xFF, sizeof( combo_owner ) );
-    memset( combo_t0, 0, sizeof( combo_t0 ) );
-    memset( combo_tap_arm, 0, sizeof( combo_tap_arm ) );
-    memset( combo_tap_active, 0, sizeof( combo_tap_active ) );
-    memset( combo_tap_until, 0, sizeof( combo_tap_until ) );
-    memset( combo_tap_act, 0, sizeof( combo_tap_act ) );
-    combo_active_mask = 0;
-}
-
-/* returns 1 if combo is enabled/valid and fills up to SETTINGS_COMBO_KEYS unique scan keys */
-static int combo_valid( const settings_combo_t *cm, uint8_t keys_out[ SETTINGS_COMBO_KEYS ] )
-{
-    int s, p, n = 0;
-    if( cm->window == 0u ) return 0;
-    if( cm->window > SETTINGS_COMBO_WINDOW_MAX ) return 0;
-    if( !( ( cm->action[ 0 ] == 0x10 && ( cm->action[ 1 ] || cm->action[ 2 ] ) ) ||
-            ( cm->action[ 0 ] == 0x30 && ( cm->action[ 1 ] || cm->action[ 2 ] ) ) ||
-            ( cm->action[ 0 ] == 0x40 && ( cm->action[ 1 ] || cm->action[ 2 ] ) ) ) )
-    {
-        return 0;
-    }
-    for( s = 0; s < SETTINGS_COMBO_KEYS; s++ )
-    {
-        uint8_t k = cm->keys[ s ];
-        if( k >= (uint8_t)SENSOR_KEYS ) continue;
-        for( p = 0; p < n; p++ )
-        {
-            if( keys_out[ p ] == k ) return 0;
-        }
-        keys_out[ n++ ] = k;
-    }
-    return ( n >= 2 ) ? 1 : 0;
-}
-
 void keys_init( void )
 {
     int i;
@@ -332,7 +292,6 @@ void keys_init( void )
     os_layer_arm = 0xFF;
     os_active = 0;
     os_consumed = 0;
-    combo_reset( );
     rest_since_ms = 0;
     rest_tracking = 0;
     cal_n = 0;
@@ -341,6 +300,7 @@ void keys_init( void )
     recovery_hits = 0;
     base_layer = 0;
     ui_layer = 0;
+    memset( axis_key_depth, 0, sizeof( axis_key_depth ) );
     last_scans = 0;
     report_pending = 0;
     nkro_pending = 0;
@@ -391,7 +351,6 @@ void keys_recalibrate( void )
     os_layer_arm = 0xFF;
     os_active = 0;
     os_consumed = 0;
-    combo_reset( );
     rest_since_ms = 0;
     rest_tracking = 0;
     cal_n = 0;
@@ -491,7 +450,15 @@ void keys_reset_state( void )
     os_active = 0;
     os_consumed = 0;
     ui_layer = base_layer;
-    combo_reset( );
+    memset( axis_key_depth, 0, sizeof( axis_key_depth ) );
+    /* injected host state must not stick after reset/profile change/suspend */
+    inj_mods = 0;
+    memset( inj_bitmap, 0, sizeof( inj_bitmap ) );
+    inj_consumer = 0;
+    inj_system = 0;
+    inj_mouse_buttons = 0;
+    inj_dx = inj_dy = inj_wheel = 0;
+    inj_mouse_dirty = 1;
 }
 
 uint8_t keys_ui_layer( void )
@@ -502,6 +469,12 @@ uint8_t keys_ui_layer( void )
 uint8_t keys_ui_base_layer( void )
 {
     return base_layer;
+}
+
+void keys_set_base_layer( uint8_t layer )
+{
+    base_layer = ( layer < 2u ) ? 0u : 2u;
+    ui_layer = base_layer;
 }
 
 int keys_calibrated( void )
@@ -534,6 +507,12 @@ uint16_t keys_get_base( int key )
 {
     if( key < 0 || key >= (int)SENSOR_KEYS ) return 0;
     return key_base[ key ];
+}
+
+uint16_t keys_axis_depth( uint8_t axis_slot )
+{
+    if( axis_slot >= (uint8_t)AXES_COUNT ) return 0;
+    return axis_key_depth[ axis_slot ];
 }
 
 /* Depth by stock keymap matrix index (used by the LED layer: LED index = matrix index). */
@@ -733,7 +712,12 @@ void keys_poll( void )
         uint32_t rnow = api_time_ms( );
         for( i = 0; i < (int)SENSOR_KEYS; i++ )
         {
-            if( key_down[ i ] || key_depth[ i ] > 160u ) { quiet = 0; break; }
+            /* check raw resting deviation, not curve-shaped depth: a lightly held key
+             * (below actuation, up to ~1.2 mm raw for the hard curve) must not be baked
+             * into the baseline after 1.5 s. */
+            int32_t dev = (int32_t)key_base[ i ] - (int32_t)sensor_val[ i ];
+            if( dev < 0 ) dev = -dev;
+            if( key_down[ i ] || dev > 32 ) { quiet = 0; break; }
         }
         if( quiet && calibrated && !cal_full_active )
         {
@@ -743,6 +727,7 @@ void keys_poll( void )
                 for( i = 0; i < (int)SENSOR_KEYS; i++ )
                 {
                     key_base[ i ] = (uint16_t)sensor_val[ i ];
+                    key_filt[ i ] = (uint16_t)sensor_val[ i ];
                 }
                 rest_since_ms = rnow;
             }
@@ -753,123 +738,11 @@ void keys_poll( void )
         }
     }
 
-    /* Combos/chords: member presses are held pending for the combo window; a completed chord
-     * captures its keys and emits the configured action, failed pending keys are released to the
-     * normal engine (or get a short tap pulse if released before the decision). */
-    {
-        uint16_t cnow = (uint16_t)api_time_ms( );
-        uint16_t hold_ms[ SENSOR_KEYS ];
-        uint8_t member[ SENSOR_KEYS ];
-        int c, s, k;
-        memset( hold_ms, 0, sizeof( hold_ms ) );
-        memset( member, 0, sizeof( member ) );
-        for( c = 0; c < SETTINGS_COMBOS; c++ )
-        {
-            uint8_t ck[ SETTINGS_COMBO_KEYS ];
-            uint16_t w;
-            if( !combo_valid( &settings_combos[ c ], ck ) ) continue;
-            w = (uint16_t)settings_combos[ c ].window * 10u;
-            for( s = 0; s < SETTINGS_COMBO_KEYS; s++ )
-            {
-                k = ck[ s ];
-                member[ k ] = 1;
-                if( w > hold_ms[ k ] ) hold_ms[ k ] = w;
-            }
-        }
-        /* release active chords once all member keys are physically up */
-        for( c = 0; c < SETTINGS_COMBOS; c++ )
-        {
-            uint8_t ck[ SETTINGS_COMBO_KEYS ];
-            int any_down = 0;
-            if( !( combo_active_mask & ( 1u << c ) ) ) continue;
-            if( !combo_valid( &settings_combos[ c ], ck ) )
-            {
-                combo_active_mask &= (uint16_t)~( 1u << c );
-                for( k = 0; k < (int)SENSOR_KEYS; k++ )
-                {
-                    if( combo_owner[ k ] == (uint8_t)c )
-                    {
-                        combo_owner[ k ] = 0xFF;
-                        combo_block[ k ] = 0;
-                    }
-                }
-                continue;
-            }
-            for( s = 0; s < SETTINGS_COMBO_KEYS; s++ )
-            {
-                k = ck[ s ];
-                if( key_down[ k ] ) { any_down = 1; break; }
-            }
-            if( !any_down )
-            {
-                combo_active_mask &= (uint16_t)~( 1u << c );
-                for( s = 0; s < SETTINGS_COMBO_KEYS; s++ )
-                {
-                    k = ck[ s ];
-                    if( combo_owner[ k ] == (uint8_t)c )
-                    {
-                        combo_owner[ k ] = 0xFF;
-                        combo_block[ k ] = 0;
-                    }
-                }
-            }
-        }
-        /* new member presses start a pending chord window */
-        for( i = 0; i < (int)SENSOR_KEYS; i++ )
-        {
-            if( member[ i ] && key_down[ i ] && !key_prev[ i ] && !combo_block[ i ] )
-            {
-                combo_block[ i ] = 1;
-                combo_owner[ i ] = 0xFF;
-                combo_t0[ i ] = cnow;
-                combo_tap_arm[ i ] = 0;
-                combo_tap_active[ i ] = 0;
-            }
-        }
-        /* detect chords: all members physically down and pending within the window */
-        for( c = 0; c < SETTINGS_COMBOS; c++ )
-        {
-            uint8_t ck[ SETTINGS_COMBO_KEYS ];
-            uint16_t w;
-            int ok = 1;
-            if( ( combo_active_mask & ( 1u << c ) ) || !combo_valid( &settings_combos[ c ], ck ) ) continue;
-            w = (uint16_t)settings_combos[ c ].window * 10u;
-            for( s = 0; s < SETTINGS_COMBO_KEYS; s++ )
-            {
-                k = ck[ s ];
-                if( !key_down[ k ] || !combo_block[ k ] || combo_owner[ k ] != 0xFFu ||
-                    (int16_t)( cnow - combo_t0[ k ] ) > (int16_t)w )
-                {
-                    ok = 0;
-                    break;
-                }
-            }
-            if( ok )
-            {
-                combo_active_mask |= (uint16_t)( 1u << c );
-                for( s = 0; s < SETTINGS_COMBO_KEYS; s++ ) combo_owner[ ck[ s ] ] = (uint8_t)c;
-            }
-        }
-        /* failed/expired pending keys return to the normal engine */
-        for( i = 0; i < (int)SENSOR_KEYS; i++ )
-        {
-            if( combo_block[ i ] && combo_owner[ i ] == 0xFFu )
-            {
-                if( !member[ i ] ||
-                    ( hold_ms[ i ] != 0u && (int16_t)( cnow - combo_t0[ i ] ) >= (int16_t)hold_ms[ i ] ) )
-                {
-                    combo_block[ i ] = 0;
-                    if( !key_down[ i ] ) combo_tap_arm[ i ] = 1;
-                }
-            }
-        }
-    }
-
-    /* held Fn layer detection (combo-blocked keys do not contribute) */
+    /* held Fn layer detection */
     fn_layer = base_layer;
     for( i = 0; i < (int)SENSOR_KEYS; i++ )
     {
-        if( !key_down[ i ] || combo_block[ i ] ) continue;
+        if( !key_down[ i ] ) continue;
         {
             int m = scan_to_key( i );
             const uint8_t *a = settings_keymap[ base_layer ][ m ];
@@ -888,7 +761,7 @@ void keys_poll( void )
         uint8_t other_press = 0, other_down = 0;
         for( i = 0; i < (int)SENSOR_KEYS; i++ )
         {
-            if( settings_adv_type[ i ] == SETTINGS_ADV_ONESHOT || combo_block[ i ] ) continue;
+            if( settings_adv_type[ i ] == SETTINGS_ADV_ONESHOT ) continue;
             if( key_down[ i ] )
             {
                 other_down = 1;
@@ -898,12 +771,6 @@ void keys_poll( void )
         for( i = 0; i < (int)SENSOR_KEYS; i++ )
         {
             if( settings_adv_type[ i ] != SETTINGS_ADV_ONESHOT ) continue;
-            if( combo_block[ i ] )
-            {
-                os_held[ i ] = 0;
-                os_tap_ok[ i ] = 0;
-                continue;
-            }
             if( key_down[ i ] && !key_prev[ i ] )
             {
                 /* pressing a one-shot key cancels a previously armed one-shot */
@@ -925,12 +792,6 @@ void keys_poll( void )
         for( i = 0; i < (int)SENSOR_KEYS; i++ )
         {
             if( settings_adv_type[ i ] != SETTINGS_ADV_ONESHOT ) continue;
-            if( combo_block[ i ] )
-            {
-                os_held[ i ] = 0;
-                os_tap_ok[ i ] = 0;
-                continue;
-            }
             if( os_held[ i ] && !key_down[ i ] )
             {
                 os_held[ i ] = 0;
@@ -974,14 +835,26 @@ void keys_poll( void )
         }
     }
     ui_layer = fn_layer;
+    /* Virtual axis sources: any key whose resolved action on the active layer is [0x80, slot, 0].
+     * Several keys mapped to the same axis sum their depths (clamped to 1600). */
+    memset( axis_key_depth, 0, sizeof( axis_key_depth ) );
+    for( i = 0; i < (int)SENSOR_KEYS; i++ )
+    {
+        const uint8_t *aa = resolve_action( ui_layer, scan_to_key( i ) );
+        if( aa[ 0 ] == 0x80u && aa[ 1 ] < (uint8_t)AXES_COUNT )
+        {
+            uint32_t sum = (uint32_t)axis_key_depth[ aa[ 1 ] ] + key_depth[ i ];
+            axis_key_depth[ aa[ 1 ] ] = (uint16_t)( sum > AXIS_DEPTH_MAX ? AXIS_DEPTH_MAX : sum );
+        }
+    }
 
-    /* SOCD / Snap Tap and RS (Rapid Strike) pair resolution on physical key states
-     * (combo-blocked keys are inactive). RS compares live Hall depth: the key pressed deeper
-     * wins; equal depths fall back to the later-pressed key. */
+    /* SOCD / Snap Tap and RS (Rapid Strike) pair resolution on physical key states.
+     * RS compares live Hall depth: the key pressed deeper wins; equal depths fall back
+     * to the later-pressed key. */
     uint8_t active[ SENSOR_KEYS ];
     for( i = 0; i < (int)SENSOR_KEYS; i++ )
     {
-        active[ i ] = ( key_down[ i ] && !combo_block[ i ] ) ? 1u : 0u;
+        active[ i ] = key_down[ i ] ? 1u : 0u;
     }
     for( i = 0; i < (int)SENSOR_KEYS; i++ )
     {
@@ -1149,15 +1022,6 @@ void keys_poll( void )
         {
             const uint8_t type = settings_adv_type[ i ];
             int m = scan_to_key( i );
-            if( combo_block[ i ] )
-            {
-                dks_mask[ i ] = 0;
-                if( type == SETTINGS_ADV_TOGGLE ) adv_toggle_on[ i ] = 0;
-                else if( type == SETTINGS_ADV_MODTAP ) mt_state[ i ] = 0;
-                else if( type == SETTINGS_ADV_AUTOSHIFT ) as_state[ i ] = 0;
-                else if( type == SETTINGS_ADV_TAPDANCE ) td_state[ i ] = 0;
-                continue;
-            }
             if( type == SETTINGS_ADV_TOGGLE )
             {
                 if( key_down[ i ] && !key_prev[ i ] ) adv_toggle_on[ i ] ^= 1u;
@@ -1406,38 +1270,6 @@ void keys_poll( void )
                         accumulate_action( resolve_action( fn_layer, m ), &mods, keys, &nkeys, all_usages, &nusages, &consumer, &system );
                     }
                 }
-            }
-        }
-    }
-
-    /* combos/chords: emit active chord actions + delayed tap pulses for flushed member keys */
-    {
-        uint16_t cnow = (uint16_t)api_time_ms( );
-        int c;
-        for( c = 0; c < SETTINGS_COMBOS; c++ )
-        {
-            if( combo_active_mask & ( 1u << c ) )
-            {
-                accumulate_action( settings_combos[ c ].action, &mods, keys, &nkeys, all_usages, &nusages, &consumer, &system );
-            }
-        }
-        for( i = 0; i < (int)SENSOR_KEYS; i++ )
-        {
-            if( combo_tap_arm[ i ] )
-            {
-                const uint8_t *a;
-                combo_tap_arm[ i ] = 0;
-                a = resolve_action( fn_layer, scan_to_key( i ) );
-                combo_tap_act[ i ][ 0 ] = a[ 0 ];
-                combo_tap_act[ i ][ 1 ] = a[ 1 ];
-                combo_tap_act[ i ][ 2 ] = a[ 2 ];
-                combo_tap_until[ i ] = (uint16_t)( cnow + 30u );
-                combo_tap_active[ i ] = 1;
-            }
-            if( combo_tap_active[ i ] )
-            {
-                if( (int16_t)( cnow - combo_tap_until[ i ] ) >= 0 ) combo_tap_active[ i ] = 0;
-                else accumulate_action( combo_tap_act[ i ], &mods, keys, &nkeys, all_usages, &nusages, &consumer, &system );
             }
         }
     }

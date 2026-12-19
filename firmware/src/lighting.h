@@ -18,7 +18,11 @@ void lighting_effect_off( void );               /* effect 5 = off */
 void lighting_brightness_step( int delta );     /* +/- 10 */
 void lighting_brightness_toggle( void );        /* 0 <-> last non-zero */
 void lighting_speed_step( int delta );          /* +/- 10 */
-void lighting_color_preset_step( int dir );     /* next/previous colour preset */
+void lighting_color_preset_step( int dir );     /* next/previous colour preset (legacy) */
+void lighting_color_step( int which, int dir ); /* 0 = primary c1, 1 = secondary c2 */
+void lighting_ack_saved( void );                /* current lighting RAM matches flash */
+void lighting_hold_saves( uint32_t ms );        /* pause deferred save (restore/OTA) */
+void lighting_flush_pending( void );            /* force-save pending change before profile switch */
 
 int  lighting_save_pending( void );
 

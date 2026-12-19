@@ -21,7 +21,7 @@
  *   0x3B GET_LEDSTATS -> [2..5]=frames u32, [6..9]=i2c errors u32
  *   0x40 GET_LIGHTING -> [2]=effect, [3]=brightness, [4]=speed, [5..7]=c1 RGB, [8..10]=c2 RGB, [11]=effects count, [12]=status flags
  *   0x41 SET_LIGHTING -> req[1]=effect, [2]=brightness, [3]=speed, [4..6]=c1, [7..9]=c2 (deferred save)
- *   0x49 SET_LIGHT_FLAGS -> req[1]=flags (bit0 Caps Lock indicator, bit1 Fn indicator, bit2 profile-switch flash; deferred save)
+ *   0x49 SET_LIGHT_FLAGS -> req[1]=flags (bit0 Caps indicator, bit1 Fn-layer shortcut overlay, bit2 profile-switch flash; deferred save)
  *   0x42 GET_LIGHT_PERKEY -> req[1]=first matrix idx, req[2]=count (<=20) -> count x RGB (3 bytes at resp[2..])
  *   0x43 SET_LIGHT_PERKEY -> req[1]=first, req[2]=count, req[3]=pad, req[4..]=count x RGB (deferred save)
  *   0x44 GET_TRIGGER -> req[1]=first scan idx, req[2]=count (<=12) -> count x {mode, rt_down, rt_up, dz_top, dz_bottom}
@@ -32,8 +32,7 @@
  *   0x4A GET_ADV2 -> req[1]=first scan idx, req[2]=count (<=3) -> count x 16 bytes
  *                    {dks_thr[4], dks_key[4][mods,usage], tap2[mods,usage], tap3[mods,usage]}
  *   0x4B SET_ADV2 -> req[1]=first, req[2]=count (<=3), req[3]=pad, req[4..]=count x 16 bytes (RAM only; 0x35 saves)
- *   0x4C GET_COMBO -> req[1]=first, req[2]=count (<=7) -> count x 8 bytes {keys[4], action[3], window10ms}
- *   0x4D SET_COMBO -> req[1]=first, req[2]=count (<=7), req[3]=pad, req[4..]=count x 8 bytes (RAM only; 0x35 saves)
+ *   0x4C/0x4D GET/SET_COMBO -> removed feature, returns status 4
  *   0x4E GET_KEY_CURVE -> req[1]=first scan idx, req[2]=count (<=20) -> count x preset id
  *   0x4F SET_KEY_CURVE -> req[1]=first, req[2]=count (<=20), req[3]=pad, req[4..]=count x preset id (0..3; RAM only; 0x35 saves)
  *   0x50 LIVE_SET -> req[1]=first matrix idx, req[2]=count (<=20), req[3..]=count x RGB; RAM live frame (~1 s timeout)
@@ -575,43 +574,10 @@ void proto_poll( void )
             }
             break;
         }
-        case 0x4C:                                  /* GET_COMBO: chord table chunk */
+        case 0x4C:                                  /* GET_COMBO: removed feature */
+        case 0x4D:                                  /* SET_COMBO: removed feature */
         {
-            uint8_t first = req[ 1 ];
-            uint8_t count = req[ 2 ];
-            uint8_t i;
-            if( first >= (uint8_t)SETTINGS_COMBOS ) { resp[ 1 ] = 4; break; }
-            if( count > 7u ) count = 7u;
-            if( (uint16_t)first + count > SETTINGS_COMBOS ) count = (uint8_t)( SETTINGS_COMBOS - first );
-            for( i = 0; i < count; i++ )
-            {
-                memcpy( resp + 2 + 8u * i, &settings_combos[ first + i ], 8u );
-            }
-            break;
-        }
-        case 0x4D:                                  /* SET_COMBO: chord table chunk */
-        {
-            uint8_t first = req[ 1 ];
-            uint8_t count = req[ 2 ];
-            uint8_t i, s;
-            if( first >= (uint8_t)SETTINGS_COMBOS ) { resp[ 1 ] = 4; break; }
-            if( count < 1u || count > 7u ) { resp[ 1 ] = 4; break; }
-            if( (uint16_t)first + count > SETTINGS_COMBOS ) { resp[ 1 ] = 4; break; }
-            for( i = 0; i < count; i++ )
-            {
-                const uint8_t *p = req + 4 + 8u * i;
-                for( s = 0; s < SETTINGS_COMBO_KEYS; s++ )
-                {
-                    if( p[ s ] >= (uint8_t)SETTINGS_KEYS && p[ s ] != 0xFFu ) { resp[ 1 ] = 4; break; }
-                }
-                if( p[ 7 ] > SETTINGS_COMBO_WINDOW_MAX ) { resp[ 1 ] = 4; break; }
-                if( resp[ 1 ] != 0 ) break;
-            }
-            if( resp[ 1 ] != 0 ) break;
-            for( i = 0; i < count; i++ )
-            {
-                memcpy( &settings_combos[ first + i ], req + 4 + 8u * i, 8u );
-            }
+            resp[ 1 ] = 4;
             break;
         }
         case 0x4E:                                  /* GET_KEY_CURVE: [first,count] -> count x preset id */
@@ -848,6 +814,7 @@ void proto_poll( void )
                             ( (uint32_t)req[ 3 ] << 16 ) | ( (uint32_t)req[ 4 ] << 24 );
             uint16_t off = (uint16_t)req[ 5 ] | ( (uint16_t)req[ 6 ] << 8 );
             uint8_t len = req[ 7 ];
+            lighting_hold_saves( 5000u );   /* restore/OTA write sequence: pause deferred save */
             if( len < 1u || len > PROTO_FLASH_MAX_DATA || off >= PROTO_FLASH_PAGE ||
                 (uint32_t)off + len > PROTO_FLASH_PAGE ||
                 ( addr & ( PROTO_FLASH_PAGE - 1u ) ) != 0u ||
@@ -1028,7 +995,9 @@ void proto_poll( void )
         case 0x36:                                  /* RESET_SETTINGS: stock defaults + save */
         {
             settings_defaults( );
+            keys_set_base_layer( 0u );
             keys_reset_state( );
+            lighting_invalidate( );
             if( settings_save( ) != 0 ) resp[ 1 ] = 3;
             break;
         }

@@ -55,7 +55,7 @@ typedef struct
     uint8_t color1[ 3 ];
     uint8_t color2[ 3 ];
     int effects_count;
-    int flags;             /* bit0 Caps Lock indicator, bit1 Fn key indicator */
+    int flags;             /* bit0 Caps, bit1 Fn, bit2 profile flash (0..7) */
 } lighting_cfg_t;
 int proto_get_lighting( const profile_t *pf, lighting_cfg_t *out );
 int proto_set_lighting( const profile_t *pf, const lighting_cfg_t *cfg );
@@ -79,9 +79,6 @@ int proto_set_adv_chunk( const profile_t *pf, int first, const uint8_t *recs7, i
  * {dks_thr[4], dks_key[4][mods,usage], tap2[mods,usage], tap3[mods,usage]} */
 int proto_get_adv2( const profile_t *pf, uint8_t *out80x16 );
 int proto_set_adv2_chunk( const profile_t *pf, int first, const uint8_t *recs16, int count );
-/* Combo/chord table: 16 records x 8 bytes {keys[4] (0..79 or 0xFF), action[3], window10ms} */
-int proto_get_combos( const profile_t *pf, uint8_t *out16x8 );
-int proto_set_combo_chunk( const profile_t *pf, int first, const uint8_t *recs8, int count );
 /* Per-key depth curve presets: 80 bytes (0 linear, 1 soft, 2 hard, 3 S-curve), chunks of 20 */
 int proto_get_key_curves( const profile_t *pf, uint8_t *out80 );
 int proto_set_key_curve_chunk( const profile_t *pf, int first, const uint8_t *curves, int count );

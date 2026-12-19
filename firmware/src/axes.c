@@ -43,6 +43,7 @@ static int32_t axis_rem[ AXES_COUNT ];
 static int8_t gamepad_pending[ 4 ];
 static int8_t gamepad_sent[ 4 ];
 static uint8_t gamepad_dirty;
+static uint8_t gamepad_resync;
 static uint32_t axes_last_ms;
 
 static uint32_t axes_crc32( const uint8_t *p, uint32_t len )
@@ -110,7 +111,7 @@ static int axes_cfg_valid( const axis_cfg_t *c )
     if( c->curve > 3u ) return 0;
     if( c->invert > 1u ) return 0;
     if( c->max_output < 1u || c->max_output > 127u ) return 0;
-    if( c->enabled && ( c->source >= 80u || c->range <= c->deadzone ) ) return 0;
+    if( c->enabled && c->range <= c->deadzone ) return 0;
     return 1;
 }
 
@@ -129,7 +130,6 @@ static int axes_blob_valid( const axes_blob_t *b )
 
 void axes_init( void )
 {
-    uint8_t i;
     memcpy( &axes_blob, (const void *)BOARD_AXES_FLASH_ADDR, sizeof( axes_blob ) );
     if( axes_blob_valid( &axes_blob ) )
     {
@@ -143,6 +143,7 @@ void axes_init( void )
     memset( gamepad_pending, 0, sizeof( gamepad_pending ) );
     memset( gamepad_sent, 0, sizeof( gamepad_sent ) );
     gamepad_dirty = 0;
+    gamepad_resync = 0;
     axes_last_ms = api_time_ms( );
 }
 
@@ -157,7 +158,7 @@ int axes_set_config( uint8_t index, const axis_cfg_t *cfg )
 {
     if( index >= (uint8_t)AXES_COUNT || !axes_cfg_valid( cfg ) ) return -1;
     axes_cfg[ index ] = *cfg;
-    if( !cfg->enabled || cfg->source >= 80u ) axis_rem[ index ] = 0;
+    axis_rem[ index ] = 0;          /* discard fractional remainder on any config change */
     return 0;
 }
 
@@ -205,6 +206,7 @@ static void axes_send_gamepad( void )
     {
         memcpy( gamepad_sent, gamepad_pending, sizeof( gamepad_sent ) );
         gamepad_dirty = 0;
+        gamepad_resync = 0;
     }
 }
 
@@ -222,6 +224,7 @@ void axes_tick( uint32_t now_ms )
         gamepad_dirty = 0;
         memset( gamepad_pending, 0, sizeof( gamepad_pending ) );
         memset( gamepad_sent, 0, sizeof( gamepad_sent ) );
+        gamepad_resync = 1;             /* force one fresh report (also zero) on resume */
         return;
     }
 
@@ -241,12 +244,16 @@ void axes_tick( uint32_t now_ms )
         const axis_cfg_t *c = &axes_cfg[ i ];
         uint32_t level;
         int sign;
-        if( !c->enabled || c->source >= 80u || c->source == AXIS_SRC_NONE )
+        if( !c->enabled )
         {
             axis_rem[ i ] = 0;
             continue;
         }
-        level = axes_level( c, keys_get_depth( (int)c->source ) );
+        {
+            uint16_t sd = ( c->source == AXIS_SRC_NONE ) ? keys_axis_depth( i )
+                                                        : keys_get_depth( (int)c->source );
+            level = axes_level( c, sd );
+        }
         sign = c->invert ? -1 : 1;
         if( c->target <= AXIS_TARGET_MOUSE_WHEEL )
         {
@@ -279,6 +286,7 @@ void axes_tick( uint32_t now_ms )
             gamepad_pending[ t ] = s;
             if( s != gamepad_sent[ t ] ) gamepad_dirty = 1;
         }
+        if( gamepad_resync ) gamepad_dirty = 1;
     }
     axes_send_gamepad( );
 }

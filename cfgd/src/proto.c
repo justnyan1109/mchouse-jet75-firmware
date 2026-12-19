@@ -460,13 +460,13 @@ int proto_get_lighting( const profile_t *pf, lighting_cfg_t *out )
     out->color1[ 0 ] = resp[ 5 ]; out->color1[ 1 ] = resp[ 6 ]; out->color1[ 2 ] = resp[ 7 ];
     out->color2[ 0 ] = resp[ 8 ]; out->color2[ 1 ] = resp[ 9 ]; out->color2[ 2 ] = resp[ 10 ];
     out->effects_count = resp[ 11 ];
-    out->flags = resp[ 12 ] & 0x03;
+    out->flags = resp[ 12 ] & 0x07;
     return 0;
 }
 
 int proto_set_light_flags( const profile_t *pf, int flags )
 {
-    if( flags < 0 || flags > 3 ) return -4;
+    if( flags < 0 || flags > 7 ) return -4;
     uint8_t args[ 1 ];
     args[ 0 ] = (uint8_t)flags;
     uint8_t resp[ 512 ];
@@ -629,40 +629,6 @@ int proto_set_adv2_chunk( const profile_t *pf, int first, const uint8_t *recs16,
     memcpy( args + 3, recs16, (size_t)count * 16 );
     uint8_t resp[ 512 ];
     int rc = proto_xfer( pf, pf->cmd_set_adv2, args, 3 + count * 16, resp, pf->report_size );
-    if( rc != 0 ) return rc;
-    return resp[ 1 ] == 0 ? 0 : -5;
-}
-
-int proto_get_combos( const profile_t *pf, uint8_t *out16x8 )
-{
-    int pos = 0;
-    while( pos < 16 )
-    {
-        int n = 16 - pos;
-        if( n > 7 ) n = 7;
-        uint8_t args[ 2 ];
-        args[ 0 ] = (uint8_t)pos;
-        args[ 1 ] = (uint8_t)n;
-        uint8_t resp[ 512 ];
-        int rc = proto_xfer( pf, pf->cmd_get_combo, args, 2, resp, pf->report_size );
-        if( rc != 0 ) return rc;
-        if( resp[ 1 ] != 0 ) return -5;
-        memcpy( out16x8 + pos * 8, resp + 2, (size_t)n * 8 );
-        pos += n;
-    }
-    return 0;
-}
-
-int proto_set_combo_chunk( const profile_t *pf, int first, const uint8_t *recs8, int count )
-{
-    if( first < 0 || count < 1 || count > 7 || first + count > 16 ) return -4;
-    uint8_t args[ 64 ];
-    args[ 0 ] = (uint8_t)first;
-    args[ 1 ] = (uint8_t)count;
-    args[ 2 ] = 0;
-    memcpy( args + 3, recs8, (size_t)count * 8 );
-    uint8_t resp[ 512 ];
-    int rc = proto_xfer( pf, pf->cmd_set_combo, args, 3 + count * 8, resp, pf->report_size );
     if( rc != 0 ) return rc;
     return resp[ 1 ] == 0 ? 0 : -5;
 }

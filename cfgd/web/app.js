@@ -175,7 +175,6 @@
     scripts: [], scParams: [], scCurrent: '', scriptsTimer: null, scRunning: false,
     profiles: null,
     axes: [],
-    combos: [], comboSlot: 0, comboEdit: null,
     kmacRecording: false, kmacRecLast: 0, kmacRecMod: 0, kmacRecMap: {},
     kmac: null, kmacSlot: 0, kmacSlots: [], kmacCaps: { slots: 8, max_steps: 32, name_len: 16 },
     selKey: -1, selLayer: 0, selMapKey: -1,
@@ -298,16 +297,14 @@
     axes: '<path d="M4 6h8M16 6h4M4 12h3M11 12h9M4 18h10M18 18h2"/><circle cx="14" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="16" cy="18" r="2"/>',
     keymap: '<path d="M12 3l9 4.5-9 4.5-9-4.5L12 3z"/><path d="M3 12l9 4.5 9-4.5"/><path d="M3 16.5L12 21l9-4.5"/>',
     profiles: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16M3 10h6M3 14h6"/>',
-    combos: '<path d="M8 8h8v8H8z"/><path d="M8 8V6a2 2 0 10-2 2h2M16 8V6a2 2 0 112 2h-2M8 16v2a2 2 0 11-2-2h2M16 16v2a2 2 0 102-2h-2"/>',
     macros: '<rect x="3" y="5" width="18" height="14" rx="2.6"/><path d="M7 10l3 2-3 2M12 14h5"/>',
     lighting: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M4.93 4.93l1.77 1.77M17.3 17.3l1.77 1.77M2 12h2.5M19.5 12H22M4.93 19.07L6.7 17.3M17.3 6.7l1.77-1.77"/>',
     scripts: '<path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/>',
-    console: '<path d="M4 17l6-5-6-5M12 19h8"/>',
     default: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.5 2.5"/>',
   };
   function setupPages(profile) {
     const pages = (profile.ui && Array.isArray(profile.ui.pages) && profile.ui.pages.length) ? profile.ui.pages : ['overview', 'console'];
-    const titles = { overview: 'Обзор', keys: 'Клавиши', axes: 'Оси', keymap: 'Раскладка', profiles: 'Профили', combos: 'Комбо', macros: 'Макросы', lighting: 'Подсветка', scripts: 'Lua-скрипты', console: 'Консоль' };
+    const titles = { overview: 'Обзор', keys: 'Клавиши', axes: 'Оси', keymap: 'Раскладка', profiles: 'Профили', macros: 'Макросы', lighting: 'Подсветка', scripts: 'Скрипты' };
     const tabs = $('tabs'); tabs.innerHTML = '';
     let first = null;
     pages.forEach((id) => {
@@ -334,7 +331,7 @@
   function selectPage(id) {
     app.activePage = id;
     if (history.replaceState) history.replaceState(null, '', '#' + id);
-    document.body.classList.toggle('wide-layout', id === 'keys' || id === 'keymap' || id === 'combos' || id === 'macros' || id === 'lighting');
+    document.body.classList.toggle('wide-layout', id === 'keys' || id === 'keymap' || id === 'macros' || id === 'lighting');
     document.querySelectorAll('.page').forEach((p) => { p.hidden = p.id !== 'page-' + id; });
     document.querySelectorAll('#tabs button').forEach((b) => {
       const on = b.dataset.page === id;
@@ -346,7 +343,6 @@
     if (id === 'axes') { loadAxesPage(); startKeysPolling(); }
     if (id === 'keymap') { loadKeymapPage(); startKeysPolling(); }
     if (id === 'profiles') { loadProfilesPage(); }
-    if (id === 'combos') { loadCombosPage(); }
     if (id === 'macros') { loadMacrosPage(); }
     if (id === 'lighting') { loadLightingPage(); startKeysPolling(); }
     if (id === 'scripts') { loadScriptsPage(); }
@@ -1253,7 +1249,7 @@
       const r = await post('/api/profile/switch', { slot });
       if (!r || !r.ok) { toast('Ошибка: ' + ((r && r.error) || 'нет связи'), true); return; }
       app.keymap = {}; app.keycfg = []; app.lt = null; app.ltColors = []; app.ltSelKey = -1;
-      app.combos = []; app.kmacSlots = [];
+      app.kmacSlots = [];
       app.editor = { type: 0x10, mods: 0, usage: 0, media: 0xCD, fnLayer: 1, macroSlot: 0, macroMode: 0, profileSlot: 0 };
       toast('Активен профиль ' + slot);
       await loadProfilesPage();
@@ -1338,183 +1334,6 @@
       await loadProfilesPage();
       if ($('ota-info')) $('ota-info').textContent = `Готово · ${r.bytes} Б · CRC ${r.crc32.toString(16)}`;
     }, 3500);
-  }
-
-  /* ---------- keyboard combos / chords page ---------- */
-  function comboKeyLabel(i) {
-    return layoutLabel(i) || ('#' + i);
-  }
-  function setupCombosUi() {
-    fillKeUsageSelect($('cmb-usage'));
-    const mb = $('cmb-mods');
-    if (mb && !mb.children.length) {
-      MODBITS.forEach(([bit, name]) => {
-        const l = document.createElement('label');
-        const cb = document.createElement('input'); cb.type = 'checkbox'; cb.value = bit; cb.id = 'cmb-mod-' + bit;
-        l.appendChild(cb); l.appendChild(document.createTextNode(' ' + name));
-        mb.appendChild(l);
-      });
-    }
-    const ms = $('cmb-media');
-    if (ms && !ms.options.length) {
-      MEDIA_GROUPS.forEach(([group, items]) => {
-        const og = document.createElement('optgroup'); og.label = group;
-        items.forEach(([code, name]) => {
-          const o = document.createElement('option'); o.value = String(code); o.textContent = `${name} — ${hex4(code)}`;
-          og.appendChild(o);
-        });
-        ms.appendChild(og);
-      });
-    }
-  }
-  function comboSlotLabel(idx) {
-    const c = app.combos[idx];
-    if (!c) return 'Комбо ' + idx + ' — пусто';
-    const keys = (c.keys || []).filter((k) => k >= 0 && k < 80);
-    if (!(c.window_ms > 0) || keys.length < 2) return 'Комбо ' + idx + ' — пусто';
-    return `Комбо ${idx} — ${keys.map(comboKeyLabel).join('+')} → ${actionLabel(c.action || [0x10, 0, 0])} (${c.window_ms} мс)`;
-  }
-  function fillComboSlotSelect(selected) {
-    const sel = $('cmb-slot'); if (!sel) return;
-    sel.innerHTML = '';
-    for (let i = 0; i < 16; i++) {
-      const o = document.createElement('option'); o.value = String(i); o.textContent = comboSlotLabel(i);
-      sel.appendChild(o);
-    }
-    sel.value = String(Math.max(0, Math.min(15, Number(selected) || 0)));
-  }
-  function comboActionFromUi() {
-    const t = $('cmb-act-type').value;
-    if (t === '30') {
-      const u = Number($('cmb-media').value) || 0xCD;
-      return [0x30, u & 0xFF, (u >> 8) & 0xFF];
-    }
-    if (t === '40') {
-      const u = Number($('cmb-system').value) || 0x81;
-      return [0x40, u & 0xFF, (u >> 8) & 0xFF];
-    }
-    let mods = 0;
-    MODBITS.forEach(([bit]) => { const cb = $('cmb-mod-' + bit); if (cb && cb.checked) mods |= bit; });
-    return [0x10, mods, Math.max(0, Math.min(127, Number($('cmb-usage').value) || 0))];
-  }
-  function comboActionNonEmpty(a) {
-    return !!a && [0x30, 0x40, 0x10].includes(a[0]) && ((a[1] | a[2]) !== 0);
-  }
-  function updateComboPreview() {
-    const a = comboActionFromUi();
-    const keys = (app.comboEdit && app.comboEdit.keys) || [];
-    const w = Number($('cmb-window').value) || 0;
-    const desc = comboActionNonEmpty(a) ? actionLabel(a) : 'действие не выбрано';
-    $('cmb-preview').textContent = `${keys.length} клав. → ${desc}` + (w > 0 ? ` · окно ${w} мс` : ' · выключено');
-  }
-  function updateComboActionUi() {
-    const t = $('cmb-act-type').value;
-    $('cmb-kbd-box').hidden = t !== '10';
-    $('cmb-media-box').hidden = t !== '30';
-    $('cmb-sys-box').hidden = t !== '40';
-    updateComboPreview();
-  }
-  function updateComboMembersInfo() {
-    const keys = (app.comboEdit && app.comboEdit.keys) || [];
-    const el = $('cmb-members');
-    if (!el) return;
-    if (!keys.length) el.textContent = 'Кликните по клавишам на раскладке ниже, чтобы выбрать участников (2–4).';
-    else el.textContent = `Выбрано (${keys.length}/4): ` + keys.map((k) => `${comboKeyLabel(k)} (#${k})`).join(', ');
-  }
-  function renderComboGrid() {
-    const keys = (app.comboEdit && app.comboEdit.keys) || [];
-    buildKbLayout($('cmb-grid'), 'cmbcard-', (i, label) => {
-      const pos = keys.indexOf(i);
-      return `<span class="kname">${label}</span><span class="ksub">${pos >= 0 ? ('✓ #' + (pos + 1)) : ''}</span>`;
-    }, toggleComboKey);
-    keys.forEach((k) => { const el = $('cmbcard-' + k); if (el) el.classList.add('selected'); });
-  }
-  function toggleComboKey(i) {
-    if (!app.comboEdit) return;
-    const keys = app.comboEdit.keys;
-    const pos = keys.indexOf(i);
-    if (pos >= 0) keys.splice(pos, 1);
-    else {
-      if (keys.length >= 4) { toast('В комбо можно выбрать до 4 клавиш', true); return; }
-      keys.push(i);
-      keys.sort((a, b) => a - b);
-    }
-    renderComboGrid();
-    updateComboMembersInfo();
-    updateComboPreview();
-  }
-  function fillComboEditor(idx) {
-    const c = app.combos[idx] || { index: idx, keys: [], action: [0x10, 0, 0], window_ms: 0 };
-    app.comboSlot = idx;
-    app.comboEdit = { index: idx, keys: (c.keys || []).filter((k) => k >= 0 && k < 80).slice(0, 4),
-                      action: (c.action || [0x10, 0, 0]).slice(0, 3), window_ms: c.window_ms || 0 };
-    $('cmb-window').value = String(app.comboEdit.window_ms);
-    const act = app.comboEdit.action;
-    const t = act[0] === 0x30 ? '30' : (act[0] === 0x40 ? '40' : '10');
-    $('cmb-act-type').value = t;
-    if (t === '10') {
-      MODBITS.forEach(([bit]) => { const cb = $('cmb-mod-' + bit); if (cb) cb.checked = !!(act[1] & bit); });
-      const us = $('cmb-usage'); if (us) us.value = String(act[2] || 0);
-    } else if (t === '30') {
-      const ms = $('cmb-media');
-      const code = (act[1] | (act[2] << 8)) || 0xCD;
-      if (ms) {
-        if (!Array.from(ms.options).some((o) => Number(o.value) === code)) {
-          const o = document.createElement('option'); o.value = String(code); o.textContent = `Другое: ${hex4(code)}`;
-          ms.appendChild(o);
-        }
-        ms.value = String(code);
-      }
-    } else {
-      const sy = $('cmb-system');
-      const code = (act[1] | (act[2] << 8)) || 0x81;
-      if (sy) sy.value = String(code);
-    }
-    fillComboSlotSelect(idx);
-    renderComboGrid();
-    updateComboMembersInfo();
-    updateComboActionUi();
-  }
-  async function loadCombosPage() {
-    setupCombosUi();
-    $('cmb-status').textContent = 'Чтение комбо из клавиатуры…';
-    const r = await api('/api/combos');
-    if (!r || !r.ok) {
-      const msg = (r && r.error) || 'нет связи';
-      $('cmb-status').textContent = 'Клавиатура недоступна: ' + msg;
-      return false;
-    }
-    app.combos = (r.combos || []).slice(0, 16);
-    while (app.combos.length < 16) app.combos.push({ index: app.combos.length, keys: [], action: [0x10, 0, 0], window_ms: 0 });
-    app.comboSlot = Math.max(0, Math.min(15, app.comboSlot || 0));
-    fillComboEditor(app.comboSlot);
-    const enabled = app.combos.filter((c) => c.window_ms > 0 && (c.keys || []).length >= 2).length;
-    $('cmb-status').textContent = `Включено комбо: ${enabled} из 16 · окно 10–250 мс, участники 2–4 клавиши`;
-    return true;
-  }
-  function clearComboEditor() {
-    if (!app.comboEdit) return;
-    const idx = app.comboEdit.index;
-    app.combos[idx] = { index: idx, keys: [], action: [0x10, 0, 0], window_ms: 0 };
-    fillComboEditor(idx);
-    toast('Поля очищены — нажмите «Сохранить», чтобы записать выключенное комбо');
-  }
-  async function saveCombo() {
-    if (!app.comboEdit) return;
-    const idx = app.comboEdit.index;
-    const keys = app.comboEdit.keys.slice().sort((a, b) => a - b);
-    const action = comboActionFromUi();
-    let wms = Math.round((Number($('cmb-window').value) || 0) / 10) * 10;
-    wms = Math.max(0, Math.min(250, wms));
-    if (wms > 0) {
-      if (keys.length < 2) { toast('Для включённого комбо выберите 2–4 клавиши', true); return; }
-      if (!comboActionNonEmpty(action)) { toast('Выберите действие комбо (клавишу, медиа или систему)', true); return; }
-    }
-    const r = await post('/api/combo', { index: idx, keys, action, window_ms: wms });
-    if (!r || !r.ok) { toast('Ошибка сохранения комбо: ' + ((r && r.error) || 'нет связи'), true); return; }
-    app.comboSlot = idx;
-    await loadCombosPage();
-    toast('Комбо ' + idx + ' сохранено в клавиатуру');
   }
 
   /* ---------- keyboard macros page ---------- */
@@ -2373,27 +2192,12 @@
     setTimeout(refreshStatus, 1500);
   }
 
-  /* ---------- raw console ---------- */
-  function rawLog(line) {
-    const el = $('raw-log'); el.textContent += (el.textContent ? '\n' : '') + line; el.scrollTop = el.scrollHeight;
-  }
-  async function sendRaw(cmdStr, dataStr) {
-    const cmdNum = parseAddr(cmdStr);
-    if (cmdNum === null || cmdNum > 255) { toast('cmd должен быть 0..255', true); return; }
-    const bytes = dataStr ? hexToBytes(dataStr) : [];
-    if (bytes === null) { toast('data: некорректный hex', true); return; }
-    rawLog(`> cmd=${cmdNum} data=${bytesToHex(bytes) || '(нет)'}`);
-    const r = await post('/api/raw', { cmd: cmdNum, data: bytesToHex(bytes) });
-    if (r.ok) rawLog(`< ${r.reply}`); else { rawLog(`! ${r.error}`); toast('Ошибка: ' + r.error, true); }
-  }
-
   /* ---------- init / bindings ---------- */
   function setupProfileUi(profile) {
     $('profile-name').textContent = profile.name || profile.id || 'устройство';
     $('profile-desc').textContent = profile.description || '';
     document.title = 'cfgd — ' + (profile.name || profile.id || '');
     $('api-base').textContent = location.origin;
-    const cmds = (profile.protocol && profile.protocol.commands) || {};
     const examples = [
       `GET  ${location.origin}/api/status`,
       `GET  ${location.origin}/api/keys/state`,
@@ -2405,7 +2209,9 @@
       `POST ${location.origin}/api/lighting      {"effect":1,"brightness":80,"speed":50,"color2":[0,220,255]}`,
       `POST ${location.origin}/api/lighting/perkey {"index":0,"color":[255,0,0]}`,
       `POST ${location.origin}/api/keys/calibrate`,
-      `POST ${location.origin}/api/raw           {"cmd":${cmds.get_info ?? 1},"data":""}`,
+      `GET  ${location.origin}/api/profiles`,
+      `GET  ${location.origin}/api/macros`,
+      `POST ${location.origin}/api/scripts/run     {"name":"rainbow_wave","params":{}}`,
       `POST ${location.origin}/api/reboot`,
       `POST ${location.origin}/api/enter_boot`,
       ``,
@@ -2420,17 +2226,6 @@
       const b = document.createElement('button'); b.className = 'small'; b.textContent = p.label || (p.addr + ' / ' + p.len);
       b.addEventListener('click', () => { $('mem-addr').value = p.addr; $('mem-len').value = p.len; doRead(); });
       box.appendChild(b);
-    });
-    const rbox = $('raw-presets'); rbox.innerHTML = '';
-    Object.keys(cmds).forEach((name) => {
-      const b = document.createElement('button'); b.className = 'small';
-      b.textContent = `${name} (0x${Number(cmds[name]).toString(16)})`;
-      b.addEventListener('click', () => {
-        $('raw-cmd').value = '0x' + Number(cmds[name]).toString(16);
-        if (name === 'enter_boot' || name === 'reboot') { if (!confirm('Команда ' + name + ' перезагрузит устройство. Продолжить?')) return; }
-        sendRaw($('raw-cmd').value, $('raw-data').value);
-      });
-      rbox.appendChild(b);
     });
   }
 
@@ -2647,10 +2442,7 @@
     $('btn-read').addEventListener('click', doRead);
     $('btn-reboot').addEventListener('click', doReboot);
     $('btn-enterboot').addEventListener('click', doEnterBoot);
-    $('btn-raw').addEventListener('click', () => sendRaw($('raw-cmd').value, $('raw-data').value));
-    $('btn-raw-clear').addEventListener('click', () => { $('raw-log').textContent = ''; });
     $('mem-addr').addEventListener('keydown', (e) => { if (e.key === 'Enter') doRead(); });
-    $('raw-data').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendRaw($('raw-cmd').value, $('raw-data').value); });
 
     /* lighting page */
     $('lt-effect').addEventListener('change', () => {
@@ -2833,24 +2625,6 @@
     $('kmac-steps').addEventListener('change', onKmacStepsChange);
     $('kmac-steps').addEventListener('input', onKmacStepsInput);
 
-    /* keyboard combos page */
-    setupCombosUi();
-    $('cmb-slot').addEventListener('change', () => fillComboEditor(Number($('cmb-slot').value)));
-    $('cmb-refresh').addEventListener('click', async () => {
-      const ok = await loadCombosPage();
-      if (ok) toast('Комбо перечитаны из клавиатуры');
-    });
-    $('cmb-clear').addEventListener('click', clearComboEditor);
-    $('cmb-save').addEventListener('click', saveCombo);
-    $('cmb-window').addEventListener('input', () => {
-      if (app.comboEdit) app.comboEdit.window_ms = Number($('cmb-window').value) || 0;
-      updateComboPreview();
-    });
-    $('cmb-act-type').addEventListener('change', updateComboActionUi);
-    $('cmb-usage').addEventListener('change', updateComboPreview);
-    $('cmb-media').addEventListener('change', updateComboPreview);
-    $('cmb-system').addEventListener('change', updateComboPreview);
-    MODBITS.forEach(([bit]) => { const cb = $('cmb-mod-' + bit); if (cb) cb.addEventListener('change', updateComboPreview); });
   }
 
   async function init() {

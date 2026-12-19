@@ -8,6 +8,7 @@
 #include "api/api_flash.h"
 #include "settings.h"
 #include "profiles.h"
+#include "lighting.h"
 
 typedef struct
 {
@@ -220,7 +221,7 @@ typedef struct
 } __attribute__((packed)) settings_blob_v2_t;
 
 #define SETTINGS_MAGIC   0x5335374Au             /* "J75S" (LE bytes 'J','7','5','S') */
-#define SETTINGS_VERSION 8u
+#define SETTINGS_VERSION 9u
 
 #include "keys_map.inc"
 #include "leds.h"
@@ -312,7 +313,7 @@ void settings_defaults( void )
     settings_light_speed = 50;
     settings_light_c1[ 0 ] = 14; settings_light_c1[ 1 ] = 12; settings_light_c1[ 2 ] = 40;
     settings_light_c2[ 0 ] = 0;  settings_light_c2[ 1 ] = 220; settings_light_c2[ 2 ] = 255;
-    settings_light_flags = 0;
+    settings_light_flags = SETTINGS_LIGHT_FLAG_FN;   /* show Fn-layer shortcuts by default */
     for( i = 0; i < (int)SETTINGS_KEYS; i++ )
     {
         /* pleasant static default: left violet -> right cyan gradient by physical X */
@@ -408,6 +409,13 @@ static void settings_apply_common_v7( const settings_blob_v7_t *b )
     memcpy( settings_combos, b->combos, sizeof( settings_combos ) );
     for( i = 0; i < (int)SETTINGS_KEYS; i++ )
     {
+        if( settings_range[ i ] < 200u ) settings_range[ i ] = 200u;
+        else if( settings_range[ i ] > 4000u ) settings_range[ i ] = 4000u;
+        if( settings_act[ i ] < 20u ) settings_act[ i ] = 20u;
+        else if( settings_act[ i ] > 1600u ) settings_act[ i ] = 1600u;
+        if( settings_rel[ i ] > settings_act[ i ] ) settings_rel[ i ] = settings_act[ i ];
+        if( settings_rt_down[ i ] < 1u ) settings_rt_down[ i ] = 1u;
+        if( settings_rt_up[ i ] < 1u ) settings_rt_up[ i ] = 1u;
         if( settings_key_mode[ i ] > 2u ) settings_key_mode[ i ] = 0;
         if( settings_adv_type[ i ] >= SETTINGS_ADV_COUNT ) settings_adv_type[ i ] = 0;
         if( settings_adv_partner[ i ] >= SETTINGS_KEYS ) settings_adv_partner[ i ] = 0xFF;
@@ -459,6 +467,93 @@ static int settings_apply_v8( const uint8_t *buf )
     return 1;
 }
 
+/* Legacy stock Fn-layer assignments (old v8 default) for non-destructive v8->v9 migration:
+ * entries whose current keymap still equals these old stock actions are replaced with the new
+ * default Fn layer; customised assignments are preserved. */
+typedef struct { uint8_t m, a, b, c; } legacy_fn_t;
+static const legacy_fn_t legacy_fn_actions[ ] = {
+    { 6, 0xF0, 0xA0, 0x00 }, { 9, 0x10, 0x00, 0x49 }, { 10, 0xF0, 0x32, 0x00 },
+    { 11, 0xF0, 0x2F, 0x00 }, { 12, 0xF0, 0x36, 0x00 }, { 13, 0xF0, 0x04, 0x00 },
+    { 16, 0xF0, 0x16, 0x00 }, { 19, 0x10, 0x00, 0x4D }, { 20, 0xF0, 0x15, 0x00 },
+    { 23, 0xF0, 0x05, 0x00 }, { 26, 0xF0, 0x18, 0x00 }, { 35, 0x30, 0xB6, 0x00 },
+    { 36, 0xF0, 0x1A, 0x00 }, { 45, 0x30, 0xCD, 0x00 }, { 49, 0x30, 0xE9, 0x00 },
+    { 50, 0xF0, 0x08, 0x00 }, { 59, 0x30, 0xEA, 0x00 }, { 61, 0xF0, 0x33, 0x00 },
+    { 62, 0xF0, 0x3E, 0x00 }, { 65, 0x30, 0x70, 0x00 }, { 69, 0x30, 0xB5, 0x00 },
+    { 75, 0x30, 0x6F, 0x00 }, { 79, 0x30, 0xE2, 0x00 },
+};
+#define LEGACY_FN_COUNT ( (int)( sizeof( legacy_fn_actions ) / sizeof( legacy_fn_actions[ 0 ] ) ) )
+
+static void settings_upgrade_fn_defaults( void )
+{
+    static const uint8_t layers[ 2 ] = { 1, 3 };
+    int li, m, k;
+    for( li = 0; li < 2; li++ )
+    {
+        uint8_t l = layers[ li ];
+        for( m = 0; m < (int)SETTINGS_KEYS; m++ )
+        {
+            uint8_t *cur = settings_keymap[ l ][ m ];
+            int stock = 0;
+            if( m == 37 )
+            {
+                uint8_t oldv = ( l == 3u ) ? 3u : 1u;
+                if( cur[ 0 ] == 0xF0u && cur[ 1 ] == 0xFFu && cur[ 2 ] == oldv ) stock = 1;
+            }
+            else if( m == 76 )
+            {
+                if( l == 1u && cur[ 0 ] == 0xF0u && cur[ 1 ] == 0x02u && cur[ 2 ] == 0u ) stock = 1;
+                else if( l == 3u ) stock = 1;      /* was transparent on old Mac Fn layer */
+            }
+            else
+            {
+                for( k = 0; k < LEGACY_FN_COUNT; k++ )
+                {
+                    if( legacy_fn_actions[ k ].m == (uint8_t)m )
+                    {
+                        if( cur[ 0 ] == legacy_fn_actions[ k ].a &&
+                            cur[ 1 ] == legacy_fn_actions[ k ].b &&
+                            cur[ 2 ] == legacy_fn_actions[ k ].c )
+                        {
+                            stock = 1;
+                        }
+                        break;
+                    }
+                }
+                if( !stock && cur[ 0 ] == 0x10u && cur[ 1 ] == 0u && cur[ 2 ] == 0u ) stock = 1;
+            }
+            if( stock )
+            {
+                cur[ 0 ] = default_keymap[ l ][ m ][ 0 ];
+                cur[ 1 ] = default_keymap[ l ][ m ][ 1 ];
+                cur[ 2 ] = default_keymap[ l ][ m ][ 2 ];
+            }
+        }
+    }
+}
+
+/* v8 blobs have the same layout as v9 (4092 bytes, CRC32); v9 only changes the default Fn
+ * layer and migrates it safely above. */
+static int settings_v8_blob_valid( const uint8_t *buf )
+{
+    const settings_blob_t *b = (const settings_blob_t *)buf;
+    if( b->magic != SETTINGS_MAGIC || b->version != 8u ||
+        b->size != (uint16_t)sizeof( settings_blob_t ) )
+    {
+        return 0;
+    }
+    return ( b->crc32 == crc32_calc( buf, (uint32_t)sizeof( settings_blob_t ) - 4u ) ) ? 1 : 0;
+}
+
+static void settings_migrate_from_v8( const uint8_t *buf )
+{
+    const settings_blob_t *b = (const settings_blob_t *)buf;
+    settings_defaults( );
+    settings_apply_common_v7( (const settings_blob_v7_t *)buf );
+    settings_unpack_curves( b->curve_packed );
+    settings_usb_poll_rate = ( b->usb_poll_mode < 6u ) ? b->usb_poll_mode : 0u;
+    settings_upgrade_fn_defaults( );
+}
+
 static int settings_v7_blob_valid( const uint8_t *buf )
 {
     const settings_blob_v7_t *b = (const settings_blob_v7_t *)buf;
@@ -478,12 +573,20 @@ void settings_init( void )
     memcpy( blob_buf, (const void *)saddr, BOARD_SETTINGS_FLASH_LEN );
     blob_loaded_ok = 0;
     if( settings_apply_v8( blob_buf ) ) return;
+    /* migrate v8 blob: new Fn lighting/media/OS defaults + standard palette rules */
+    if( settings_v8_blob_valid( blob_buf ) )
+    {
+        settings_migrate_from_v8( blob_buf );
+        settings_save( );
+        return;
+    }
     /* migrate v7 blob (adds per-key depth-curve presets, defaults to linear) */
     if( settings_v7_blob_valid( blob_buf ) )
     {
         const settings_blob_v7_t *o = (const settings_blob_v7_t *)blob_buf;
         settings_defaults( );
         settings_apply_common_v7( o );
+        settings_upgrade_fn_defaults( );
         settings_save( );
         return;
     }
@@ -758,6 +861,7 @@ int settings_save( void )
     int rc = settings_write_blob( settings_active_addr( ), crc );
     if( rc != 0 ) return rc;
     blob_loaded_ok = 1;
+    lighting_ack_saved( );
     return 0;
 }
 
@@ -773,7 +877,8 @@ int settings_blob_valid_at( uint32_t addr )
 {
     const settings_blob_t *b = (const settings_blob_t *)addr;
     if( addr == 0u ) return 0;
-    if( b->magic == SETTINGS_MAGIC && b->version == SETTINGS_VERSION &&
+    if( b->magic == SETTINGS_MAGIC &&
+        ( b->version == SETTINGS_VERSION || b->version == 8u ) &&
         b->size == (uint16_t)sizeof( settings_blob_t ) )
     {
         return ( b->crc32 == crc32_calc( (const uint8_t *)addr, (uint32_t)sizeof( settings_blob_t ) - 4u ) ) ? 1 : 0;
@@ -788,12 +893,19 @@ int settings_reload_active( void )
     if( addr == 0u ) return 0;
     memcpy( blob_buf, (const void *)addr, BOARD_SETTINGS_FLASH_LEN );
     if( settings_apply_v8( blob_buf ) ) return 1;
+    if( settings_v8_blob_valid( blob_buf ) )
+    {
+        settings_migrate_from_v8( blob_buf );
+        (void)settings_save( );
+        return 1;
+    }
     if( settings_v7_blob_valid( blob_buf ) )
     {
         const settings_blob_v7_t *o = (const settings_blob_v7_t *)blob_buf;
         settings_defaults( );
         settings_apply_common_v7( o );
-        if( settings_save( ) == 0 ) return 1;
+        settings_upgrade_fn_defaults( );
+        (void)settings_save( );
         return 1;   /* RAM state is loaded even if flash rewrite failed */
     }
     return 0;

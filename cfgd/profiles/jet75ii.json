@@ -97,11 +97,9 @@
       "axes",
       "keymap",
       "profiles",
-      "combos",
       "macros",
       "lighting",
-      "scripts",
-      "console"
+      "scripts"
     ],
     "keys": 80,
     "layers": 4,

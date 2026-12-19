@@ -1280,129 +1280,6 @@ static void api_macro_stop( http_req_t *r )
     http_reply_json( r, 200, "{\"ok\":true,\"playing\":false}" );
 }
 
-/* ---------- keyboard combos / chords API (16 combos x 8-byte records) ---------- */
-static void api_combos_get( http_req_t *r )
-{
-    app_t *app = (app_t *)r->user;
-    const profile_t *pf = &app->profile;
-    uint8_t recs[ 16 * 8 ];
-    int rc = proto_get_combos( pf, recs );
-    if( rc != 0 ) { reply_proto_fail( r, rc ); return; }
-    sb_t j;
-    sb_init( &j );
-    sb_puts( &j, "{\"ok\":true,\"count\":16,\"combos\":[" );
-    for( int i = 0; i < 16; i++ )
-    {
-        const uint8_t *rec = recs + i * 8;
-        if( i ) sb_puts( &j, "," );
-        sb_printf( &j, "{\"index\":%d,\"keys\":[", i );
-        int first = 1;
-        for( int s = 0; s < 4; s++ )
-        {
-            if( rec[ s ] < 80 )
-            {
-                if( !first ) sb_puts( &j, "," );
-                sb_printf( &j, "%u", (unsigned)rec[ s ] );
-                first = 0;
-            }
-        }
-        sb_printf( &j, "],\"action\":[%u,%u,%u],\"window_ms\":%u}",
-                   rec[ 4 ], rec[ 5 ], rec[ 6 ], (unsigned)rec[ 7 ] * 10u );
-    }
-    sb_puts( &j, "]}" );
-    http_reply_json( r, 200, j.p );
-    sb_free( &j );
-}
-
-static void api_combo_post( http_req_t *r )
-{
-    app_t *app = (app_t *)r->user;
-    const profile_t *pf = &app->profile;
-    const jval_t *j = body_json( r );
-    if( !j ) { http_reply_error( r, 400, "invalid JSON body" ); return; }
-    int index = (int)j_int( j_get( j, "index" ), -1 );
-    const jval_t *keys = j_get( j, "keys" );
-    const jval_t *act = j_get( j, "action" );
-    long long wms = j_int( j_get( j, "window_ms" ), 0 );
-    if( index < 0 || index > 15 )
-    {
-        json_free( (jval_t *)j );
-        http_reply_error( r, 400, "bad 'index' (0..15)" );
-        return;
-    }
-    uint8_t rec[ 8 ];
-    rec[ 0 ] = rec[ 1 ] = rec[ 2 ] = rec[ 3 ] = 0xFF;
-    rec[ 4 ] = 0x10; rec[ 5 ] = 0; rec[ 6 ] = 0; rec[ 7 ] = 0;
-    if( keys && j_type( keys ) != J_NULL )
-    {
-        if( j_type( keys ) != J_ARR || j_len( keys ) > 4 )
-        {
-            json_free( (jval_t *)j );
-            http_reply_error( r, 400, "'keys' must be an array of up to 4 scan indices 0..79" );
-            return;
-        }
-        int n = j_len( keys );
-        for( int s = 0; s < n; s++ )
-        {
-            long long k = j_int( j_at( keys, s ), -1 );
-            if( k < 0 || k > 79 )
-            {
-                json_free( (jval_t *)j );
-                http_reply_error( r, 400, "bad key index in 'keys' (0..79)" );
-                return;
-            }
-            for( int p = 0; p < s; p++ )
-            {
-                if( rec[ p ] == (uint8_t)k )
-                {
-                    json_free( (jval_t *)j );
-                    http_reply_error( r, 400, "duplicate key in combo" );
-                    return;
-                }
-            }
-            rec[ s ] = (uint8_t)k;
-        }
-    }
-    if( act && j_type( act ) != J_NULL )
-    {
-        if( j_type( act ) != J_ARR || j_len( act ) < 3 )
-        {
-            json_free( (jval_t *)j );
-            http_reply_error( r, 400, "'action' must be [type,a,b]" );
-            return;
-        }
-        rec[ 4 ] = (uint8_t)j_int( j_at( act, 0 ), 0x10 );
-        rec[ 5 ] = (uint8_t)j_int( j_at( act, 1 ), 0 );
-        rec[ 6 ] = (uint8_t)j_int( j_at( act, 2 ), 0 );
-    }
-    json_free( (jval_t *)j );
-    long long wu = ( wms + 5 ) / 10;
-    if( wu < 0 ) wu = 0;
-    if( wu > 25 ) wu = 25;
-    rec[ 7 ] = (uint8_t)wu;
-    int nkeys = 0;
-    for( int s = 0; s < 4; s++ ) if( rec[ s ] < 80 ) nkeys++;
-    int act_ok = ( ( rec[ 4 ] == 0x10 || rec[ 4 ] == 0x30 || rec[ 4 ] == 0x40 ) &&
-                   ( rec[ 5 ] | rec[ 6 ] ) != 0 );
-    if( wu > 0 && ( nkeys < 2 || !act_ok ) )
-    {
-        http_reply_error( r, 400, "enabled combo needs 2..4 keys and a keyboard/media/system action" );
-        return;
-    }
-    if( !act_ok && rec[ 4 ] != 0x10 )
-    {
-        rec[ 4 ] = 0x10; rec[ 5 ] = 0; rec[ 6 ] = 0;
-    }
-    int rc = proto_set_combo_chunk( pf, index, rec, 1 );
-    if( rc == 0 ) rc = proto_cmd_save( pf );
-    if( rc != 0 ) { reply_proto_fail( r, rc ); return; }
-    sb_t b;
-    sb_init( &b );
-    sb_printf( &b, "{\"ok\":true,\"saved\":true,\"index\":%d}", index );
-    http_reply_json( r, 200, b.p );
-    sb_free( &b );
-}
-
 /* ---------- mouse API (MCHOSE A7 Ultra, independent HID device) ---------- */
 
 static const char *RATES_8K[] = { "125", "500", "1000", "2000", "4000", "8000" };
@@ -2420,10 +2297,11 @@ static uint32_t backup_slot_addr( int slot )
     if( slot == 0 ) return 0x08028000u;
     return 0x0802C000u + (uint32_t)( slot - 1 ) * BACKUP_SLOT_BYTES;
 }
-/* 1 = valid J75S v8 blob, 2 = empty (first page erased), 0 = invalid */
+/* 1 = valid J75S v8/v9 blob, 2 = empty (first page erased), 0 = invalid */
 static int backup_slot_kind( const uint8_t *s )
 {
-    if( bk_rd32( s ) == 0x5335374Au && bk_rd16( s + 4 ) == 8u && bk_rd16( s + 6 ) == 4092u &&
+    uint16_t ver = bk_rd16( s + 4 );
+    if( bk_rd32( s ) == 0x5335374Au && ( ver == 8u || ver == 9u ) && bk_rd16( s + 6 ) == 4092u &&
         bk_rd32( s + 4088 ) == backup_crc32( s, 4088u ) ) return 1;
     if( backup_all_ff( s, 256u ) ) return 2;
     return 0;
@@ -2455,7 +2333,7 @@ static int backup_axes_kind( const uint8_t *a )
         unsigned dz = bk_rd16( c + 6 ), rng = bk_rd16( c + 8 );
         if( en > 1u || ( src >= 80u && src != 255u ) || tgt > 6u || crv > 3u || inv > 1u ) return 0;
         if( mx < 1u || mx > 127u || dz > 1600u || rng < 1u || rng > 1600u ) return 0;
-        if( en && ( src >= 80u || rng <= dz ) ) return 0;
+        if( en && rng <= dz ) return 0;
     }
     return 1;
 }
@@ -2480,12 +2358,12 @@ static int backup_validate_sections( uint8_t *raw, int *active_out, int slots[ 8
 {
     uint8_t *s0 = raw + BACKUP_OFF_SLOTS;
     int k = backup_slot_kind( s0 );
-    if( k != 1 ) { snprintf( err, err_sz, "slot 0 is not a valid J75S v8 settings blob" ); return -1; }
+    if( k != 1 ) { snprintf( err, err_sz, "slot 0 is not a valid J75S v8/v9 settings blob" ); return -1; }
     for( int i = 0; i < 8; i++ )
     {
         uint8_t *sl = raw + BACKUP_OFF_SLOTS + i * BACKUP_SLOT_BYTES;
         k = backup_slot_kind( sl );
-        if( k == 0 ) { snprintf( err, err_sz, "slot %d is not a valid J75S v8 blob (or erased)", i ); return -1; }
+        if( k == 0 ) { snprintf( err, err_sz, "slot %d is not a valid J75S v8/v9 blob (or erased)", i ); return -1; }
         if( k == 2 ) memset( sl, 0xFF, BACKUP_SLOT_BYTES );
         slots[ i ] = ( k == 1 ) ? 1 : 0;
     }
@@ -2716,9 +2594,9 @@ static const struct
     uint16_t hz;
     const char *label;
 } g_usb_poll_modes[ 6 ] = {
-    { 8000, "8 kHz (125 ?s)" },
-    { 4000, "4 kHz (250 ?s)" },
-    { 2000, "2 kHz (500 ?s)" },
+    { 8000, "8 kHz (125 \xC2\xB5s)" },
+    { 4000, "4 kHz (250 \xC2\xB5s)" },
+    { 2000, "2 kHz (500 \xC2\xB5s)" },
     { 1000, "1 kHz (1 ms)" },
     { 500,  "500 Hz (2 ms)" },
     { 250,  "250 Hz (4 ms)" },
@@ -2849,9 +2727,13 @@ static void api_axis_post( http_req_t *r )
     if( !err && ( v = j_get( j, "max_output" ) ) != NULL ) {
         long long x = j_int( v, -1 ); if( x < 1 || x > 127 ) err = "bad 'max_output' (1..127)"; else mx = (int)x;
     }
-    if( !err && en && ( src >= 80 || rng <= dz ) )
+    if( !err && en && rng <= dz )
     {
-        err = "enabled axis requires source 0..79 and range > deadzone";
+        err = "enabled axis requires range > deadzone";
+    }
+    if( !err && src == 255 && j_get( j, "source" ) == NULL )
+    {
+        /* new UI: source comes from keymap action [0x80, axis, 0] unless legacy source set */
     }
     json_free( (jval_t *)j );
     if( err ) { http_reply_error( r, 400, err ); return; }
@@ -3108,8 +2990,6 @@ int main( int argc, char **argv )
         { "POST", "/api/profile/store",     api_profile_store_post },
         { "POST", "/api/profile/name",      api_profile_rename_post },
         { "POST", "/api/profile/clear",     api_profile_clear_post },
-        { "GET",  "/api/combos",            api_combos_get },
-        { "POST", "/api/combo",             api_combo_post },
         { "GET",  "/api/axes",              api_axes_get },
         { "POST", "/api/axis",              api_axis_post },
         { "GET",  "/api/backup",            api_backup_get },

@@ -98,6 +98,8 @@ void profiles_init( void )
     else
     {
         profiles_active = 0u;
+        m.active = 0u;
+        (void)meta_write( &m );     /* persist default metadata on a fresh device */
     }
 }
 
@@ -122,19 +124,29 @@ int profiles_store( uint8_t slot )
 int profiles_clear( uint8_t slot )
 {
     int rc;
+    profiles_meta_t m;
     if( slot >= (uint8_t)PROFILES_COUNT || slot == profiles_active ) return -1;
     if( api_flash_prepare( ) != 0 ) return -2;
     rc = api_flash_erase_page( profiles_slot_addr( slot ) );
     api_flash_finish( );
-    return rc == 0 ? 0 : -2;
+    if( rc != 0 ) return -2;
+    meta_load( &m );
+    memset( m.names[ slot ], 0, PROFILES_NAME_LEN );
+    if( meta_write( &m ) != 0 ) return -3;
+    return 0;
 }
 
 int profiles_rename( uint8_t slot, const uint8_t name[ PROFILES_NAME_LEN ] )
 {
     profiles_meta_t m;
+    int i;
     if( slot >= (uint8_t)PROFILES_COUNT ) return -1;
     meta_load( &m );
-    memcpy( m.names[ slot ], name, PROFILES_NAME_LEN );
+    memset( m.names[ slot ], 0, PROFILES_NAME_LEN );
+    for( i = 0; i < (int)PROFILES_NAME_LEN - 1 && i < PROFILES_NAME_LEN && name[ i ]; i++ )
+    {
+        m.names[ slot ][ i ] = name[ i ];
+    }
     if( meta_write( &m ) != 0 ) return -3;
     return 0;
 }
@@ -147,6 +159,7 @@ int profiles_switch( uint8_t slot )
     if( slot == profiles_active ) return 0;
     if( !settings_blob_valid_at( profiles_slot_addr( slot ) ) ) return -2;
     old = profiles_active;
+    lighting_flush_pending( );      /* save pending lighting edit of the old profile first */
     profiles_active = slot;
     if( !settings_reload_active( ) )
     {
@@ -158,7 +171,15 @@ int profiles_switch( uint8_t slot )
     keys_reset_state( );
     meta_load( &m );
     m.active = slot;
-    if( meta_write( &m ) != 0 ) return -3;
+    if( meta_write( &m ) != 0 )
+    {
+        profiles_active = old;
+        (void)settings_reload_active( );
+        lighting_invalidate( );
+        keys_reset_state( );
+        return -3;
+    }
+    profiles_pending = 0xFFu;
     return 0;
 }
 
