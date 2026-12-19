@@ -9,8 +9,10 @@
 <body>
   <header class="top">
     <div class="brand">
-      <span class="logo">cfgd</span>
-      <div>
+      <span class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="3"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/></svg>
+      </span>
+      <div class="brand-text">
         <h1 id="profile-name">Загрузка…</h1>
         <div id="profile-desc" class="muted small"></div>
       </div>
@@ -21,7 +23,7 @@
     </div>
   </header>
 
-  <nav id="tabs" class="tabs"></nav>
+  <nav id="tabs" class="tabs" aria-label="Разделы"></nav>
 
   <main>
     <!-- ======================= OVERVIEW ======================= -->
@@ -95,6 +97,7 @@
     <!-- ======================= KEYS (live monitor + per-key config) ======================= -->
     <section id="page-keys" class="page" hidden>
       <div class="card">
+        <h2>Калибровка и точность</h2>
         <div class="row wrap">
           <button id="btn-calibrate" class="primary">Калибровать покой</button>
           <button id="btn-calibrate-full" class="warn">Калибровать полный ход</button>
@@ -350,6 +353,7 @@
     <!-- ======================= KEYMAP ======================= -->
     <section id="page-keymap" class="page" hidden>
       <div class="card">
+        <h2>Слои раскладки</h2>
         <div class="row wrap">
           <span class="muted">Слой:</span>
           <div id="layer-tabs" class="row wrap" style="margin-top:0"></div>
@@ -473,6 +477,7 @@
     <!-- ======================= PROFILES ======================= -->
     <section id="page-profiles" class="page" hidden>
       <div class="card">
+        <h2>Профили устройства</h2>
         <div class="row wrap">
           <button id="profiles-refresh">Обновить</button>
           <span id="profiles-info" class="muted small"></span>
@@ -485,6 +490,7 @@
           «Раскладка»: тип действия «Профиль».
         </p>
       </div>
+      <div id="profiles-list" class="profiles-grid"></div>
       <div class="card">
         <h2>Резервная копия</h2>
         <div class="row wrap">
@@ -517,12 +523,12 @@
           полным <code>.bin</code> через <code>tools/glw_flash.py</code>.
         </p>
       </div>
-      <div id="profiles-list" class="profiles-grid"></div>
     </section>
 
     <!-- ======================= COMBOS ======================= -->
     <section id="page-combos" class="page" hidden>
       <div class="card">
+        <h2>Комбо-аккорды</h2>
         <div class="row wrap">
           <label class="field" style="margin-top:0">Комбо
             <select id="cmb-slot" style="min-width:300px"></select>
@@ -587,6 +593,7 @@
     <!-- ======================= MACROS ======================= -->
     <section id="page-macros" class="page" hidden>
       <div class="card">
+        <h2>Слот макроса</h2>
         <div class="row wrap">
           <label class="field" style="margin-top:0">Слот
             <select id="kmac-slot" style="min-width:230px"></select>
@@ -648,6 +655,7 @@
     <!-- ======================= LIGHTING ======================= -->
     <section id="page-lighting" class="page" hidden>
       <div class="card">
+        <h2>Эффект и индикаторы</h2>
         <div class="row wrap">
           <label class="lt-inline">Эффект
             <select id="lt-effect"></select>
@@ -724,6 +732,7 @@
     <!-- ======================= LUA SCRIPTS ======================= -->
     <section id="page-scripts" class="page" hidden>
       <div class="card">
+        <h2>Lua-эффект</h2>
         <div class="row wrap">
           <label class="lt-inline">Скрипт
             <select id="sc-list"></select>
@@ -752,143 +761,6 @@
       </div>
     </section>
 
-    <!-- ======================= MOUSE (MCHOSE A7 Ultra) ======================= -->
-    <section id="page-mouse" class="page" hidden>
-      <div class="card">
-        <div class="row wrap" style="justify-content:space-between;margin-top:0">
-          <h2 style="margin:0">MCHOSE A7 Ultra <span id="mouse-badge" class="badge badge-unknown">проверка…</span></h2>
-          <button id="mouse-refresh">Обновить</button>
-        </div>
-        <div id="mouse-offline" class="muted small" hidden>
-          Мышь не найдена. Подключите A7 Ultra по USB (PID 0x0011) или через 2.4G-приёмник (0x1020 / 0x1021) —
-          VID 0x5253. Настройки клавиатуры и Lua-скрипты продолжают работать.
-        </div>
-        <div id="mouse-online" hidden>
-          <dl class="kv mouse-kv">
-            <dt>Подключение</dt><dd id="mouse-conn">—</dd>
-            <dt>Прошивка мыши</dt><dd id="mouse-fw" class="mono">—</dd>
-            <dt>Батарея</dt><dd id="mouse-batt">—</dd>
-            <dt>Активный профиль</dt><dd id="mouse-active-prof">—</dd>
-          </dl>
-          <div class="muted small">Панель меняет настройки и записывает встроенные макросы штатными командами мыши (без перепрошивки, всё обратимо).</div>
-        </div>
-      </div>
-
-      <div id="mouse-settings" hidden>
-        <div class="card">
-          <h2>Профили в памяти мыши</h2>
-          <p class="muted small">Три встроенных профиля. Переключение профиля меняет все настройки мыши (DPI, частоту опроса, кнопки, LOD и т.д.).</p>
-          <div id="mouse-profiles" class="mouse-profiles"></div>
-        </div>
-
-        <div class="grid">
-          <div class="card">
-            <h2>DPI</h2>
-            <div class="row wrap" style="margin-top:0">
-              <label class="lt-inline">Активная ступень <select id="mdpi-index"></select></label>
-              <label class="lt-inline">Ступеней <select id="mdpi-count"></select></label>
-            </div>
-            <div id="mdpi-rows" class="mdpi-rows"></div>
-            <div class="row wrap">
-              <button id="mdpi-apply" class="primary">Сохранить DPI</button>
-              <span class="muted small">200–42000 DPI; X и Y можно задать раздельно</span>
-            </div>
-          </div>
-
-          <div class="card">
-            <h2>Сенсор и производительность</h2>
-            <div class="mperf-row"><span>Частота опроса</span><select id="mperf-rate"></select></div>
-            <div class="mperf-row"><span>Высота отрыва (LOD)</span>
-              <select id="mperf-lod"><option value="0">0.7 мм</option><option value="1">1 мм</option><option value="2">2 мм</option></select>
-            </div>
-            <div class="mperf-row"><span>Игровой режим</span>
-              <select id="mperf-game">
-                <option value="1">Режим производительности</option>
-                <option value="2">Игровой режим</option>
-                <option value="3">Суперрежим</option>
-              </select>
-            </div>
-            <div class="mperf-row"><span>Debounce (антидребезг)</span>
-              <span class="mperf-inline"><input id="mperf-deb-r" type="range" min="0" max="20" step="1"><input id="mperf-deb-n" type="number" min="0" max="20" step="1"><span class="muted small">мс</span></span>
-            </div>
-            <div class="mperf-row"><span>Сон</span>
-              <span class="mperf-inline"><input id="mperf-sleep-r" type="range" min="0" max="60" step="1"><input id="mperf-sleep-n" type="number" min="0" max="60" step="1"><span class="muted small">мин (0 = никогда)</span></span>
-            </div>
-            <div class="mperf-toggles">
-              <label><input type="checkbox" id="mperf-ripple"> Ripple Control</label>
-              <label><input type="checkbox" id="mperf-angle"> Angle Snap (коррекция угла)</label>
-              <label><input type="checkbox" id="mperf-msync"> Motion Sync</label>
-            </div>
-            <div class="muted small" style="margin-top:8px">Поворот сенсора (настроен в прошивке): <span id="mperf-rot">—</span></div>
-            <div class="row wrap">
-              <button id="mperf-apply" class="primary">Применить</button>
-              <span id="mperf-info" class="muted small"></span>
-            </div>
-          </div>
-        </div>
-
-        <div class="card">
-          <h2>Кнопки мыши</h2>
-          <p class="muted small">Переназначение кнопок. Для «Клавиша клавиатуры» нажмите «Захватить» и нажмите нужную клавишу (можно с удержанием Ctrl / Shift / Alt / Win); Esc отменяет захват.</p>
-          <div id="mbtn-rows" class="mbtn-rows"></div>
-        </div>
-
-        <div class="card">
-          <h2>Макросы и автокликер</h2>
-          <p class="muted small">Макрос хранится в памяти мыши и выполняется без ПК. Выберите кнопку, соберите шаги и нажмите «Записать макрос в мышь» — кнопка сразу назначится на макрос. Автокликер — это обычный макрос из «ЛКМ ↓ / пауза / ЛКМ ↑ / пауза», поэтому его можно свободно менять.</p>
-          <div class="row wrap" style="margin-top:0">
-            <label class="lt-inline">Кнопка <select id="mmac-btn"></select></label>
-            <label class="lt-inline">Название <input id="mmac-name" maxlength="48" placeholder="например, AutoClick Hold" size="24"></label>
-          </div>
-          <div class="row wrap">
-            <label class="lt-inline">Режим запуска
-              <select id="mmac-trigger">
-                <option value="0">Удержание — цикл, пока кнопка зажата</option>
-                <option value="1">Переключатель — цикл до повторного нажатия</option>
-                <option value="2">Один раз</option>
-                <option value="3">Цикл до любой другой клавиши</option>
-              </select>
-            </label>
-            <label class="lt-inline">Интервал автокликера, мс <input id="mmac-interval" type="number" min="5" max="5000" step="5" value="50" style="width:84px"></label>
-          </div>
-          <div class="row wrap">
-            <button id="mmac-preset-hold" class="small">Пресет: автокликер (удержание)</button>
-            <button id="mmac-preset-toggle" class="small">Пресет: автокликер (переключатель)</button>
-            <button id="mmac-clear" class="small">Очистить шаги</button>
-          </div>
-          <div id="mmac-steps" class="mmac-steps"></div>
-          <div class="row wrap">
-            <span class="muted small">Добавить шаг:</span>
-            <button class="small mmac-add" data-add="mouse-down" data-arg="1">ЛКМ ↓</button>
-            <button class="small mmac-add" data-add="mouse-up" data-arg="1">ЛКМ ↑</button>
-            <button class="small mmac-add" data-add="mouse-down" data-arg="2">ПКМ ↓</button>
-            <button class="small mmac-add" data-add="mouse-up" data-arg="2">ПКМ ↑</button>
-            <button class="small mmac-add" data-add="mouse-down" data-arg="4">СКМ ↓</button>
-            <button class="small mmac-add" data-add="mouse-up" data-arg="4">СКМ ↑</button>
-            <button class="small mmac-add" data-add="mouse-down" data-arg="8">Назад ↓</button>
-            <button class="small mmac-add" data-add="mouse-up" data-arg="8">Назад ↑</button>
-            <button class="small mmac-add" data-add="mouse-down" data-arg="16">Вперёд ↓</button>
-            <button class="small mmac-add" data-add="mouse-up" data-arg="16">Вперёд ↑</button>
-            <button class="small mmac-add" data-add="wheel" data-arg="1">Колесо ↑</button>
-            <button class="small mmac-add" data-add="wheel" data-arg="-1">Колесо ↓</button>
-          </div>
-          <div class="row wrap">
-            <label class="lt-inline">Пауза, мс <input id="mmac-delay" type="number" min="0" max="65535" step="1" value="50" style="width:84px"></label>
-            <button id="mmac-add-delay" class="small">Добавить паузу</button>
-            <label class="lt-inline">Клавиша <select id="mmac-key"></select></label>
-            <button id="mmac-key-down" class="small">Клавиша ↓</button>
-            <button id="mmac-key-up" class="small">Клавиша ↑</button>
-            <button id="mmac-key-capture" class="small">Захватить нажатие с клавиатуры</button>
-          </div>
-          <div class="row wrap">
-            <button id="mmac-apply" class="primary">Записать макрос в мышь</button>
-            <span id="mmac-info" class="muted small"></span>
-          </div>
-        </div>
-      </div>
-
-    </section>
-
     <!-- ======================= CONSOLE ======================= -->
     <section id="page-console" class="page" hidden>
       <div class="card">
@@ -908,7 +780,7 @@
   </main>
 
   <footer class="muted small">
-    cfgd — локальный конфигуратор (C, Windows/Linux). Профиль устройства задаётся JSON-файлом.
+    cfgd · локальный конфигуратор · Windows / Linux
   </footer>
 
   <script src="/app.js"></script>

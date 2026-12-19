@@ -173,8 +173,6 @@
     comboCapture: false, comboHeld: new Set(), comboMods: 0, comboUsage: 0, comboMedia: 0, comboType: 0x10,
     fullcal: { active: false, done: 0, keys: [] },
     scripts: [], scParams: [], scCurrent: '', scriptsTimer: null, scRunning: false,
-    mouse: null, mbtnKey: {}, mouseKeyCapture: -1,
-    macros: {}, macroEditBtn: 3, macroEdit: null, macroKeyCapture: false, combo: null,
     profiles: null,
     axes: [],
     combos: [], comboSlot: 0, comboEdit: null,
@@ -294,15 +292,36 @@
   }
 
   /* ---------- tabs ---------- */
+  const TAB_ICONS = {
+    overview: '<rect x="3" y="3" width="7" height="7" rx="1.7"/><rect x="14" y="3" width="7" height="7" rx="1.7"/><rect x="3" y="14" width="7" height="7" rx="1.7"/><rect x="14" y="14" width="7" height="7" rx="1.7"/>',
+    keys: '<rect x="2.5" y="6" width="19" height="12" rx="2.6"/><path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M7.5 14h9"/>',
+    axes: '<path d="M4 6h8M16 6h4M4 12h3M11 12h9M4 18h10M18 18h2"/><circle cx="14" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="16" cy="18" r="2"/>',
+    keymap: '<path d="M12 3l9 4.5-9 4.5-9-4.5L12 3z"/><path d="M3 12l9 4.5 9-4.5"/><path d="M3 16.5L12 21l9-4.5"/>',
+    profiles: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16M3 10h6M3 14h6"/>',
+    combos: '<path d="M8 8h8v8H8z"/><path d="M8 8V6a2 2 0 10-2 2h2M16 8V6a2 2 0 112 2h-2M8 16v2a2 2 0 11-2-2h2M16 16v2a2 2 0 102-2h-2"/>',
+    macros: '<rect x="3" y="5" width="18" height="14" rx="2.6"/><path d="M7 10l3 2-3 2M12 14h5"/>',
+    lighting: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M4.93 4.93l1.77 1.77M17.3 17.3l1.77 1.77M2 12h2.5M19.5 12H22M4.93 19.07L6.7 17.3M17.3 6.7l1.77-1.77"/>',
+    scripts: '<path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/>',
+    console: '<path d="M4 17l6-5-6-5M12 19h8"/>',
+    default: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.5 2.5"/>',
+  };
   function setupPages(profile) {
     const pages = (profile.ui && Array.isArray(profile.ui.pages) && profile.ui.pages.length) ? profile.ui.pages : ['overview', 'console'];
-    const titles = { overview: 'Обзор', keys: 'Клавиши', axes: 'Оси', keymap: 'Раскладка', profiles: 'Профили', combos: 'Комбо', macros: 'Макросы', lighting: 'Подсветка', mouse: 'Мышь', scripts: 'Lua-скрипты', console: 'Консоль' };
+    const titles = { overview: 'Обзор', keys: 'Клавиши', axes: 'Оси', keymap: 'Раскладка', profiles: 'Профили', combos: 'Комбо', macros: 'Макросы', lighting: 'Подсветка', scripts: 'Lua-скрипты', console: 'Консоль' };
     const tabs = $('tabs'); tabs.innerHTML = '';
     let first = null;
     pages.forEach((id) => {
       if (!$('page-' + id)) return;
       const b = document.createElement('button');
-      b.textContent = titles[id] || id; b.dataset.page = id;
+      b.type = 'button';
+      b.dataset.page = id;
+      b.title = titles[id] || id;
+      const ico = document.createElement('span');
+      ico.className = 'tab-ico'; ico.setAttribute('aria-hidden', 'true');
+      ico.innerHTML = '<svg viewBox="0 0 24 24">' + (TAB_ICONS[id] || TAB_ICONS.default) + '</svg>';
+      const lab = document.createElement('span');
+      lab.className = 'tab-label'; lab.textContent = titles[id] || id;
+      b.appendChild(ico); b.appendChild(lab);
       b.addEventListener('click', () => selectPage(id));
       tabs.appendChild(b);
       if (!first) first = id;
@@ -317,7 +336,11 @@
     if (history.replaceState) history.replaceState(null, '', '#' + id);
     document.body.classList.toggle('wide-layout', id === 'keys' || id === 'keymap' || id === 'combos' || id === 'macros' || id === 'lighting');
     document.querySelectorAll('.page').forEach((p) => { p.hidden = p.id !== 'page-' + id; });
-    document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.page === id));
+    document.querySelectorAll('#tabs button').forEach((b) => {
+      const on = b.dataset.page === id;
+      b.classList.toggle('active', on);
+      if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    });
     if (id === 'overview') { loadUsbPoll(); }
     if (id === 'keys') { loadKeysPage(); startKeysPolling(); }
     if (id === 'axes') { loadAxesPage(); startKeysPolling(); }
@@ -326,7 +349,6 @@
     if (id === 'combos') { loadCombosPage(); }
     if (id === 'macros') { loadMacrosPage(); }
     if (id === 'lighting') { loadLightingPage(); startKeysPolling(); }
-    if (id === 'mouse') { loadMousePage(false); }
     if (id === 'scripts') { loadScriptsPage(); }
     if (id !== 'scripts') stopScriptsPolling();
     if (id !== 'keys' && id !== 'keymap' && id !== 'lighting' && id !== 'axes') { stopKeysPolling(); }
@@ -454,23 +476,25 @@
     const X = (d) => padL + d / 1600 * gw;
     const Y = (v) => padT + gh - v / 1600 * gh;
     ctx.clearRect(0, 0, W, H);
-    ctx.lineWidth = 1; ctx.strokeStyle = '#2a2f3a';
+    ctx.lineWidth = 1; ctx.strokeStyle = '#232838';
     for (let k = 0; k <= 4; k++) {
       const gx = padL + gw * k / 4, gy = padT + gh * k / 4;
       ctx.beginPath(); ctx.moveTo(gx, padT); ctx.lineTo(gx, padT + gh); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(padL + gw, gy); ctx.stroke();
     }
-    ctx.strokeStyle = '#8b93a3'; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = '#6f7890'; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
     ctx.beginPath(); ctx.moveTo(X(0), Y(0)); ctx.lineTo(X(1600), Y(1600)); ctx.stroke();
     ctx.setLineDash([]);
-    ctx.strokeStyle = '#4f8cff'; ctx.lineWidth = 2.5;
+    ctx.strokeStyle = '#8b93ff'; ctx.lineWidth = 2.5;
+    ctx.shadowColor = 'rgba(139,147,255,.55)'; ctx.shadowBlur = 8;
     ctx.beginPath();
     for (let i = 0; i <= 64; i++) {
       const d = i * 1600 / 64, v = curveEffective(d, curve);
       if (i === 0) ctx.moveTo(X(d), Y(v)); else ctx.lineTo(X(d), Y(v));
     }
     ctx.stroke();
-    ctx.fillStyle = '#8b93a3'; ctx.font = '10px sans-serif';
+    ctx.shadowBlur = 0; ctx.shadowColor = 'transparent';
+    ctx.fillStyle = '#8d94a6'; ctx.font = '10px sans-serif';
     ctx.fillText('ход', W / 2 - 10, H - 5);
     ctx.save(); ctx.translate(10, H / 2 + 20); ctx.rotate(-Math.PI / 2); ctx.fillText('эфф. глубина', 0, 0); ctx.restore();
     ctx.fillText('0', padL - 8, padT + gh + 11);
@@ -2616,545 +2640,7 @@
     if (app.comboHeld.size === 0) finishComboCapture();
   }
 
-  /* ---------- mouse page (MCHOSE A7 Ultra) ---------- */
-  const MOUSE_BTN_NAMES = ['Левая кнопка', 'Средняя (колесо)', 'Правая кнопка', 'Боковая «Вперёд»', 'Боковая «Назад»', 'Кнопка DPI'];
-  const MOUSE_FUNC_OPTS = [
-    [0x010000, 'ЛКМ'], [0x020000, 'ПКМ'], [0x040000, 'Средняя кнопка (колесо)'],
-    [0x100000, 'Вперёд'], [0x080000, 'Назад'], [0x000200, 'Прокрутка вверх'], [0x00FE00, 'Прокрутка вниз'],
-  ];
-  const MOUSE_MEDIA_OPTS = [
-    [0xE90000, 'Громкость +'], [0xEA0000, 'Громкость −'], [0xE20000, 'Выключить звук'],
-    [0xCD0000, 'Воспроизведение / пауза'], [0xB60000, 'Предыдущий трек'],
-    [0xB50000, 'Следующий трек'], [0xB70000, 'Стоп'],
-  ];
-  const MOUSE_DPI_OPTS = [[0x020000, 'DPI +'], [0x030000, 'DPI −'], [0x010000, 'Переключение DPI (по кругу)']];
-  const MOUSE_PROFILE_OPTS = [
-    [0x010000, 'Профиль 1'], [0x020000, 'Профиль 2'], [0x030000, 'Профиль 3'],
-    [0x040000, 'Следующий профиль (по кругу)'], [0x040100, 'Предыдущий профиль (по кругу)'],
-  ];
-  function mouseKindOfVal(opts, v) { return opts.find((o) => o[0] === (v >>> 0)) ? true : false; }
-  function mouseBtnKind(b) {
-    if (!b) return 'default';
-    const v = parseInt(b.value_hex, 16) >>> 0;
-    if (b.type === 0) return 'default';
-    if (b.type === 9) return 'disable';
-    if (b.type === 1) return mouseKindOfVal(MOUSE_FUNC_OPTS, v) ? 'mouse' : 'raw';
-    if (b.type === 2) return 'key';
-    if (b.type === 3) return mouseKindOfVal(MOUSE_MEDIA_OPTS, v) ? 'media' : 'raw';
-    if (b.type === 5) return mouseKindOfVal(MOUSE_DPI_OPTS, v) ? 'dpi' : 'raw';
-    if (b.type === 10) return mouseKindOfVal(MOUSE_PROFILE_OPTS, v) ? 'profile' : 'raw';
-    if (b.type === 4) return 'macro';
-    return 'raw';
-  }
-  function mouseKeyLabel(mods, usage) {
-    const m = [];
-    if (mods & 1) m.push('Ctrl'); if (mods & 2) m.push('Shift'); if (mods & 4) m.push('Alt'); if (mods & 8) m.push('Win');
-    return (m.length ? m.join('+') + '+' : '') + (usage ? usageName(usage) : '—');
-  }
-  function mouseBtnLabel(b) {
-    const kind = mouseBtnKind(b);
-    const v = parseInt(b.value_hex, 16) >>> 0;
-    const by = (opts) => (opts.find((o) => o[0] === v) || [0, b.value_hex])[1];
-    switch (kind) {
-      case 'default': return 'по умолчанию';
-      case 'disable': return 'отключена';
-      case 'mouse': return by(MOUSE_FUNC_OPTS);
-      case 'key': return mouseKeyLabel((v >>> 16) & 0xFF, (v >>> 8) & 0xFF);
-      case 'media': return by(MOUSE_MEDIA_OPTS);
-      case 'dpi': return by(MOUSE_DPI_OPTS);
-      case 'profile': return by(MOUSE_PROFILE_OPTS);
-      case 'macro': return b.macro_name ? ('макрос «' + b.macro_name + '»') : 'макрос';
-      default: return 'тип ' + b.type + ' / ' + b.value_hex;
-    }
-  }
-  function mouseFillSelect(sel, opts, val) {
-    opts.forEach(([v, label]) => { const o = document.createElement('option'); o.value = String(v); o.textContent = label; sel.appendChild(o); });
-    sel.value = String(opts.some((o) => o[0] === (val >>> 0)) ? (val >>> 0) : opts[0][0]);
-  }
-  function renderMouseBtnDetail(i) {
-    const s = app.mouse; if (!s) return;
-    const b = s.buttons[i];
-    const curKind = mouseBtnKind(b);
-    const curVal = parseInt(b.value_hex, 16) >>> 0;
-    const kind = $('mbtn-type-' + i).value;
-    const box = $('mbtn-detail-' + i);
-    box.innerHTML = '';
-    const initVal = (curKind === kind) ? curVal : null;
-    if (kind === 'mouse' || kind === 'media' || kind === 'dpi' || kind === 'profile') {
-      const sel = document.createElement('select');
-      sel.id = { mouse: 'mbtn-mouse-', media: 'mbtn-media-', dpi: 'mbtn-dpi-', profile: 'mbtn-prof-' }[kind] + i;
-      const opts = { mouse: MOUSE_FUNC_OPTS, media: MOUSE_MEDIA_OPTS, dpi: MOUSE_DPI_OPTS, profile: MOUSE_PROFILE_OPTS }[kind];
-      mouseFillSelect(sel, opts, initVal === null ? -1 : initVal);
-      box.appendChild(sel);
-      return;
-    }
-    if (kind === 'key') {
-      const k = app.mbtnKey[i] || { mods: 0, usage: 0 };
-      const cap = document.createElement('button'); cap.className = 'small'; cap.id = 'mbtn-cap-' + i;
-      const capturing = app.mouseKeyCapture === i;
-      cap.textContent = capturing ? 'Отмена захвата' : 'Захватить клавишу';
-      if (capturing) cap.classList.add('active');
-      const prev = document.createElement('span'); prev.id = 'mbtn-keyprev-' + i;
-      prev.className = capturing ? 'mbtn-hint' : 'mono';
-      prev.textContent = capturing ? 'Нажмите клавишу… (Esc — отмена)' : mouseKeyLabel(k.mods, k.usage);
-      cap.addEventListener('click', () => {
-        if (app.mouseKeyCapture === i) { app.mouseKeyCapture = -1; renderMouseBtnDetail(i); return; }
-        app.mouseKeyCapture = i;
-        renderMouseBtnDetail(i);
-        toast('Нажмите нужную клавишу (можно с Ctrl/Shift/Alt/Win)…');
-      });
-      box.appendChild(cap); box.appendChild(prev);
-      return;
-    }
-    const hint = document.createElement('span'); hint.className = 'muted small';
-    if (kind === 'default') hint.textContent = 'Заводское действие кнопки.';
-    else if (kind === 'disable') hint.textContent = 'Кнопка отключена.';
-    else if (kind === 'macro') hint.textContent = (b.macro_name ? ('Макрос «' + b.macro_name + '». ') : 'Макрос (имя ещё не задано). ') + 'Редактор — в карточке «Макросы и автокликер» ниже.';
-    else hint.textContent = 'Тип ' + b.type + ', значение ' + b.value_hex + ' (без изменений).';
-    box.appendChild(hint);
-  }
-  function buildMouseButtons(s) {
-    const box = $('mbtn-rows'); box.innerHTML = '';
-    app.mouseKeyCapture = -1;
-    for (let i = 0; i < 6; i++) {
-      const b = s.buttons[i];
-      const v = parseInt(b.value_hex, 16) >>> 0;
-      const kind = mouseBtnKind(b);
-      app.mbtnKey[i] = (b.type === 2) ? { mods: (v >>> 16) & 0xFF, usage: (v >>> 8) & 0xFF } : { mods: 0, usage: 0 };
-      const row = document.createElement('div'); row.className = 'mbtn-row';
-      const name = document.createElement('div'); name.className = 'mbtn-name';
-      name.innerHTML = MOUSE_BTN_NAMES[i] + '<span class="muted" id="mbtn-cur-' + i + '"></span>';
-      name.querySelector('#mbtn-cur-' + i).textContent = 'сейчас: ' + mouseBtnLabel(b);
-      const sel = document.createElement('select'); sel.id = 'mbtn-type-' + i;
-      const opts = [['default', 'По умолчанию'], ['disable', 'Отключена'], ['mouse', 'Функция мыши'], ['key', 'Клавиша клавиатуры'],
-                    ['media', 'Медиа-клавиша'], ['dpi', 'Управление DPI'], ['profile', 'Переключение профиля'], ['macro', 'Макрос']];
-      if (kind === 'raw') opts.push(['raw', 'Тип ' + b.type + ': ' + b.value_hex]);
-      opts.forEach(([val, label]) => { const o = document.createElement('option'); o.value = val; o.textContent = label; sel.appendChild(o); });
-      sel.value = kind;
-      const detail = document.createElement('div'); detail.className = 'mbtn-detail'; detail.id = 'mbtn-detail-' + i;
-      const save = document.createElement('button'); save.className = 'primary small'; save.id = 'mbtn-save-' + i; save.textContent = 'Сохранить';
-      sel.addEventListener('change', () => renderMouseBtnDetail(i));
-      save.addEventListener('click', () => saveMouseButton(i));
-      row.appendChild(name); row.appendChild(sel); row.appendChild(detail); row.appendChild(save);
-      box.appendChild(row);
-      renderMouseBtnDetail(i);
-    }
-  }
-  function onMouseCaptureKeyDown(e) {
-    if (app.macroKeyCapture) {
-      e.preventDefault(); e.stopPropagation();
-      if (e.repeat) return;
-      if (e.code === 'Escape' && !e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
-        app.macroKeyCapture = false; updateMacroCaptureBtn(); toast('Захват отменён'); return;
-      }
-      const u = CODE_USAGE[e.code];
-      if (!u || !app.macroEdit) return;
-      const mods = (e.ctrlKey ? 1 : 0) | (e.shiftKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0);
-      const evs = app.macroEdit.events;
-      if (evs.length + 8 > 255) { toast('Слишком много шагов макроса', true); app.macroKeyCapture = false; updateMacroCaptureBtn(); return; }
-      for (const [bit, usage] of MACRO_MOD_USAGES) if (mods & bit) evs.push({ k: 'key', down: true, usage });
-      evs.push({ k: 'key', down: true, usage: u });
-      evs.push({ k: 'key', down: false, usage: u });
-      for (const [bit, usage] of MACRO_MOD_USAGES.slice().reverse()) if (mods & bit) evs.push({ k: 'key', down: false, usage });
-      app.macroKeyCapture = false; updateMacroCaptureBtn(); renderMacroSteps();
-      toast('Добавлено нажатие: ' + mouseKeyLabel(mods, u));
-      return;
-    }
-    if (app.mouseKeyCapture < 0) return;
-    e.preventDefault(); e.stopPropagation();
-    if (e.repeat) return;
-    const i = app.mouseKeyCapture;
-    if (e.code === 'Escape' && !e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
-      app.mouseKeyCapture = -1; renderMouseBtnDetail(i); toast('Захват отменён'); return;
-    }
-    const u = CODE_USAGE[e.code];
-    if (!u) return; /* pure modifier or unknown key: wait for the main key */
-    const mods = (e.ctrlKey ? 1 : 0) | (e.shiftKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0);
-    app.mbtnKey[i] = { mods, usage: u };
-    app.mouseKeyCapture = -1;
-    renderMouseBtnDetail(i);
-    toast('Захвачено: ' + mouseKeyLabel(mods, u));
-  }
-  async function saveMouseButton(i) {
-    const s = app.mouse; if (!s) return;
-    const cur = s.buttons[i];
-    const kind = $('mbtn-type-' + i).value;
-    let type = 0, value = 0;
-    if (kind === 'default') { type = 0; value = 0; }
-    else if (kind === 'disable') { type = 9; value = 0xFFFFFF; }
-    else if (kind === 'mouse') { type = 1; value = Number($('mbtn-mouse-' + i).value) >>> 0; }
-    else if (kind === 'key') {
-      const k = app.mbtnKey[i];
-      if (!k || !k.usage) { toast('Сначала захватите клавишу («Захватить клавишу»)', true); return; }
-      type = 2; value = (((k.mods & 0xFF) << 16) | ((k.usage & 0xFF) << 8)) >>> 0;
-    }
-    else if (kind === 'media') { type = 3; value = Number($('mbtn-media-' + i).value) >>> 0; }
-    else if (kind === 'dpi') { type = 5; value = Number($('mbtn-dpi-' + i).value) >>> 0; }
-    else if (kind === 'profile') { type = 10; value = Number($('mbtn-prof-' + i).value) >>> 0; }
-    else if (kind === 'macro') { type = 4; value = 0; }
-    else { type = cur.type; value = parseInt(cur.value_hex, 16) >>> 0; }
-    const r = await post('/api/mouse/button', { index: i, type, value });
-    if (r.ok) {
-      await loadMousePage(false);
-      const nb = app.mouse && app.mouse.buttons[i];
-      toast(`Кнопка «${MOUSE_BTN_NAMES[i]}»: ${nb ? mouseBtnLabel(nb) : 'сохранено'} — сохранено`);
-    } else toast('Ошибка: ' + r.error, true);
-  }
-  function fillMouseProfiles(s) {
-    const box = $('mouse-profiles'); box.innerHTML = '';
-    for (let slot = 0; slot < 3; slot++) {
-      const el = document.createElement('div'); el.className = 'mprof' + (slot === s.profile ? ' active' : '');
-      const head = document.createElement('div'); head.className = 'mprof-head';
-      const title = document.createElement('span'); title.textContent = 'Профиль ' + (slot + 1);
-      head.appendChild(title);
-      if (slot === s.profile) { const bd = document.createElement('span'); bd.className = 'pbadge'; bd.textContent = 'АКТИВЕН'; head.appendChild(bd); }
-      const inp = document.createElement('input'); inp.className = 'mprof-name'; inp.id = 'mprof-name-' + slot;
-      inp.maxLength = 40; inp.value = s.profile_names[slot] || '';
-      const row = document.createElement('div'); row.className = 'row wrap';
-      const ren = document.createElement('button'); ren.className = 'small'; ren.id = 'mprof-rename-' + slot; ren.textContent = 'Сохранить имя';
-      const sw = document.createElement('button'); sw.className = 'primary small'; sw.id = 'mprof-switch-' + slot; sw.textContent = 'Сделать активным';
-      if (slot === s.profile) sw.disabled = true;
-      const doRename = async () => {
-        const name = inp.value.trim();
-        if (!name) { toast('Имя профиля не может быть пустым', true); return; }
-        ren.disabled = true;
-        const r = await post('/api/mouse/profile/rename', { slot, name });
-        ren.disabled = false;
-        if (r.ok) { await loadMousePage(false); toast(`Профиль ${slot + 1}: имя сохранено`); }
-        else toast('Ошибка: ' + r.error, true);
-      };
-      ren.addEventListener('click', doRename);
-      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doRename(); } });
-      sw.addEventListener('click', async () => {
-        sw.disabled = true;
-        const r = await post('/api/mouse/profile', { slot });
-        if (r.ok) { await loadMousePage(false); toast(`Активен профиль ${slot + 1}`); }
-        else { sw.disabled = false; toast('Ошибка: ' + r.error, true); }
-      });
-      row.appendChild(ren); row.appendChild(sw);
-      el.appendChild(head); el.appendChild(inp); el.appendChild(row);
-      box.appendChild(el);
-    }
-  }
-  function fillMouseDpi(s) {
-    const d = s.dpi;
-    const idxSel = $('mdpi-index'), cntSel = $('mdpi-count');
-    idxSel.innerHTML = ''; cntSel.innerHTML = '';
-    for (let i = 0; i < 6; i++) {
-      const o = document.createElement('option'); o.value = String(i); o.textContent = 'Ступень ' + (i + 1) + ' — ' + d.values[i] + ' DPI'; idxSel.appendChild(o);
-      const c = document.createElement('option'); c.value = String(i + 1); c.textContent = String(i + 1); cntSel.appendChild(c);
-    }
-    const cnt = Math.max(1, Math.min(6, d.count || 6));
-    const act = Math.max(0, Math.min(cnt - 1, d.index || 0));
-    idxSel.value = String(act); cntSel.value = String(cnt);
-    const rows = $('mdpi-rows'); rows.innerHTML = '';
-    for (let i = 0; i < 6; i++) {
-      const row = document.createElement('div'); row.className = 'mdpi-row'; row.id = 'mdpi-row-' + i;
-      const radio = document.createElement('input'); radio.type = 'radio'; radio.name = 'mdpi-act'; radio.value = String(i); radio.id = 'mdpi-act-' + i; radio.checked = (i === act);
-      const lab = document.createElement('span'); lab.className = 'dlabel'; lab.textContent = '#' + (i + 1) + ' X / Y';
-      const xi = document.createElement('input'); xi.type = 'number'; xi.id = 'mdpi-x-' + i; xi.min = '200'; xi.max = '42000'; xi.step = '50'; xi.value = String(d.values[i]); xi.title = 'DPI по оси X, ступень ' + (i + 1);
-      const yi = document.createElement('input'); yi.type = 'number'; yi.id = 'mdpi-y-' + i; yi.min = '200'; yi.max = '42000'; yi.step = '50'; yi.value = String(d.values_y[i]); yi.title = 'DPI по оси Y, ступень ' + (i + 1);
-      row.appendChild(radio); row.appendChild(lab); row.appendChild(xi); row.appendChild(yi);
-      rows.appendChild(row);
-    }
-    const updateRows = () => {
-      const c = Number(cntSel.value) || 6;
-      let actIdx = -1;
-      document.querySelectorAll('input[name="mdpi-act"]').forEach((r) => { if (r.checked) actIdx = Number(r.value); });
-      if (actIdx >= c) { actIdx = c - 1; const r = $('mdpi-act-' + actIdx); if (r) r.checked = true; }
-      for (let i = 0; i < 6; i++) {
-        const dis = i >= c;
-        $('mdpi-row-' + i).classList.toggle('disabled', dis);
-        $('mdpi-act-' + i).disabled = dis; $('mdpi-x-' + i).disabled = dis; $('mdpi-y-' + i).disabled = dis;
-      }
-      idxSel.value = String(actIdx < 0 ? 0 : actIdx);
-    };
-    cntSel.onchange = updateRows;
-    idxSel.onchange = () => { const r = $('mdpi-act-' + idxSel.value); if (r && !r.disabled) r.checked = true; };
-    rows.onchange = () => { const r = document.querySelector('input[name="mdpi-act"]:checked'); if (r) idxSel.value = r.value; };
-    updateRows();
-  }
-  async function applyMouseDpi() {
-    const s = app.mouse; if (!s) return;
-    const count = Number($('mdpi-count').value);
-    const checked = document.querySelector('input[name="mdpi-act"]:checked');
-    const index = checked ? Number(checked.value) : 0;
-    const values = [], values_y = [];
-    for (let i = 0; i < 6; i++) {
-      const x = Number($('mdpi-x-' + i).value), y = Number($('mdpi-y-' + i).value);
-      if (!Number.isFinite(x) || x < 200 || x > 42000 || !Number.isFinite(y) || y < 200 || y > 42000) {
-        toast(`DPI ступени ${i + 1}: допустимо 200–42000`, true); return;
-      }
-      values.push(Math.round(x)); values_y.push(Math.round(y));
-    }
-    if (index >= count) { toast('Активная ступень больше числа ступеней', true); return; }
-    const r = await post('/api/mouse/dpi', { index, count, values, values_y });
-    if (r.ok) { await loadMousePage(false); toast('DPI сохранены'); }
-    else toast('Ошибка: ' + r.error, true);
-  }
-  function fillMousePerf(s) {
-    const p = s.performance, rates = s.device.rates || [];
-    const rs = $('mperf-rate'); rs.innerHTML = '';
-    rates.forEach((r, i) => { const o = document.createElement('option'); o.value = String(i); o.textContent = r + ' Гц'; rs.appendChild(o); });
-    rs.value = String(Math.min(rates.length - 1, Math.max(0, p.rate_index || 0)));
-    $('mperf-lod').value = String(Math.min(2, Math.max(0, p.lod_index || 0)));
-    $('mperf-game').value = String(p.game_mode || 1);
-    $('mperf-deb-r').value = p.debounce; $('mperf-deb-n').value = p.debounce;
-    $('mperf-sleep-r').value = p.sleep; $('mperf-sleep-n').value = p.sleep;
-    $('mperf-ripple').checked = !!p.ripple;
-    $('mperf-angle').checked = !!p.angle_snap;
-    $('mperf-msync').checked = !!p.motion_sync;
-    $('mperf-rot').textContent = (p.rotate_deg || 0) + '°';
-    $('mperf-info').textContent = '';
-  }
-  async function applyMousePerf() {
-    const deb = Math.round(Number($('mperf-deb-n').value));
-    const sleep = Math.round(Number($('mperf-sleep-n').value));
-    if (!Number.isFinite(deb) || deb < 0 || deb > 20) { toast('Debounce: допустимо 0–20 мс', true); return; }
-    if (!Number.isFinite(sleep) || sleep < 0 || sleep > 60) { toast('Сон: допустимо 0–60 мин (0 = никогда)', true); return; }
-    let r = await post('/api/mouse/flags', {
-      lod_index: Number($('mperf-lod').value), ripple: $('mperf-ripple').checked,
-      angle_snap: $('mperf-angle').checked, motion_sync: $('mperf-msync').checked,
-      game_mode: Number($('mperf-game').value),
-    });
-    if (!r.ok) { toast('Ошибка: ' + r.error, true); return; }
-    r = await post('/api/mouse/debounce', { ms: deb });
-    if (!r.ok) { toast('Ошибка: ' + r.error, true); return; }
-    r = await post('/api/mouse/sleep', { minutes: sleep });
-    if (!r.ok) { toast('Ошибка: ' + r.error, true); return; }
-    r = await post('/api/mouse/rate', { index: Number($('mperf-rate').value) });
-    if (!r.ok) { toast('Ошибка: ' + r.error, true); return; }
-    await loadMousePage(false);
-    toast('Настройки сенсора сохранены');
-  }
-  /* ---------- mouse macros editor + host combo ---------- */
-  const MOUSE_MASK_NAMES = { 1: 'ЛКМ', 2: 'ПКМ', 4: 'СКМ', 8: 'Назад', 16: 'Вперёд' };
-  const MACRO_MOD_USAGES = [[1, 0xE0], [2, 0xE1], [4, 0xE2], [8, 0xE3]];
-  function macroEventLabel(e) {
-    if (e.k === 'mouse') return (MOUSE_MASK_NAMES[e.mask] || ('маска ' + e.mask)) + (e.down ? ' ↓' : ' ↑');
-    if (e.k === 'key') return 'Клавиша ' + usageName(e.usage) + (e.down ? ' ↓' : ' ↑');
-    if (e.k === 'delay') return 'Пауза ' + Math.max(0, Number(e.ms) || 0) + ' мс';
-    if (e.k === 'wheel') return 'Колесо ' + ((Number(e.dir) || 1) > 0 ? '↑' : '↓');
-    return '?';
-  }
-  function macroCopyEvents(evs) { return evs.map((e) => Object.assign({}, e)); }
-  function fillMacroKeySelect() {
-    const sel = $('mmac-key'); if (!sel || sel.options.length) return;
-    Object.keys(USAGE).map(Number).filter((u) => u >= 4).sort((a, c) => a - c).forEach((u) => {
-      const o = document.createElement('option'); o.value = String(u);
-      o.textContent = `${usageName(u)} (0x${u.toString(16).toUpperCase()})`; sel.appendChild(o);
-    });
-    sel.value = String(CODE_USAGE.KeyA || 4);
-  }
-  function updateMacroCaptureBtn() {
-    const btn = $('mmac-key-capture'); if (!btn) return;
-    btn.textContent = app.macroKeyCapture ? 'Отмена захвата (Esc)' : 'Захватить нажатие с клавиатуры';
-    btn.classList.toggle('active', !!app.macroKeyCapture);
-  }
-  function renderMacroSteps() {
-    const box = $('mmac-steps'); if (!box) return;
-    const evs = (app.macroEdit && app.macroEdit.events) || [];
-    box.innerHTML = '';
-    if (!evs.length) {
-      const d = document.createElement('div'); d.className = 'muted small';
-      d.textContent = 'Шагов пока нет — добавьте действия ниже или нажмите пресет автокликера.';
-      box.appendChild(d); return;
-    }
-    evs.forEach((e, idx) => {
-      const row = document.createElement('div'); row.className = 'mmac-step';
-      const n = document.createElement('span'); n.className = 'mmac-n'; n.textContent = String(idx + 1);
-      const t = document.createElement('span'); t.className = 'mmac-label'; t.textContent = macroEventLabel(e);
-      const up = document.createElement('button'); up.className = 'small'; up.textContent = '↑'; up.title = 'Выше';
-      up.dataset.act = 'up'; up.dataset.idx = String(idx); if (idx === 0) up.disabled = true;
-      const dn = document.createElement('button'); dn.className = 'small'; dn.textContent = '↓'; dn.title = 'Ниже';
-      dn.dataset.act = 'down'; dn.dataset.idx = String(idx); if (idx === evs.length - 1) dn.disabled = true;
-      const del = document.createElement('button'); del.className = 'small'; del.textContent = '×'; del.title = 'Удалить';
-      del.dataset.act = 'del'; del.dataset.idx = String(idx);
-      row.appendChild(n); row.appendChild(t); row.appendChild(up); row.appendChild(dn); row.appendChild(del);
-      box.appendChild(row);
-    });
-  }
-  function macroLoadEditor(button) {
-    app.macroEditBtn = button;
-    const saved = app.macros[button];
-    app.macroEdit = saved
-      ? { name: saved.name || '', trigger: saved.trigger || 0, events: macroCopyEvents(saved.events || []) }
-      : { name: '', trigger: 0, events: [] };
-    if (!app.macroEdit.name && app.mouse && app.mouse.buttons[button] && app.mouse.buttons[button].macro_name)
-      app.macroEdit.name = app.mouse.buttons[button].macro_name;
-    $('mmac-name').value = app.macroEdit.name;
-    $('mmac-trigger').value = String(app.macroEdit.trigger);
-    $('mmac-info').textContent = saved ? 'Загружен сохранённый макрос' : 'Новый макрос';
-    renderMacroSteps();
-  }
-  function fillMacroPanel(keepEditor) {
-    fillMacroKeySelect();
-    const sel = $('mmac-btn'); if (!sel) return;
-    sel.innerHTML = '';
-    for (let i = 0; i < 6; i++) {
-      const o = document.createElement('option'); o.value = String(i);
-      let label = `${i + 1}. ${MOUSE_BTN_NAMES[i]}`;
-      const b = app.mouse && app.mouse.buttons[i];
-      if (b && b.type === 4) label += ' — макрос' + (b.macro_name ? ' «' + b.macro_name + '»' : '');
-      o.textContent = label; sel.appendChild(o);
-    }
-    let btn = (typeof app.macroEditBtn === 'number' && app.macroEditBtn >= 0 && app.macroEditBtn <= 5) ? app.macroEditBtn : 3;
-    if (!app.macroEdit && app.mouse && app.mouse.buttons[3] && app.mouse.buttons[3].type !== 4 &&
-        app.mouse.buttons[4] && app.mouse.buttons[4].type === 4) btn = 4;
-    sel.value = String(btn);
-    if (keepEditor && app.macroEdit) {
-      app.macroEditBtn = btn;
-      renderMacroSteps();
-      updateMacroCaptureBtn();
-    } else macroLoadEditor(btn);
-  }
-  function addMacroEvent(e) {
-    if (!app.macroEdit) return;
-    if (app.macroEdit.events.length >= 255) { toast('Слишком много шагов (максимум 255)', true); return; }
-    app.macroEdit.events.push(e);
-    renderMacroSteps();
-  }
-  function addMacroStepFromButton(btn) {
-    const kind = btn.dataset.add, arg = Number(btn.dataset.arg);
-    if (kind === 'mouse-down') addMacroEvent({ k: 'mouse', down: true, mask: arg });
-    else if (kind === 'mouse-up') addMacroEvent({ k: 'mouse', down: false, mask: arg });
-    else if (kind === 'wheel') addMacroEvent({ k: 'wheel', dir: arg });
-  }
-  function addMacroDelay() {
-    let ms = Math.round(Number($('mmac-delay').value));
-    if (!Number.isFinite(ms)) ms = 50;
-    ms = Math.max(0, Math.min(65535, ms));
-    $('mmac-delay').value = String(ms);
-    addMacroEvent({ k: 'delay', ms });
-  }
-  function addMacroKey(down) {
-    const u = Number($('mmac-key').value) || 0;
-    if (!u) { toast('Выберите клавишу', true); return; }
-    addMacroEvent({ k: 'key', down: !!down, usage: u });
-  }
-  function toggleMacroCapture() {
-    app.macroKeyCapture = !app.macroKeyCapture;
-    updateMacroCaptureBtn();
-    if (app.macroKeyCapture) toast('Нажмите клавишу или сочетание (Esc — отмена)…');
-  }
-  function applyAutoclickerPreset(trigger) {
-    if (!app.macroEdit) return;
-    let iv = Math.round(Number($('mmac-interval').value));
-    if (!Number.isFinite(iv)) iv = 50;
-    iv = Math.max(5, Math.min(5000, iv));
-    $('mmac-interval').value = String(iv);
-    app.macroEdit.trigger = trigger;
-    $('mmac-trigger').value = String(trigger);
-    app.macroEdit.name = trigger === 0 ? 'AutoClick Hold' : 'AutoClick Toggle';
-    $('mmac-name').value = app.macroEdit.name;
-    app.macroEdit.events = [
-      { k: 'mouse', down: true, mask: 1 }, { k: 'delay', ms: iv },
-      { k: 'mouse', down: false, mask: 1 }, { k: 'delay', ms: iv },
-    ];
-    renderMacroSteps();
-    toast('Пресет автокликера загружен — нажмите «Записать макрос в мышь»');
-  }
-  function onMacroStepClick(e) {
-    const btn = e.target.closest('button[data-act]'); if (!btn || !app.macroEdit) return;
-    const idx = Number(btn.dataset.idx), act = btn.dataset.act, evs = app.macroEdit.events;
-    if (act === 'del') evs.splice(idx, 1);
-    else if (act === 'up' && idx > 0) { const t = evs[idx - 1]; evs[idx - 1] = evs[idx]; evs[idx] = t; }
-    else if (act === 'down' && idx < evs.length - 1) { const t = evs[idx + 1]; evs[idx + 1] = evs[idx]; evs[idx] = t; }
-    renderMacroSteps();
-  }
-  async function applyMacro() {
-    if (!app.macroEdit) return;
-    const name = ($('mmac-name').value || '').trim();
-    const trigger = Number($('mmac-trigger').value) || 0;
-    const events = app.macroEdit.events || [];
-    if (!name) { toast('Введите название макроса', true); return; }
-    if (new TextEncoder().encode(name).length > 48) { toast('Название слишком длинное (до 48 байт)', true); return; }
-    if (!events.length) { toast('Добавьте хотя бы один шаг макроса', true); return; }
-    if (events.length > 255) { toast('Слишком много шагов (максимум 255)', true); return; }
-    const btn = app.macroEditBtn;
-    const r = await post('/api/mouse/macro', { button: btn, name, trigger, events, assign: true });
-    if (!r.ok) { toast('Ошибка: ' + (r.error || '?'), true); return; }
-    app.macros[btn] = { name, trigger, events: macroCopyEvents(events) };
-    app.macroEdit = { name, trigger, events: macroCopyEvents(events) };
-    app.macroEditBtn = btn;
-    await loadMousePage(false);
-    $('mmac-info').textContent = `Записано: «${name}» → ${MOUSE_BTN_NAMES[btn]}`;
-    toast(`Макрос «${name}» записан и назначен на кнопку «${MOUSE_BTN_NAMES[btn]}»`);
-  }
-  async function loadComboState() {
-    const c = await api('/api/mouse/combo');
-    if (!c || !c.ok) return;
-    app.combo = c;
-    const cb = $('mcombo-enabled'), info = $('mcombo-info');
-    if (!cb || !info) return;
-    cb.disabled = !c.supported;
-    cb.checked = !!c.supported && !!c.enabled;
-    if (!c.supported) info.textContent = ' — на этой ОС недоступно (только Windows)';
-    else info.textContent = c.installed ? (c.enabled ? ' — перехват активен' : ' — выключено') : ' — перехват не установлен';
-  }
-  async function applyComboToggle() {
-    const on = $('mcombo-enabled').checked;
-    const r = await post('/api/mouse/combo', { enabled: on });
-    if (!r.ok) { toast('Ошибка: ' + (r.error || '?'), true); await loadComboState(); return; }
-    await loadComboState();
-    toast(on ? 'Комбинация «боковая + колесо → громкость» включена' : 'Комбинация выключена');
-  }
-  async function loadMousePage(refreshToast) {
-    await loadComboState();
-    const s = await api('/api/mouse');
-    if (!s || !s.ok) { toast('Ошибка API мыши: ' + ((s && s.error) || '?'), true); return; }
-    app.mouse = s;
-    const online = !!s.connected;
-    $('mouse-offline').hidden = online; $('mouse-online').hidden = !online; $('mouse-settings').hidden = !online;
-    const badge = $('mouse-badge');
-    if (!online) { badge.textContent = 'не найдена'; badge.className = 'badge badge-disconnected'; return; }
-    badge.textContent = 'подключена'; badge.className = 'badge badge-ok';
-    const d = s.device;
-    $('mouse-conn').textContent = d.kind === 'wired' ? 'USB-кабель (PID 0x0011)'
-      : (d.kind === 'dongle8k' ? '2.4G приёмник 8K (PID 0x1020)' : '2.4G приёмник 1K (PID 0x1021)');
-    $('mouse-fw').textContent = d.version || '—';
-    if (d.has_devinfo) {
-      let b = (d.battery >= 0 ? d.battery + '%' : '—');
-      if (d.charging) b += ' — заряжается';
-      $('mouse-batt').textContent = b;
-    } else $('mouse-batt').textContent = 'нет данных';
-    $('mouse-active-prof').textContent = '#' + (s.profile + 1) + ' — ' + (s.profile_names[s.profile] || '');
-    const ms = await api('/api/mouse/macros');
-    app.macros = {};
-    if (ms && ms.ok && ms.macros) ms.macros.forEach((m) => { app.macros[m.button] = { name: m.name, trigger: m.trigger, events: m.events || [] }; });
-    fillMouseProfiles(s); fillMouseDpi(s); fillMousePerf(s); buildMouseButtons(s);
-    fillMacroPanel(!!app.macroEdit);
-    if (refreshToast) toast('Настройки мыши перечитаны');
-  }
-
   function bind() {
-    /* mouse page */
-    $('mouse-refresh').addEventListener('click', () => loadMousePage(true));
-    $('mdpi-apply').addEventListener('click', applyMouseDpi);
-    $('mperf-apply').addEventListener('click', applyMousePerf);
-    $('mperf-deb-r').addEventListener('input', () => { $('mperf-deb-n').value = $('mperf-deb-r').value; });
-    $('mperf-deb-n').addEventListener('input', () => { const v = Math.max(0, Math.min(20, Number($('mperf-deb-n').value) || 0)); $('mperf-deb-r').value = v; });
-    $('mperf-sleep-r').addEventListener('input', () => { $('mperf-sleep-n').value = $('mperf-sleep-r').value; });
-    $('mperf-sleep-n').addEventListener('input', () => { const v = Math.max(0, Math.min(60, Number($('mperf-sleep-n').value) || 0)); $('mperf-sleep-r').value = v; });
-    window.addEventListener('keydown', onMouseCaptureKeyDown, true);
-    window.addEventListener('blur', () => {
-      if (app.macroKeyCapture) { app.macroKeyCapture = false; updateMacroCaptureBtn(); }
-      if (app.mouseKeyCapture >= 0) { const i = app.mouseKeyCapture; app.mouseKeyCapture = -1; if (!$('page-mouse').hidden) renderMouseBtnDetail(i); }
-    });
-    $('mmac-btn').addEventListener('change', () => macroLoadEditor(Number($('mmac-btn').value)));
-    $('mmac-name').addEventListener('input', () => { if (app.macroEdit) app.macroEdit.name = $('mmac-name').value; });
-    $('mmac-trigger').addEventListener('change', () => { if (app.macroEdit) app.macroEdit.trigger = Number($('mmac-trigger').value); });
-    $('mmac-preset-hold').addEventListener('click', () => applyAutoclickerPreset(0));
-    $('mmac-preset-toggle').addEventListener('click', () => applyAutoclickerPreset(1));
-    $('mmac-clear').addEventListener('click', () => { if (app.macroEdit) { app.macroEdit.events = []; renderMacroSteps(); } });
-    document.querySelectorAll('.mmac-add').forEach((b) => b.addEventListener('click', () => addMacroStepFromButton(b)));
-    $('mmac-add-delay').addEventListener('click', addMacroDelay);
-    $('mmac-key-down').addEventListener('click', () => addMacroKey(true));
-    $('mmac-key-up').addEventListener('click', () => addMacroKey(false));
-    $('mmac-key-capture').addEventListener('click', toggleMacroCapture);
-    $('mmac-apply').addEventListener('click', applyMacro);
-    $('mmac-steps').addEventListener('click', onMacroStepClick);
-
     $('btn-refresh').addEventListener('click', async () => { await refreshStatus(); await loadUsbPoll(); toast('Статус обновлён'); });
     $('usb-poll-apply').addEventListener('click', applyUsbPoll);
     $('btn-ping').addEventListener('click', doPing);

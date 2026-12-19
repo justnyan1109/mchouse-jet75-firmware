@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
+- Web panel UI redesign (`cfgd/web/index.html`, `style.css`, `app.js`): minimalist dark glass theme
+  with a left navigation rail (inline SVG icons, active indicator), subtle animated background,
+  page/card entry animations, custom buttons/inputs/checkboxes/range sliders/scrollbars and
+  responsive mobile tab bar; top cards of every page got consistent headings, and the profiles
+  grid now sits above the backup/OTA cards. Direct links (`#overview`, `#keys`, …), element IDs
+  and all HTTP/HID APIs are unchanged.
 - Non-blocking runtime LED transport: `api_i2c_write_async()` drives I2C2 master writes from
   the I2C2 EV/ER interrupts (BTF-only master TX state machine, NVIC priority 2); blocking
   `api_i2c_write()` remains for boot-time LED controller configuration. `leds_service()` was
@@ -19,6 +25,12 @@ All notable changes to this project are documented here. The format follows
   (both banks) with `i2c_errors=0`; `hil_smoke.py` 14/14. Also strengthened
   `hil_smoke.py` `GET_LIGHTING` check (`effects_count >= 9`, `flags <= 7`, reject
   `SET_LIGHT_FLAGS(8)` with status 4 without changing active flags).
+
+### Removed
+- Web panel mouse page (MCHOSE A7 Ultra) removed from the UI for now: `"mouse"` dropped from
+  `profile.ui.pages`, `#page-mouse` markup and mouse-specific JS code/bindings deleted (CSS
+  mouse styles removed). cfgd `/api/mouse*` backend endpoints and the A7 Ultra support code
+  remain in place but are currently hidden from the panel.
 
 ## [0.3.0] - 2026-12-19
 
