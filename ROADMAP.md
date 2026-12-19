@@ -22,13 +22,16 @@ firmware and cfgd changes go into `CHANGELOG.md`.
    37392 bytes) covering all 8 profile slots, macro blob, profile metadata/names/active slot
    and virtual axes page; firmware `0x64 WRITE_FLASH_PAGE` chunked verified page writer limited
    to data flash; cfgd `GET /api/backup`, `POST /api/restore` and «Профили» download/restore UI.
-6. **0.4.2 Recovery & OTA — self-OTA done on `main`**: `J75O` v1 `.ota` package from
+6. **0.4.2 Recovery & OTA — done on `main`**: `J75O` v1 `.ota` package from
    `mkimage.py`; firmware `0x65 OTA_BEGIN` / `0x66 OTA_DATA` / `0x67 OTA_FINISH` stages raw
    code in free flash regions A/B/C (220 pages = 56,320 B, last two flash pages excluded
    after hardware showed writing them breaks boot), verifies read-back CRC32, sets trial flag
    and applies via RAM-resident `.ramfunc` with byte-per-page verify and reset; failures fall
    back to native Upgrader. Tools `ota_cli.py` (`--verify`/`--check`), cfgd `POST /api/ota`
-   and «Профили» OTA card, `hil_smoke.py` guard check. Remaining: boot recovery key combination.
+   and «Профили» OTA card, `hil_smoke.py` guard check. Boot recovery key combination:
+   hold Esc (scan 50) + Backspace (scan 44) at power-on during calibration (both ≥300 raw
+   counts below 80-key mean for 16 scans) → trial flag + reset into native Upgrader;
+   `keys_boot_recovery()` checked in `main()`. Physical hold check pending user verification.
 7. **0.4.3 USB/polish**: tunable USBHS polling rate up to 8 kHz with latency verification,
    signed release artifacts, automated HIL smoke scripts (`GET_INFO`/`PING`/`READ_FLASH`/
    `GET_LEDSTATS`/profiles/lighting flags) and release notes.
@@ -132,7 +135,9 @@ firmware and cfgd changes go into `CHANGELOG.md`.
   `0x08033100..0x08033FFF` (last two pages of the 256 KiB window excluded), read-back CRC32
   check, trial-flag + RAM-resident `.ramfunc` apply with per-page byte verify and reset,
   fallback to native Upgrader; `tools/ota_cli.py`, cfgd `POST /api/ota` + «Профили» UI.
-- Recovery key combination at boot (remaining 0.4.2 item).
+- **Boot recovery key combination (done on `main`)**: Esc (scan 50) + Backspace (scan 44)
+  held at power-on during baseline calibration (each ≥300 raw counts below 80-key mean for
+  16 scans) → trial flag + reset to native Upgrader; checked in `main()` before USB confirm.
 - Tunable polling rate up to 8 kHz on USBHS, verify latency and scan timing.
 - Signed release artifacts, automated HIL smoke scripts (`GET_INFO`/`PING`/`READ_FLASH`/
   `GET_LEDSTATS`/profiles/lighting flags), signed release notes.

@@ -128,6 +128,14 @@ python tools/custom_hid.py enter-boot    # sends vendor command 0xFE; device res
 python tools/glw_flash.py flash --image firmware/stock/update_jet75II.bin --no-backup --yes
 ```
 
+Boot recovery key combination: hold **Esc + Backspace** while powering the keyboard on
+(keep both fully pressed for the first ~0.3 s). During the initial resting-baseline
+calibration `keys_poll()` checks Esc (scan 50) and Backspace (scan 44) against the mean raw
+value of all 80 keys for 16 consecutive scans; when both are ≥300 filtered ADC counts below
+that mean, `main()` sets the trial flag and resets into the native Upgrader
+(`0x41E4:0x211B`). This works without cfgd/tools and before USB enumeration; the combo is
+ignored after calibration finishes (normal typing never triggers it).
+
 Recovery guarantees:
 
 - Native bootloader is at `0x0–0x4FFF` and is never erased/written by our images.

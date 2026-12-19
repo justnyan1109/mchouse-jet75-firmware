@@ -70,6 +70,11 @@ raw code: 220 staging pages = `56,320` bytes (`0xDC00`).
   scan index).
 - The 4-sample moving average gives the filtered value used for depth:
   `depth = clamp((baseline - value) * 4096 / range, 0..1600)`.
+- Boot recovery combo (`BOARD_RECOVERY_*` in `board.h`): Esc (scan index 50) + Backspace
+  (scan index 44) held at power-on, each ≥300 filtered ADC counts below the 80-key raw mean
+  for 16 consecutive scans during initial calibration, resets into the native Upgrader
+  (`0x41E4:0x211B`). Checked only while uncalibrated; normal resting values are within ~130
+  counts of the mean, so no false triggers.
 
 ### LEDs
 

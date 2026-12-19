@@ -26,6 +26,8 @@ static uint8_t  key_down[ SENSOR_KEYS ];
 static uint32_t cal_sum[ SENSOR_KEYS ];
 static uint16_t cal_n;
 static uint8_t  calibrated;
+static uint8_t  boot_recovery;                /* Esc+Backspace held at boot -> Upgrader */
+static uint8_t  recovery_hits;
 static uint32_t last_scans;
 static uint8_t  last_report[ 8 ];
 static uint8_t  report_pending;
@@ -335,6 +337,8 @@ void keys_init( void )
     rest_tracking = 0;
     cal_n = 0;
     calibrated = 0;
+    boot_recovery = 0;
+    recovery_hits = 0;
     base_layer = 0;
     ui_layer = 0;
     last_scans = 0;
@@ -505,6 +509,11 @@ int keys_calibrated( void )
     return calibrated;
 }
 
+int keys_boot_recovery( void )
+{
+    return boot_recovery;
+}
+
 int keys_any_down( void )
 {
     int i;
@@ -546,6 +555,28 @@ void keys_poll( void )
 
     if( !calibrated )
     {
+        /* Boot recovery combo: while the resting baseline is still being measured, both
+         * recovery keys reading well below the 80-key mean means they are held pressed.
+         * Checked only during the first BOARD_KEY_CAL_SCANS calibration scans. */
+        if( !boot_recovery )
+        {
+            uint32_t sum = 0;
+            uint32_t avg;
+            uint32_t lit_a;
+            uint32_t lit_b;
+            for( i = 0; i < (int)SENSOR_KEYS; i++ ) sum += sensor_val[ i ];
+            avg = sum / SENSOR_KEYS;
+            lit_a = (uint32_t)sensor_val[ BOARD_RECOVERY_KEY_A ] + BOARD_RECOVERY_RAW_MARGIN;
+            lit_b = (uint32_t)sensor_val[ BOARD_RECOVERY_KEY_B ] + BOARD_RECOVERY_RAW_MARGIN;
+            if( avg > BOARD_RECOVERY_RAW_MARGIN && lit_a < avg && lit_b < avg )
+            {
+                if( ++recovery_hits >= BOARD_RECOVERY_SCANS ) boot_recovery = 1;
+            }
+            else
+            {
+                recovery_hits = 0;
+            }
+        }
         for( i = 0; i < (int)SENSOR_KEYS; i++ )
         {
             cal_sum[ i ] += sensor_val[ i ];

@@ -36,6 +36,15 @@
 #define BOARD_RAM_BASE              0x20000000UL
 #define BOARD_RAM_SIZE              0x8000UL        /* 32 KiB SRAM configuration */
 
+/* ---- boot recovery combo: hold Esc (scan 50) + Backspace (scan 44) at power-on ----
+ * Both keys must read at least BOARD_RECOVERY_RAW_MARGIN below the mean raw value of all
+ * 80 keys for BOARD_RECOVERY_SCANS consecutive scans during initial calibration; the app
+ * then sets the trial flag and resets into the native Upgrader (0x41E4:0x211B). */
+#define BOARD_RECOVERY_KEY_A         50u      /* Esc */
+#define BOARD_RECOVERY_KEY_B         44u      /* Backspace */
+#define BOARD_RECOVERY_RAW_MARGIN    300u     /* filtered ADC counts below 80-key mean */
+#define BOARD_RECOVERY_SCANS         16u      /* consecutive scans (~28 ms at ~577 scans/s) */
+
 /* ---- trial boot / fail-safe timing ---- */
 #define BOARD_IWDG_PRESCALER        4u              /* SDK IWDG_Prescaler_64 (LSI 40 kHz / 64) */
 #define BOARD_IWDG_RELOAD           1250u           /* ~2.0 s */

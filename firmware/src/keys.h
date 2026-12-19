@@ -10,6 +10,7 @@ void keys_recalibrate( void );          /* restart resting-baseline calibration 
 void keys_reset_state( void );          /* clear pressed/depth state */
 int  keys_calibrated( void );
 int  keys_any_down( void );
+int  keys_boot_recovery( void );        /* Esc+Backspace held during boot calibration -> Upgrader */
 uint8_t keys_ui_layer( void );          /* last effective keymap layer (held Fn / one-shot) */
 uint8_t keys_ui_base_layer( void );     /* 0 Windows or 2 Mac base layer */
 

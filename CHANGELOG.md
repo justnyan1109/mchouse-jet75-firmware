@@ -103,6 +103,17 @@ All notable changes to this project are documented here. The format follows
   status 4; diagnostic discovery: writing staging pages 190/191 (`0x0803FE00..0x0803FFFF`)
   caused reset into Upgrader, fixed by limiting stage A to 190 pages.
 
+- Boot recovery key combination (0.4.2): holding Esc (scan 50) + Backspace (scan 44) at
+  power-on, both ≥300 filtered ADC counts below the 80-key mean raw value for 16 consecutive
+  scans during initial baseline calibration, sets the trial flag and resets into the native
+  Upgrader (`0x41E4:0x211B`). Detection runs only while uncalibrated before USB enumeration;
+  board constants `BOARD_RECOVERY_KEY_A/B`, `BOARD_RECOVERY_RAW_MARGIN`, `BOARD_RECOVERY_SCANS`;
+  `keys_boot_recovery()` exported; `main()` calls `enter_upgrader()`; docs updated (FLASHING,
+  ARCHITECTURE, HARDWARE, FIRMWARE_API, ROADMAP). Device updated via self-OTA to timestamp
+  04:18:10 (raw 49652 B), self-OTA `--verify` matched and `hil_smoke.py` 13/13; physical
+  Esc+Backspace hold at power-on awaits user press check (resting raw offsets ≤130 counts,
+  margin 300, so normal boot is unaffected).
+
 ## [0.2.0] - 2026-12-19
 
 ### Added

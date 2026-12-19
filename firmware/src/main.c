@@ -95,6 +95,10 @@ int main( void )
         api_system_watchdog_feed( );
         sensor_task( );
         keys_poll( );
+        if( keys_boot_recovery( ) )
+        {
+            enter_upgrader( );                  /* Esc+Backspace held at power-on */
+        }
         profiles_tick( );
         leds_service( );
 

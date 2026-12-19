@@ -77,7 +77,10 @@ save) to keep Hall scan latency low.
    custom image can be flashed with `tools/glw_flash.py`. With bit 0 it jumps to `0x08005000`
    (our app).
 7. **On-demand**: vendor command `0xFE ENTER_BOOT` responds, writes trial bit 1, delays ~5 ms
-   and resets to Upgrader. Command `0xFD REBOOT` resets without forcing Upgrader.
+   and resets to Upgrader. Command `0xFD REBOOT` resets without forcing Upgrader. Hardware
+   recovery: holding Esc (scan 50) + Backspace (scan 44) at power-on, both ≥300 filtered ADC
+   counts below the 80-key raw mean for 16 consecutive calibration scans, makes `main()` call
+   `enter_upgrader()` (trial bit + reset → native Upgrader); ignored after calibration.
 8. **Self-OTA (`0x65..0x67`, `J75O` v1)**: `OTA_BEGIN`/`OTA_DATA` stage the raw linked code in
    free flash regions (`A 0x08034000..0x0803FDFF` 190 pages, `B 0x0802B100..0x0802BFFF`
    15 pages, `C 0x08033100..0x08033FFF` 15 pages; last two pages of the 256 KiB window are
