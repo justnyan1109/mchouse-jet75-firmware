@@ -7,7 +7,7 @@ state/flags, keymap read, profile slot validity, macro capabilities and per-key 
 
 Usage:
   python tools/hil_smoke.py
-  python tools/hil_smoke.py --expect-version "jet75-fw 0.2"
+  python tools/hil_smoke.py --expect-version "jet75-fw 0.3"
 """
 import argparse
 import os
@@ -37,7 +37,7 @@ def u32(b, off):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--expect-version", default="jet75-fw 0.2", help="expected GET_INFO prefix")
+    ap.add_argument("--expect-version", default="jet75-fw 0.3", help="expected GET_INFO prefix")
     args = ap.parse_args()
 
     results = []

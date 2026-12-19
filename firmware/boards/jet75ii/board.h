@@ -118,6 +118,6 @@
 /* ---- protocol limits ---- */
 #define BOARD_PROTO_READ_MAX        48u
 #define BOARD_PROTO_SENSOR_MAX      24u
-#define BOARD_PROTO_INFO_PREFIX     "jet75-fw 0.2 " /* + build date/time + " bf=<0|1>" */
+#define BOARD_PROTO_INFO_PREFIX     "jet75-fw 0.3 " /* + build date/time + " bf=<0|1>" */
 
 #endif /* BOARD_H */

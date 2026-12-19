@@ -174,8 +174,13 @@ def git_info():
     return (commit or "unknown"), (short or "unknown"), (describe or short or "unknown"), dirty
 
 
-def extract_unreleased_notes():
+def extract_unreleased_notes(version=None):
     text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    if version:
+        ver = version[1:] if version.startswith("v") else version
+        m = re.search(r"(?ms)^## \[%s\][^\n]*\n(.*?)(?=^## \[|\Z)" % re.escape(ver), text)
+        if m and m.group(1).strip():
+            return m.group(1).strip()
     m = re.search(r"(?ms)^## \[Unreleased\]\s*(.*?)(?=^## \[|\Z)", text)
     body = m.group(1).strip() if m else ""
     return body
@@ -327,7 +332,7 @@ def cmd_build(args):
     if args.notes_file:
         notes_body = Path(args.notes_file).read_text(encoding="utf-8")
     else:
-        notes_body = extract_unreleased_notes()
+        notes_body = extract_unreleased_notes(version)
     notes_path = out / "RELEASE_NOTES.md"
     notes_path.write_text(make_release_notes(version, commit, date_str, notes_body, prelim), encoding="utf-8")
     artifacts.append(("RELEASE_NOTES.md", notes_path))

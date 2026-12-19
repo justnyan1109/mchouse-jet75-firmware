@@ -35,7 +35,7 @@ python tools/layout_map.py            # offline layout/profile/firmware keymap c
 python tools/hil_layout_check.py      # guided keyboard mapping check (press prompted keys)
 python tools/hil_smoke.py             # automated post-flash smoke checks (no key presses)
 python tools/hid_latency.py --samples 25   # HID latency at current USB polling mode
-python tools/release.py verify --dir ../work/release/jet75-v0.2.0-dev   # verify signed release bundle
+python tools/release.py verify --dir ../work/release/jet75-v0.3.0   # verify signed release bundle
 pip install pynacl                    # only needed for release.py signing/verification
 ```
 

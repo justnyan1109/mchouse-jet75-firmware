@@ -185,7 +185,7 @@ LCtrl/LShift/LAlt/LGUI/RCtrl/RShift/RAlt/RGUI = 0x01/0x02/0x04/0x08/0x10/0x20/0x
 |---|---|---|---|
 | GET | `/api/status` | — | состояние сервера/устройства: `profile`, `device:{state,connected,product,info,info_ok,has_bootflag,bootflag}`, `related`, `endpoints` |
 | GET | `/api/profile` | — | исходный JSON профиля (страницы, команды, пресеты) |
-| GET | `/api/info` | — | `{"ok":true,"info":"jet75-fw 0.2 ... bf=0","bootflag":0}` (404 если нет нашей прошивки) |
+| GET | `/api/info` | — | `{"ok":true,"info":"jet75-fw 0.3 ... bf=0","bootflag":0}` (404 если нет нашей прошивки) |
 | POST | `/api/ping` | `{"data":"00112233"}` (hex, необязательно) | `{"ok":true,"len":4,"data":"00112233"}` |
 | POST | `/api/read` | `{"addr":"0x08005000","len":16}` (len 1..read_max) | `{"ok":true,"addr":"0x08005000","len":16,"data":"<hex>"}` |
 | POST | `/api/raw` | `{"cmd":1,"data":"<hex>"}` (cmd 0..255; data кладётся в байты 1.. отчёта) | `{"ok":true,"cmd":1,"reply":"<hex 64 байта>"}` |

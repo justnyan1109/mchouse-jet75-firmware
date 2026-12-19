@@ -1,8 +1,9 @@
 # Roadmap
 
-Status: **v0.2.0** released (2026-12-19). Remaining physical feel checks are post-release
-validation; next focus is 0.3 analog & lighting extras. Versions follow SemVer; user-visible
-firmware and cfgd changes go into `CHANGELOG.md`.
+Status: **v0.3.0** released (2026-12-19) ? includes all planned 0.3 analog/lighting/host-fed
+features and 0.4 backup/OTA/recovery/USB/release polish. Remaining physical feel checks are
+post-release validation. Versions follow SemVer; user-visible firmware and cfgd changes go
+into `CHANGELOG.md`.
 
 ## Execution plan (prioritized)
 
@@ -40,9 +41,9 @@ firmware and cfgd changes go into `CHANGELOG.md`.
    setting in former `light_pad` byte; FS clamps to 1 ms), `0x6A INJECT_GAMEPAD` +
    `tools/hid_latency.py` latency verification (8 kHz avg ~0.31–0.37 ms, 250 Hz ~2.88–3.99 ms),
    signed release bundles (`tools/release.py` Ed25519 keygen/build/verify, public key
-   `docs/release-signing-key.pub`, local verified bundle `work/release/jet75-v0.2.0-dev`,
+   `docs/release-signing-key.pub`, local verified bundle `work/release/jet75-v0.3.0`,
    `docs/RELEASE.md`), `hil_smoke.py` expanded to 14 checks, release notes generated from
-   CHANGELOG. Official version bump/tag remains a deliberate release step.
+   CHANGELOG. Official release cut as **v0.3.0** (firmware/cfgd version 0.3, tag `v0.3.0`, signed bundle `work/release/jet75-v0.3.0`).
 
 ## Released in 0.1.0
 
@@ -158,7 +159,7 @@ firmware and cfgd changes go into `CHANGELOG.md`.
   (`keygen`/`build`/`verify`), Ed25519 public key `docs/release-signing-key.pub`, private key
   outside repo, packages firmware `.bin/.ota`, cfgd Windows zip/Linux tar.gz, tools zip,
   `RELEASE_NOTES.md` from CHANGELOG, manifest + signed `SHA256SUMS`; `docs/RELEASE.md` with
-  process and HIL checklist; local signed/verified bundle `work/release/jet75-v0.2.0-dev`;
+  process and HIL checklist; local signed/verified bundle `work/release/jet75-v0.3.0`;
   `hil_smoke.py` 14 checks covering GET_INFO/PING/READ_FLASH/scan/LED/lighting/keymap/
   profiles/macros/axes/OTA/USB polling; CI uploads `jet75_fw.ota`.
 

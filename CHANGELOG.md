@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-19
+
 ### Added
 - Per-key depth-curve presets (settings blob v8, struct size 4092 B, automatic v7→v8
   migration preserving all settings; curves default to linear; v7 profile slots migrate on
@@ -142,7 +144,7 @@ All notable changes to this project are documented here. The format follows
   `jet75-tools.zip`, generates `RELEASE_NOTES.md` from CHANGELOG `[Unreleased]` with artifact
   hashes/HIL checklist, `release-manifest.json`, `SHA256SUMS`, Ed25519 `SHA256SUMS.sig`;
   `verify --dir` checks signature+checksums+manifest (PyNaCl). Local signed bundle built in
-  `work/release/jet75-v0.2.0-dev` and verified; docs `docs/RELEASE.md` added with release
+  `work/release/jet75-v0.3.0` and verified; docs `docs/RELEASE.md` added with release
   process, signing key handling, HIL checklist and measured USB polling latency table;
   CI uploads `jet75_fw.ota`; ROADMAP 0.4.3 marked done on `main`.
 
@@ -162,6 +164,11 @@ All notable changes to this project are documented here. The format follows
   flags=7 and switching slots exercised `lighting_profile_flash()` without reboot/errors
   (slot 1 cleared and flags restored to 3 afterwards). Physical appearance of the new effects
   and profile-switch flash awaits user visual check.
+
+- **v0.3.0 release**: firmware `GET_INFO` reports `jet75-fw 0.3 ...`, cfgd reports `cfgd 0.3`;
+  official signed bundle `work/release/jet75-v0.3.0` (firmware `.bin`/`.ota`, cfgd Windows
+  zip / Linux tar.gz, tools zip, release notes, manifest, Ed25519 `SHA256SUMS.sig`),
+  verified with `tools/release.py verify`; git tag `v0.3.0`.
 
 ## [0.2.0] - 2026-12-19
 

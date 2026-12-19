@@ -33,7 +33,7 @@
 #include <sys/types.h>
 #endif
 
-#define CFGD_VERSION "0.2"
+#define CFGD_VERSION "0.3"
 
 typedef struct
 {

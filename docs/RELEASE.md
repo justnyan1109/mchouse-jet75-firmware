@@ -48,11 +48,11 @@ and the public key reference.
 
 ```bash
 python tools/release.py build ^
-  --out ../work/release/jet75-v0.2.0-dev ^
-  --version v0.2.0-dev ^
+  --out ../work/release/jet75-v0.3.0 ^
+  --version v0.3.0 ^
   --private-key ../work/release-signing.key
 
-python tools/release.py verify --dir ../work/release/jet75-v0.2.0-dev
+python tools/release.py verify --dir ../work/release/jet75-v0.3.0
 ```
 
 `build` packages into `--out`:
