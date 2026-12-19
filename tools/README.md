@@ -17,7 +17,9 @@ pip install hid pyserial
 | `host_visualizer.py` | Host-fed lighting visualizers: `--mode cpu|temp|audio`; CDC sink (`--sink cdc`) renders 80-key frames via `HOST_FRAME` (Windows/Linux CPU load, thermal sysfs/psutil/WMI/`--temp-file`/`--temp-cmd`; audio = cava-style 16-band log-spectrum monochrome white vertical bars from desktop WASAPI loopback by default / `--source mic` / `--source wav`), cfgd sink (`--sink cfgd`) feeds `/api/scripts/host` for the bundled Lua scripts `cpu_load`/`temp_heat`/`audio_vu`. |
 | `layout_map.py` | Offline validator for the canonical physical layout `cfgd/profiles/jet75ii.layout.json`: 80 keys on a 16?6u grid, unique scan indices/labels, no overlaps, exact match with cfgd profile `ui.layout`, and every label against the firmware default layer-0 HID action via `scan_to_key()` (odd scan index ? keymap `i-2 mod 80`). `--apply-profile` syncs `ui.layout` from a coordinate map. |
 | `hil_layout_check.py` | Guided physical-key ? scan-index check: prompts for keys from the canonical layout `jet75ii.layout.json` and fails if the ADC/DMA stream shifts (the old `asd ? guo` mapping bug). |
-| `hil_smoke.py` | Automated HID smoke test after flashing (no key presses): version/bf=0, PING, flash read, Hall scan/errors, LED errors, lighting/flags, keymap, profile validity, macros/per-key colours, virtual axes configs, OTA capability/guard checks (`0x65/0x67` reject bad/incomplete sessions). |
+| `hil_smoke.py` | Automated HID smoke test after flashing (no key presses): version/bf=0, PING, flash read, Hall scan/errors, LED errors, lighting/flags, keymap, profile validity, macros/per-key colours, virtual axes configs, OTA capability/guard checks (`0x65/0x67` reject bad/incomplete sessions), `GET_USB_POLL` mode/bInterval/Hz check. |
+| `hid_latency.py` | Measures host-observed HID report latency (`--samples N`, `--json`) at the current USB polling mode via `0x6A INJECT_GAMEPAD` and the gamepad collection on EP4 (same bInterval as keyboard EP3). |
+| `release.py` | Release tooling: `keygen` Ed25519 signing key pair (private key outside repo, public `docs/release-signing-key.pub`), `build` packages `jet75_fw.bin`/`.ota`, cfgd Windows/Linux archives and tools zip with `RELEASE_NOTES.md` (from CHANGELOG Unreleased), `release-manifest.json`, `SHA256SUMS` + `SHA256SUMS.sig`; `verify --dir` checks signature, checksums and manifest (needs `pip install pynacl`). |
 | `gen_leds_inc.py` | Regenerate `firmware/boards/jet75ii/leds_map.inc` from the LED map JSON. |
 | `glw_ota_packets.py`, `ota_packets.py` | Protocol analysis helpers for GLW OTA frames (development). |
 
@@ -32,6 +34,9 @@ python tools/glw_flash.py flash --image firmware/stock/update_jet75II.bin --no-b
 python tools/layout_map.py            # offline layout/profile/firmware keymap consistency check
 python tools/hil_layout_check.py      # guided keyboard mapping check (press prompted keys)
 python tools/hil_smoke.py             # automated post-flash smoke checks (no key presses)
+python tools/hid_latency.py --samples 25   # HID latency at current USB polling mode
+python tools/release.py verify --dir ../work/release/jet75-v0.2.0-dev   # verify signed release bundle
+pip install pynacl                    # only needed for release.py signing/verification
 ```
 
 Onboard macros from the command line (the same JSON step format is used by the cfgd API

@@ -32,9 +32,14 @@ firmware and cfgd changes go into `CHANGELOG.md`.
    hold Esc (scan 50) + Backspace (scan 44) at power-on during calibration (both ≥300 raw
    counts below 80-key mean for 16 scans) → trial flag + reset into native Upgrader;
    `keys_boot_recovery()` checked in `main()`. Physical hold check pending user verification.
-7. **0.4.3 USB/polish**: tunable USBHS polling rate up to 8 kHz with latency verification,
-   signed release artifacts, automated HIL smoke scripts (`GET_INFO`/`PING`/`READ_FLASH`/
-   `GET_LEDSTATS`/profiles/lighting flags) and release notes.
+7. **0.4.3 USB/polish — done on `main`**: tunable USBHS HID polling modes (8k/4k/2k/1k/
+   500/250 Hz for EP3/EP4 via `0x68/0x69`, cfgd «USB polling (HID)» card, active profile
+   setting in former `light_pad` byte; FS clamps to 1 ms), `0x6A INJECT_GAMEPAD` +
+   `tools/hid_latency.py` latency verification (8 kHz avg ~0.31–0.37 ms, 250 Hz ~2.88–3.99 ms),
+   signed release bundles (`tools/release.py` Ed25519 keygen/build/verify, public key
+   `docs/release-signing-key.pub`, local verified bundle `work/release/jet75-v0.2.0-dev`,
+   `docs/RELEASE.md`), `hil_smoke.py` expanded to 14 checks, release notes generated from
+   CHANGELOG. Official version bump/tag remains a deliberate release step.
 
 ## Released in 0.1.0
 
@@ -138,9 +143,19 @@ firmware and cfgd changes go into `CHANGELOG.md`.
 - **Boot recovery key combination (done on `main`)**: Esc (scan 50) + Backspace (scan 44)
   held at power-on during baseline calibration (each ≥300 raw counts below 80-key mean for
   16 scans) → trial flag + reset to native Upgrader; checked in `main()` before USB confirm.
-- Tunable polling rate up to 8 kHz on USBHS, verify latency and scan timing.
-- Signed release artifacts, automated HIL smoke scripts (`GET_INFO`/`PING`/`READ_FLASH`/
-  `GET_LEDSTATS`/profiles/lighting flags), signed release notes.
+- **Tunable USBHS polling rate (done on `main`)**: modes 0..5 = 8/4/2 kHz, 1 kHz, 500/250 Hz
+  for EP3/EP4 bInterval (HS exponent 1..6; FS 1/1/1/1/2/4 ms), stored in active profile v8
+  `usb_poll_mode` byte (former `light_pad`, old blobs default 8 kHz), commands
+  `0x68 GET_USB_POLL` / `0x69 SET_USB_POLL` / `0x6A INJECT_GAMEPAD`, cfgd
+  `GET/POST /api/usb_poll` + «Обзор» card; latency verified with `tools/hid_latency.py`
+  (8 kHz ~0.31–0.37 ms avg vs 250 Hz ~2.88–3.99 ms; scan rate ~550–580 Hz, errors=0).
+- **Signed release artifacts & notes (done on `main`)**: `tools/release.py`
+  (`keygen`/`build`/`verify`), Ed25519 public key `docs/release-signing-key.pub`, private key
+  outside repo, packages firmware `.bin/.ota`, cfgd Windows zip/Linux tar.gz, tools zip,
+  `RELEASE_NOTES.md` from CHANGELOG, manifest + signed `SHA256SUMS`; `docs/RELEASE.md` with
+  process and HIL checklist; local signed/verified bundle `work/release/jet75-v0.2.0-dev`;
+  `hil_smoke.py` 14 checks covering GET_INFO/PING/READ_FLASH/scan/LED/lighting/keymap/
+  profiles/macros/axes/OTA/USB polling; CI uploads `jet75_fw.ota`.
 
 ### Repository housekeeping
 - Keep `firmware/src/api/*` free of feature logic; new features are modules with init + tick

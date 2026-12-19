@@ -49,6 +49,8 @@
  *   0x60 INJECT_KBD -> req[1]=mods, req[2..17]=16-byte usage bitmap (injected keys merged with physical)
  *   0x61 INJECT_CONSUMER -> req[1..2]=consumer usage LE, req[3..4]=system usage LE
  *   0x62 INJECT_MOUSE -> req[1]=buttons bitmask, req[2]=dx int8, req[3]=dy int8, req[4]=wheel int8
+ *   0x6A INJECT_GAMEPAD -> req[1..4]=X,Y,Z,Rz int8; sends gamepad report id 6 on EP4
+ *        (used for latency/polling verification via the non-exclusive gamepad HID collection)
  *   0x63 PROFILE_CLEAR -> req[1]=slot (non-active) -> invalidate slot blob ([2]=slot; status 4 bad/active slot)
  *   0x64 WRITE_FLASH_PAGE -> [addr u32 LE, offset u16 LE, len u8, data len<=56]; chunks fill a 256-byte
  *        page (offset 0 starts, sequential), last chunk erases+writes+verifies the page; only data
@@ -61,6 +63,11 @@
  *        ([2..5]=page count), then RAM apply rewrites app flash, verifies every page, clears
  *        trial flag and resets; failure before apply returns status 3/4/5 and old firmware keeps
  *        running; failure during apply resets into native Upgrader (trial flag stays set)
+ *   0x68 GET_USB_POLL -> [2]=mode (0..5: 8k/4k/2k/1k/500/250 Hz), [3]=HS bInterval,
+ *        [4]=FS bInterval, [5..6]=nominal HS rate Hz u16 LE
+ *   0x69 SET_USB_POLL -> req[1]=mode (0..5); saves active profile settings, replies [2]=mode,
+ *        then resets when the active descriptor mode differs so USB re-enumerates with new
+ *        EP3/EP4 bInterval; status 4 bad mode, 3 flash save error
  *   0x35 SAVE_SETTINGS -> write RAM settings to active profile slot
  *   0x36 RESET_SETTINGS -> stock defaults + save
  *   0x37 RECALIBRATE -> restart resting baseline calibration
@@ -84,6 +91,7 @@
 #include "api/api_time.h"
 #include "api/api_system.h"
 #include "api/api_flash.h"
+#include "api/api_usb.h"
 #include "macros.h"
 #include "profiles.h"
 #include "axes.h"
@@ -930,6 +938,69 @@ void proto_poll( void )
             api_time_delay_ms( 20 );
             irq_disable( );
             ota_apply_ram( pages << 8 );             /* never returns */
+            break;
+        }
+        case 0x68:                                  /* GET_USB_POLL: active polling mode + bIntervals */
+        {
+            uint8_t mode = api_usb_poll_mode( );
+            uint16_t hz = api_usb_poll_hz( mode );
+            resp[ 2 ] = mode;
+            resp[ 3 ] = api_usb_hs_binterval( );
+            resp[ 4 ] = api_usb_fs_binterval( );
+            resp[ 5 ] = (uint8_t)( hz & 0xFF );
+            resp[ 6 ] = (uint8_t)( hz >> 8 );
+            break;
+        }
+        case 0x69:                                  /* SET_USB_POLL: save mode + reset to re-enumerate */
+        {
+            uint8_t mode = req[ 1 ];
+            if( mode >= 6u )
+            {
+                resp[ 1 ] = 4;
+                break;
+            }
+            uint8_t old = settings_usb_poll_rate;
+            if( mode != old )
+            {
+                settings_usb_poll_rate = mode;
+                if( settings_save( ) != 0 )
+                {
+                    settings_usb_poll_rate = old;
+                    resp[ 1 ] = 3;
+                    break;
+                }
+            }
+            resp[ 2 ] = mode;
+            if( mode != api_usb_poll_mode( ) )
+            {
+                /* app is enumerated now, so clear the trial flag before self-reset; otherwise
+                 * changing polling mode within the first second would land in Upgrader */
+                if( bootflag_write_bit0( 0 ) != 0 )
+                {
+                    resp[ 1 ] = 3;
+                    break;
+                }
+                send_resp( resp );
+                api_time_delay_ms( 20 );
+                api_system_reset( );
+            }
+            break;
+        }
+        case 0x6A:                                  /* INJECT_GAMEPAD: report id 6 on EP4 */
+        {
+            uint8_t rep[ 5 ];
+            int tries;
+            rep[ 0 ] = 6u;
+            rep[ 1 ] = req[ 1 ];
+            rep[ 2 ] = req[ 2 ];
+            rep[ 3 ] = req[ 3 ];
+            rep[ 4 ] = req[ 4 ];
+            for( tries = 0; tries < 400; tries++ )
+            {
+                if( hid_ext_send( rep, 5 ) == 0 ) break;
+                api_time_delay_us( 50 );
+            }
+            if( tries >= 400 ) resp[ 1 ] = 3;
             break;
         }
         case 0x60:                                  /* INJECT_KBD: full injected keyboard state */

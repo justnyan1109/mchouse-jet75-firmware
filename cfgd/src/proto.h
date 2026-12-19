@@ -102,6 +102,11 @@ int proto_ota_begin( const profile_t *pf, uint32_t size, uint32_t crc, uint32_t 
 int proto_ota_data( const profile_t *pf, uint32_t offset, const uint8_t *data, int len );
 int proto_ota_finish( const profile_t *pf, uint32_t *pages );
 
+/* USB polling mode (0..5: 8k/4k/2k/1k/500/250 Hz): GET returns active mode + intervals/Hz;
+ * SET saves the active profile setting and makes the firmware reset to re-enumerate. */
+int proto_get_usb_poll( const profile_t *pf, int *mode, int *hs_interval, int *fs_interval, int *hz );
+int proto_set_usb_poll( const profile_t *pf, int mode );
+
 /* Live colours: set all 80 matrix LEDs (RGB triplets) on the keyboard (RAM, ~1 s timeout) */
 int proto_live_frame( const profile_t *pf, const uint8_t *rgb80x3 );
 

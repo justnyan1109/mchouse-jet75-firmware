@@ -188,6 +188,36 @@ uint8_t MyManuInfo[ 2 + 2 * ( sizeof( BOARD_USB_MANUFACTURER ) - 1 ) ];
 uint8_t MyProdInfo[ 2 + 2 * ( sizeof( BOARD_USB_PRODUCT ) - 1 ) ];
 uint8_t MySerNumInfo[ 2 + 2 * ( sizeof( BOARD_USB_SERIAL ) - 1 ) ];
 
+/* USB polling mode tables: nominal HS rate, HS bInterval exponent (125us << (x-1)),
+ * FS bInterval in 1 ms frames (FS cannot poll faster than 1 ms). */
+static const uint16_t poll_hz_tab[ USB_POLL_MODE_COUNT ] = { 8000, 4000, 2000, 1000, 500, 250 };
+static const uint8_t  poll_hs_tab[ USB_POLL_MODE_COUNT ]   = { 1, 2, 3, 4, 5, 6 };
+static const uint8_t  poll_fs_tab[ USB_POLL_MODE_COUNT ]   = { 1, 1, 1, 1, 2, 4 };
+static uint8_t g_usb_poll_mode;
+
+static void poll_apply_descriptors( void )
+{
+    uint8_t hs = poll_hs_tab[ g_usb_poll_mode ];
+    uint8_t fs = poll_fs_tab[ g_usb_poll_mode ];
+    MyCfgDescr_HS[ USB_CFG_EP3_BI_OFF ] = hs;
+    MyCfgDescr_HS[ USB_CFG_EP4_BI_OFF ] = hs;
+    MyCfgDescr_FS[ USB_CFG_EP3_BI_OFF ] = fs;
+    MyCfgDescr_FS[ USB_CFG_EP4_BI_OFF ] = fs;
+}
+
+void usb_desc_set_poll_mode( uint8_t mode )
+{
+    g_usb_poll_mode = ( mode < USB_POLL_MODE_COUNT ) ? mode : 0u;
+    poll_apply_descriptors( );
+}
+
+uint8_t usb_desc_get_poll_mode( void ) { return g_usb_poll_mode; }
+uint8_t usb_desc_poll_hs_binterval( uint8_t mode ) { return poll_hs_tab[ ( mode < USB_POLL_MODE_COUNT ) ? mode : 0u ]; }
+uint8_t usb_desc_poll_fs_binterval( uint8_t mode ) { return poll_fs_tab[ ( mode < USB_POLL_MODE_COUNT ) ? mode : 0u ]; }
+uint16_t usb_desc_poll_hz( uint8_t mode ) { return poll_hz_tab[ ( mode < USB_POLL_MODE_COUNT ) ? mode : 0u ]; }
+uint8_t usb_desc_hs_binterval( void ) { return poll_hs_tab[ g_usb_poll_mode ]; }
+uint8_t usb_desc_fs_binterval( void ) { return poll_fs_tab[ g_usb_poll_mode ]; }
+
 static void make_string_desc( uint8_t *dst, const char *s )
 {
     uint16_t n = 0;
@@ -216,6 +246,7 @@ void usb_desc_init( void )
     MyCfgDescr_HS[ USB_CFG_HID2_DESC_OFF + 8 ] = (uint8_t)( MyHIDReportDesc_EXTRA_Len >> 8 );
     MyCfgDescr_FS[ USB_CFG_HID2_DESC_OFF + 7 ] = (uint8_t)( MyHIDReportDesc_EXTRA_Len & 0xFF );
     MyCfgDescr_FS[ USB_CFG_HID2_DESC_OFF + 8 ] = (uint8_t)( MyHIDReportDesc_EXTRA_Len >> 8 );
+    poll_apply_descriptors( );
 }
 
 /* Device Qualifier Descriptor */

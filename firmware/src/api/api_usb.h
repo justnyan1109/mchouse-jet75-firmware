@@ -11,6 +11,16 @@
 
 #include <stdint.h>
 
+/* Select HID polling mode (0=8 kHz .. 5=250 Hz) before api_usb_init(); descriptors are
+ * patched so the host re-enumerates with the chosen HS bInterval / FS bInterval. */
+void    api_usb_set_poll_mode( uint8_t mode );
+uint8_t api_usb_poll_mode( void );
+uint8_t api_usb_poll_hs_binterval( uint8_t mode );
+uint8_t api_usb_poll_fs_binterval( uint8_t mode );
+uint16_t api_usb_poll_hz( uint8_t mode );
+uint8_t api_usb_hs_binterval( void );
+uint8_t api_usb_fs_binterval( void );
+
 /* Fill board-dependent string descriptors and start USBHS device (ENABLE). */
 int  api_usb_init( void );
 

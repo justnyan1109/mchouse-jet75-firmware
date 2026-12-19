@@ -58,6 +58,31 @@
           <div id="mem-presets" class="row wrap"></div>
           <pre id="mem-out" class="dump">—</pre>
         </div>
+
+        <div class="card">
+          <h2>USB polling (HID)</h2>
+          <div class="row wrap">
+            <label class="field" style="margin-top:0">Частота опроса EP3/EP4
+              <select id="usb-poll-mode">
+                <option value="0">8 kHz (125 µs)</option>
+                <option value="1">4 kHz (250 µs)</option>
+                <option value="2">2 kHz (500 µs)</option>
+                <option value="3">1 kHz (1 ms)</option>
+                <option value="4">500 Hz (2 ms)</option>
+                <option value="5">250 Hz (4 ms)</option>
+              </select>
+            </label>
+            <button id="usb-poll-apply" class="primary">Применить</button>
+            <span id="usb-poll-info" class="muted small"></span>
+          </div>
+          <p class="muted small">
+            Меняет bInterval interrupt-эндпоинтов клавиатуры (EP3) и расширенных HID-отчётов (EP4)
+            в дескрипторе конфигурации; сохраняется в активный профиль. После применения клавиатура
+            перезагружается и переподключается с новой частотой. В Full Speed минимум 1 мс;
+            режимы 8/4/2 кГц доступны в High Speed. При смене профиля с другой частотой устройство
+            также перезагружается.
+          </p>
+        </div>
       </div>
 
       <div class="card">

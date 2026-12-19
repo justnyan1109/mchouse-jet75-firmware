@@ -27,7 +27,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: jet75-fw-ci
-          path: firmware/build/jet75_fw.bin
+          path: |
+            firmware/build/jet75_fw.bin
+            firmware/build/jet75_fw.ota
 
   cfgd-linux:
     name: cfgd (Linux)

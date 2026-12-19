@@ -2709,6 +2709,67 @@ static void api_ota_post( http_req_t *r )
     sb_free( &b );
 }
 
+/* ---------- USB polling mode API (keyboard EP3/EP4 bInterval) ---------- */
+
+static const struct
+{
+    uint16_t hz;
+    const char *label;
+} g_usb_poll_modes[ 6 ] = {
+    { 8000, "8 kHz (125 ?s)" },
+    { 4000, "4 kHz (250 ?s)" },
+    { 2000, "2 kHz (500 ?s)" },
+    { 1000, "1 kHz (1 ms)" },
+    { 500,  "500 Hz (2 ms)" },
+    { 250,  "250 Hz (4 ms)" },
+};
+
+static void api_usb_poll_get( http_req_t *r )
+{
+    app_t *app = (app_t *)r->user;
+    const profile_t *pf = &app->profile;
+    int mode = 0, hs = 0, fs = 0, hz = 0;
+    int rc = proto_get_usb_poll( pf, &mode, &hs, &fs, &hz );
+    if( rc != 0 ) { reply_proto_fail( r, rc ); return; }
+    sb_t j;
+    sb_init( &j );
+    sb_printf( &j, "{\"ok\":true,\"mode\":%d,\"hs_interval\":%d,\"fs_interval\":%d,\"hz\":%d,\"modes\":[",
+               mode, hs, fs, hz );
+    for( int i = 0; i < 6; i++ )
+    {
+        if( i ) sb_puts( &j, "," );
+        sb_printf( &j, "{\"mode\":%d,\"hz\":%u,\"label\":", i, (unsigned)g_usb_poll_modes[ i ].hz );
+        sb_put_json_str( &j, g_usb_poll_modes[ i ].label );
+        sb_puts( &j, "}" );
+    }
+    sb_puts( &j, "]}" );
+    http_reply_json( r, 200, j.p );
+    sb_free( &j );
+}
+
+static void api_usb_poll_post( http_req_t *r )
+{
+    app_t *app = (app_t *)r->user;
+    const profile_t *pf = &app->profile;
+    const jval_t *j = body_json( r );
+    if( !j ) { http_reply_error( r, 400, "invalid JSON body" ); return; }
+    long long mode = j_int( j_get( j, "mode" ), -1 );
+    json_free( (jval_t *)j );
+    if( mode < 0 || mode > 5 )
+    {
+        http_reply_error( r, 400, "'mode' must be an integer 0..5 (0=8 kHz, 5=250 Hz)" );
+        return;
+    }
+    int rc = proto_set_usb_poll( pf, (int)mode );
+    if( rc != 0 ) { reply_proto_fail( r, rc ); return; }
+    sb_t b;
+    sb_init( &b );
+    sb_printf( &b, "{\"ok\":true,\"mode\":%d,\"hz\":%u}", (int)mode,
+               (unsigned)g_usb_poll_modes[ mode ].hz );
+    http_reply_json( r, 200, b.p );
+    sb_free( &b );
+}
+
 /* ---------- virtual analog axes API ---------- */
 
 static void append_axis_json( sb_t *j, int index, const uint8_t *c )
@@ -3004,6 +3065,8 @@ int main( int argc, char **argv )
         { "GET",  "/api/profile",    api_profile },
         { "GET",  "/api/status",     api_status },
         { "GET",  "/api/info",       api_info },
+        { "GET",  "/api/usb_poll",      api_usb_poll_get },
+        { "POST", "/api/usb_poll",      api_usb_poll_post },
         { "POST", "/api/ping",       api_ping },
         { "POST", "/api/read",       api_read },
         { "POST", "/api/raw",        api_raw },

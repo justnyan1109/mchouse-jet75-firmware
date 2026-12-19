@@ -3,6 +3,18 @@
 #include "ch32v30x_usbhs_device.h"
 #include "usb_desc.h"
 
+void api_usb_set_poll_mode( uint8_t mode )
+{
+    usb_desc_set_poll_mode( mode );
+}
+
+uint8_t api_usb_poll_mode( void ) { return usb_desc_get_poll_mode( ); }
+uint8_t api_usb_poll_hs_binterval( uint8_t mode ) { return usb_desc_poll_hs_binterval( mode ); }
+uint8_t api_usb_poll_fs_binterval( uint8_t mode ) { return usb_desc_poll_fs_binterval( mode ); }
+uint16_t api_usb_poll_hz( uint8_t mode ) { return usb_desc_poll_hz( mode ); }
+uint8_t api_usb_hs_binterval( void ) { return usb_desc_hs_binterval( ); }
+uint8_t api_usb_fs_binterval( void ) { return usb_desc_fs_binterval( ); }
+
 int api_usb_init( void )
 {
     usb_desc_init( );

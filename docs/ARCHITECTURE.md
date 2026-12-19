@@ -133,6 +133,13 @@ image boots into the app after the `succRom` handshake.
   Shared by all profile slots and separate from settings, so resetting keymap/settings or
   switching profiles does not erase macros.
 - **Boot flag page**: `0x08020100`, 256 bytes RMW; only byte0 bit0 is used.
+- **USB polling setting**: stored in the active profile v8 blob (`usb_poll_mode`, former
+  `light_pad` byte; 0..5 = 8k/4k/2k/1k/500/250 Hz, struct size/version unchanged; old v8
+  blobs read 0). `api_usb_set_poll_mode()` patches EP3/EP4 bInterval bytes in both
+  configuration descriptors before `api_usb_init()`; `SET_USB_POLL` saves, clears trial flag
+  and resets to re-enumerate; a profile switch with a different stored rate triggers the
+  same safe reset from the super-loop. `INJECT_GAMEPAD` (0x6A) emits report id 6 on EP4 for
+  host latency verification through the gamepad collection.
 
 ## Host side (`cfgd`)
 

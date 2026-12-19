@@ -15,6 +15,11 @@ extern uint8_t  settings_keymap[ SETTINGS_LAYERS ][ SETTINGS_KEYS ][ 3 ];
 /* sensor/key precision mode: 0 = raw/precise (no filtering, rest jitter visible),
  * 1 = balanced (light EMA + small deadzone), 2 = quiet (stronger EMA + deadzone) */
 extern uint8_t  settings_sensor_mode;
+/* USBHS HID polling mode (keyboard EP3 + extended EP4): 0=8 kHz, 1=4 kHz, 2=2 kHz,
+ * 3=1 kHz, 4=500 Hz, 5=250 Hz. Stored in the former light_pad byte of the v8 blob
+ * (old v8 blobs have 0 there -> 8 kHz default); applied by descriptor init at boot and
+ * after SET_USB_POLL/profile-switch reboots. */
+extern uint8_t  settings_usb_poll_rate;
 
 /* ---- lighting ---- */
 #define SETTINGS_LIGHT_EFFECTS 7      /* 0 static, 1 reactive, 2 rainbow wave, 3 breathing, 4 gradient, 5 off, 6 trail */

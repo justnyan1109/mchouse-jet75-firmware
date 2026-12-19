@@ -39,6 +39,7 @@ and [`Link.ld`](../firmware/boards/jet75ii/Link.ld). Add a new board by creating
 | Profile metadata | `0x0802B000` (`0x100` bytes used, 1 page) | magic `J75P` v1, CRC32; active profile slot + 8 × 16-byte names |
 | Profile slots 1..7 | `0x0802C000` + (slot−1)×`0x1000` (7 × `0x1000` bytes) | full v8 settings blobs (old v7 slots auto-migrate on switch); slot 0 is the legacy settings region above |
 | Virtual axes blob | `0x08033000` (`0x100` bytes = 1 page) | magic `J75A` v1, CRC32; 52 B used (4 × 10-byte axis configs), shared across profiles |
+| USB polling mode | byte `usb_poll_mode` in active settings blob v8 | former `light_pad`; 0=8 kHz HS (bInterval 1) … 5=250 Hz HS (bInterval 6); FS clamps to 1/2/4 ms; old blobs read 0 |
 | OTA staging A | `0x08034000–0x0803FDFF` (190 pages) | self-OTA raw-code staging; last two pages of the 256 KiB window (`0x0803FE00–0x0803FFFF`) are never written (writing them breaks bootloader boot, verified) |
 | OTA staging B | `0x0802B100–0x0802BFFF` (15 pages) | free pages after profile metadata page `0x0802B000` (0x100 used) |
 | OTA staging C | `0x08033100–0x08033FFF` (15 pages) | free pages after virtual axes page `0x08033000` (0x100 used) |
@@ -70,6 +71,11 @@ raw code: 220 staging pages = `56,320` bytes (`0xDC00`).
   scan index).
 - The 4-sample moving average gives the filtered value used for depth:
   `depth = clamp((baseline - value) * 4096 / range, 0..1600)`.
+- **USBHS HID polling**: keyboard EP3 and extended EP4 accept bInterval modes 0..5
+  (125 µs/8 kHz, 250 µs/4 kHz, 500 µs/2 kHz, 1 ms/1 kHz, 2 ms/500 Hz, 4 ms/250 Hz in High
+  Speed; Full Speed clamps sub-ms modes to 1 ms); config EP1/EP2 remain 1 ms. Descriptor
+  bytes 33/90 in `MyCfgDescr_HS/FS` are patched by `usb_desc_set_poll_mode()` before
+  `api_usb_init()`; latency verified with `tools/hid_latency.py`.
 - Boot recovery combo (`BOARD_RECOVERY_*` in `board.h`): Esc (scan index 50) + Backspace
   (scan index 44) held at power-on, each ≥300 filtered ADC counts below the 80-key raw mean
   for 16 consecutive scans during initial calibration, resets into the native Upgrader

@@ -82,6 +82,8 @@ typedef struct
     uint8_t cmd_ota_begin;
     uint8_t cmd_ota_data;
     uint8_t cmd_ota_finish;
+    uint8_t cmd_get_usb_poll;
+    uint8_t cmd_set_usb_poll;
     int read_max;
     int ping_max;
 

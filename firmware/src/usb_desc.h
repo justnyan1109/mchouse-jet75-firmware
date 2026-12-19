@@ -50,6 +50,20 @@
 #define USB_CFG_HID0_DESC_OFF        18
 #define USB_CFG_HID1_DESC_OFF        43
 #define USB_CFG_HID2_DESC_OFF        75
+/* bInterval bytes of EP3 IN (keyboard) and EP4 IN (extra HID reports); same layout HS/FS */
+#define USB_CFG_EP3_BI_OFF           33
+#define USB_CFG_EP4_BI_OFF           90
+
+/* Tunable USBHS HID polling modes (0..5): 8 kHz, 4 kHz, 2 kHz, 1 kHz, 500 Hz, 250 Hz.
+ * HS interrupt bInterval is an exponent (1=125 us, 4=1 ms, ...); FS uses 1 ms frames. */
+#define USB_POLL_MODE_COUNT          6u
+void     usb_desc_set_poll_mode( uint8_t mode );     /* call before api_usb_init() */
+uint8_t  usb_desc_get_poll_mode( void );
+uint8_t  usb_desc_poll_hs_binterval( uint8_t mode );
+uint8_t  usb_desc_poll_fs_binterval( uint8_t mode );
+uint16_t usb_desc_poll_hz( uint8_t mode );
+uint8_t  usb_desc_hs_binterval( void );
+uint8_t  usb_desc_fs_binterval( void );
 
 /* DEF_STRING_DESC_* are defined in ch32v30x_usb.h */
 #define DEF_USBD_DEVICE_DESC_LEN     ((uint8_t)MyDevDescr[0])

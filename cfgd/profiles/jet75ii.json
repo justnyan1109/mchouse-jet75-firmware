@@ -71,7 +71,9 @@
       "write_flash_page": 100,
       "ota_begin": 101,
       "ota_data": 102,
-      "ota_finish": 103
+      "ota_finish": 103,
+      "get_usb_poll": 104,
+      "set_usb_poll": 105
     },
     "read_max": 48,
     "ping_max": 56

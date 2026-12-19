@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "project": "mchouse-jet75-firmware",
+  "algorithm": "ed25519",
+  "public_key": "376de6e157050671477b62f81bcf1ffcbb7f773d0dd0c79ea073861385451d6e",
+  "usage": "tools/release.py verify --dir <release-dir>",
+  "signature_format": "SHA256SUMS.sig = 128 lowercase hex chars (64-byte Ed25519 signature of SHA256SUMS bytes)"
+}

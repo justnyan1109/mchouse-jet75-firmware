@@ -280,7 +280,7 @@
       bf.textContent = d.bootflag === 0 ? 'bf=0 — прошивка подтверждена' : 'bf=1 — trial-флаг установлен (сброс → Upgrader)';
     } else bf.textContent = '—';
     const isCustom = st === 'custom';
-    ['btn-ping', 'btn-reboot', 'btn-enterboot', 'btn-read', 'btn-raw'].forEach((id) => {
+    ['btn-ping', 'btn-reboot', 'btn-enterboot', 'btn-read', 'btn-raw', 'usb-poll-apply'].forEach((id) => {
       const el = $(id); if (el) el.disabled = !isCustom;
     });
   }
@@ -318,6 +318,7 @@
     document.body.classList.toggle('wide-layout', id === 'keys' || id === 'keymap' || id === 'combos' || id === 'macros' || id === 'lighting');
     document.querySelectorAll('.page').forEach((p) => { p.hidden = p.id !== 'page-' + id; });
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.page === id));
+    if (id === 'overview') { loadUsbPoll(); }
     if (id === 'keys') { loadKeysPage(); startKeysPolling(); }
     if (id === 'axes') { loadAxesPage(); startKeysPolling(); }
     if (id === 'keymap') { loadKeymapPage(); startKeysPolling(); }
@@ -2284,6 +2285,39 @@
   }
 
   /* ---------- overview actions ---------- */
+  async function loadUsbPoll() {
+    const sel = $('usb-poll-mode'); const info = $('usb-poll-info');
+    if (!sel) return;
+    const r = await api('/api/usb_poll');
+    if (!r || !r.ok) {
+      if (info) info.textContent = 'недоступно: ' + ((r && r.error) || 'ошибка');
+      return;
+    }
+    if (Array.isArray(r.modes) && r.modes.length) {
+      sel.innerHTML = r.modes.map((m) => `<option value="${m.mode}">${m.label}</option>`).join('');
+    }
+    sel.value = String(r.mode);
+    if (info) {
+      info.textContent = `активно: ${r.hz} Гц · HS bInterval ${r.hs_interval} · FS bInterval ${r.fs_interval}`;
+    }
+  }
+  async function applyUsbPoll() {
+    const sel = $('usb-poll-mode'); const info = $('usb-poll-info');
+    if (!sel) return;
+    const mode = Number(sel.value);
+    if (!confirm('Сменить частоту опроса USB на «' + sel.options[sel.selectedIndex].text + '»? Клавиатура перезагрузится и переподключится.')) return;
+    if (info) info.textContent = 'сохранение и перезагрузка…';
+    if ($('usb-poll-apply')) $('usb-poll-apply').disabled = true;
+    const r = await post('/api/usb_poll', { mode });
+    if (!r || !r.ok) {
+      if ($('usb-poll-apply')) $('usb-poll-apply').disabled = false;
+      if (info) info.textContent = 'Ошибка';
+      toast('USB polling: ' + ((r && r.error) || 'ошибка'), true);
+      return;
+    }
+    toast(`USB polling: режим ${r.hz} Гц сохранён, перезагрузка…`);
+    setTimeout(async () => { await refreshStatus(); await loadUsbPoll(); if ($('usb-poll-apply')) $('usb-poll-apply').disabled = false; }, 2800);
+  }
   async function doPing() {
     const bytes = [0, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77];
     const r = await post('/api/ping', { data: bytesToHex(bytes) });
@@ -3118,7 +3152,8 @@
     $('mmac-apply').addEventListener('click', applyMacro);
     $('mmac-steps').addEventListener('click', onMacroStepClick);
 
-    $('btn-refresh').addEventListener('click', async () => { await refreshStatus(); toast('Статус обновлён'); });
+    $('btn-refresh').addEventListener('click', async () => { await refreshStatus(); await loadUsbPoll(); toast('Статус обновлён'); });
+    $('usb-poll-apply').addEventListener('click', applyUsbPoll);
     $('btn-ping').addEventListener('click', doPing);
     $('btn-read').addEventListener('click', doRead);
     $('btn-reboot').addEventListener('click', doReboot);
@@ -3341,6 +3376,7 @@
       app.profile = {}; $('profile-name').textContent = 'Профиль не загружен'; setupPages({});
     }
     await refreshStatus();
+    await loadUsbPoll();
     app.statusTimer = setInterval(refreshStatus, 3000);
   }
 

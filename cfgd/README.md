@@ -39,7 +39,8 @@ cfgd.exe [--port 8756] [--bind 127.0.0.1] [--profile jet75ii|<path.json>] [--web
 Страницы берутся из `profile.ui.pages`:
 * `overview` — состояние (наша прошивка / Upgrader / сток / не найдено), `GET_INFO`,
   trial-флаг `bf=0|1`, PING, чтение flash/RAM (hex-дамп), кнопки «Перезагрузить» и
-  «Войти в загрузчик», подсказки по API;
+  «Войти в загрузчик», карточка «USB polling (HID)» (режимы 8k/4k/2k/1k/500/250 Гц для
+  EP3/EP4 с перезагрузкой после применения), подсказки по API;
 * `keys` — живая матрица 80 клавиш (глубина 0..1600 в реальном времени, подсветка нажатых),
   выбор клавиши и редактирование `act`/`rel`/`range`, пресета кривой глубины (линейная /
   мягкая / жёсткая / S-кривая) с графиком-превью, Rapid Trigger/мёртвых зон и доп. функций
@@ -109,6 +110,8 @@ cfgd.exe [--port 8756] [--bind 127.0.0.1] [--profile jet75ii|<path.json>] [--web
 | GET | `/api/backup` | — | `{ok, format:"J75B", version:1, header_size:16, payload_len:37376, size:37392, crc32, active, slots:[8×bool], names:[8×string], data:"<hex 74784 символа>"}` — полный бинарный дамп всех профилей, макросов, метаданных и осей |
 | POST | `/api/restore` | `{"data":"<hex файла .j75bak, 74784 hex-символа>"}` | проверяет заголовок/CRC32/все блоки (J75S v8 слоты, J75M макросы, J75P метаданные, J75A оси, активный слот), пишет страницы через `0x64 WRITE_FLASH_PAGE` с проверкой каждой, перезагружает клавиатуру; ответ `{ok:true,restored:true,rebooted:true,active,slots,names}`; при ошибке валидации 400 без записи |
 | POST | `/api/ota` | `{"data":"<hex файла .j75ota (J75O v1)>"}` | проверяет заголовок `J75O` v1/длину/CRC32 raw-кода, запускает `0x65 OTA_BEGIN`, шлёт `0x66 OTA_DATA` чанками по 56 Б, вызывает `0x67 OTA_FINISH` (валидация staged CRC, RAM-применение, перезагрузка); ответ `{ok:true,accepted:true,rebooting:true,bytes,crc32,chunks,pages}`; ошибка до применения — 400/502 и старая прошивка продолжает работать |
+| GET | `/api/usb_poll` | — | `{ok:true, mode:0..5, hs_interval, fs_interval, hz, modes:[{mode,hz,label}×6]}` — активный режим опроса EP3/EP4 (8k/4k/2k/1k/500/250 Гц) |
+| POST | `/api/usb_poll` | `{"mode":0..5}` | сохраняет режим в активный профиль (байт `usb_poll_mode` в blob v8) и перезагружает клавиатуру для переподключения с новым bInterval; ответ `{ok:true,mode,hz}`; ошибка режима — 400 |
 | GET | `/api/axes` | — | `{ok, count:4, axes:[{index, enabled, source, target, deadzone, range, curve, invert, max_output}×4]}` (глубины 0..1600, 400 = 1 мм; target 0..6 = mouse X/Y/wheel, gamepad X/Y/Z/Rz) |
 | POST | `/api/axis` | `{"index":0..3,"enabled"?:0/1,"source"?:0..79 или 255,"target"?:0..6,"deadzone"?:0..1600,"range"?:1..1600,"curve"?:0..3,"invert"?:0/1,"max_output"?:1..127}` | проверяет поля (включённая ось требует source 0..79 и range > deadzone), пишет RAM + сохраняет `J75A` во flash; ответ `{ok:true,saved:true,axis:{...}}` |
 | GET | `/api/combos` | — | `{ok, count:16, combos:[{index, keys:[scan-индексы 0..79], action:[type,a,b], window_ms}×16]}` |
@@ -247,6 +250,7 @@ per-key Rapid Trigger/мёртвые зоны, кривые глубины (пр
 линейная, раскладка и подсветка по умолчанию). Команды протокола:
 `0x30/0x31 GET/SET_KEYCFG`, `0x32/0x33 GET/SET_KEYMAP`, `0x35 SAVE_SETTINGS`,
 `0x64 WRITE_FLASH_PAGE`, `0x65/0x66/0x67 OTA_BEGIN/OTA_DATA/OTA_FINISH`,
+`0x68/0x69 GET/SET_USB_POLL`, `0x6A INJECT_GAMEPAD`,
 `0x36 RESET_SETTINGS`, `0x37 RECALIBRATE`, `0x38 GET_KEYSTATE`, `0x40/0x41 GET/SET_LIGHTING`,
 `0x42/0x43 GET/SET_LIGHT_PERKEY`, `0x44/0x45 GET/SET_TRIGGER`, `0x4A/0x4B GET/SET_ADV2`
 (расширенные поля DKS/Tap-Dance), `0x4C/0x4D GET/SET_COMBO` (таблица комбо),
@@ -272,6 +276,14 @@ version=1, header_size=16, payload_len=0x9200, payload_crc32), затем payloa
 версии и активный слот. Запись идёт через `0x64 WRITE_FLASH_PAGE` (чанки по ≤56 байт,
 только диапазон `0x08028000..0x080330FF`, каждая страница стирается/пишется/проверяется),
 метаданные пишутся последними, затем клавиатура перезагружается.
+
+Режим USB polling хранится в активном профиле в бывшем байте `light_pad` blob v8
+(`usb_poll_mode`: 0=8 кГц, 1=4 кГц, 2=2 кГц, 3=1 кГц, 4=500 Гц, 5=250 Гц; старые v8-блоки
+имеют там 0 → 8 кГц; размер/версия blob не изменились). Команды `0x68 GET_USB_POLL`,
+`0x69 SET_USB_POLL` (сохраняет настройку, отвечает и перезагружает устройство для
+переподключения с новым bInterval EP3/EP4; при смене профиля с другой частотой
+перезагрузка происходит автоматически); `0x6A INJECT_GAMEPAD` (report id 6 на EP4) —
+для проверки задержки `tools/hid_latency.py` через доступную gamepad-коллекцию.
 
 Безопасное самообновление (`.j75ota`, `J75O` v1, создаётся `mkimage.py` как
 `firmware/build/jet75_fw.ota`): заголовок 16 байт (`J75O`, version=1, header_size=16,

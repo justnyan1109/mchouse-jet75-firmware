@@ -131,6 +131,8 @@ int profile_load( const char *path, profile_t *pf, char *err, size_t err_sz )
     pf->cmd_ota_begin = (uint8_t)j_u32( j_get( cmds, "ota_begin" ), 0x65 );
     pf->cmd_ota_data = (uint8_t)j_u32( j_get( cmds, "ota_data" ), 0x66 );
     pf->cmd_ota_finish = (uint8_t)j_u32( j_get( cmds, "ota_finish" ), 0x67 );
+    pf->cmd_get_usb_poll = (uint8_t)j_u32( j_get( cmds, "get_usb_poll" ), 0x68 );
+    pf->cmd_set_usb_poll = (uint8_t)j_u32( j_get( cmds, "set_usb_poll" ), 0x69 );
     pf->read_max = (int)j_u32( j_get( pr, "read_max" ), (uint32_t)( pf->report_size - 16 ) );
     pf->ping_max = (int)j_u32( j_get( pr, "ping_max" ), (uint32_t)( pf->report_size - 8 ) );
     if( pf->read_max < 1 || pf->read_max > pf->report_size - 2 ) pf->read_max = pf->report_size - 2;

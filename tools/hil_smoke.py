@@ -221,6 +221,22 @@ def main():
 
     check("OTA protocol guards", c_ota)
 
+    # 14) USB polling mode 0x68: active mode index + HS/FS bInterval + nominal HS rate
+    def c_usb_poll():
+        r = xf(0x68)
+        mode, hs, fs = r[2], r[3], r[4]
+        hz = r[5] | (r[6] << 8)
+        hz_tab = [8000, 4000, 2000, 1000, 500, 250]
+        hs_tab = [1, 2, 3, 4, 5, 6]
+        fs_tab = [1, 1, 1, 1, 2, 4]
+        if mode >= 6:
+            raise RuntimeError("bad mode %d" % mode)
+        if (hs, fs, hz) != (hs_tab[mode], fs_tab[mode], hz_tab[mode]):
+            raise RuntimeError("mode %d mismatch hs=%d fs=%d hz=%d" % (mode, hs, fs, hz))
+        return "mode=%d %d Hz HS bInterval=%d FS bInterval=%d" % (mode, hz, hs, fs)
+
+    check("GET_USB_POLL", c_usb_poll)
+
     failed = [x for x in results if not x[0]]
     print("\n%d/%d checks passed" % (len(results) - len(failed), len(results)))
     return 1 if failed else 0

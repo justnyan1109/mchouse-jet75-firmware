@@ -114,6 +114,38 @@ All notable changes to this project are documented here. The format follows
   Esc+Backspace hold at power-on awaits user press check (resting raw offsets ≤130 counts,
   margin 300, so normal boot is unaffected).
 
+- Tunable USBHS HID polling rate (0.4.3): keyboard EP3 and extended HID EP4 `bInterval`
+  in `MyCfgDescr_HS/FS` are selectable via six modes — 0: 8 kHz (HS bInterval 1, 125 µs),
+  1: 4 kHz (2, 250 µs), 2: 2 kHz (3, 500 µs), 3: 1 kHz (4, 1 ms), 4: 500 Hz (5, 2 ms),
+  5: 250 Hz (6, 4 ms); FS clamps to 1 ms frames except 500/250 Hz (2/4 ms); config EP1/EP2
+  stay at 1 ms. Mode persisted in active profile settings blob v8 in former unused
+  `light_pad` byte (renamed `usb_poll_mode`; size 4092/version 8 unchanged, old v8 blobs read
+  0 = 8 kHz, v7 migration defaults 0). New `usb_desc_*`/`api_usb_*` poll helpers patch
+  descriptor offsets 33/90; `main()` applies mode before `api_usb_init()`. Protocol
+  `0x68 GET_USB_POLL` (mode, HS/FS bInterval, nominal Hz), `0x69 SET_USB_POLL` (validate,
+  save, reply, clear trial flag, reset to re-enumerate; status 4/3 on errors),
+  `0x6A INJECT_GAMEPAD` (report id 6 on EP4 for latency verification through the
+  non-exclusive gamepad HID collection). Profile switch to a different stored rate clears
+  trial flag and resets from the super-loop. cfgd profile commands
+  `get_usb_poll: 104`, `set_usb_poll: 105`; API `GET /api/usb_poll` /
+  `POST /api/usb_poll {mode}`; «Обзор» page card «USB polling (HID)» with mode select and
+  apply (saves + reconnects). Added `tools/hid_latency.py` (gamepad X pulse via 0x6A,
+  press/release min/avg/p50/p95 stats, `--json`); `hil_smoke.py` adds `GET_USB_POLL`
+  validation (now 14 checks). Verified on device: all modes set via 0x69 with reconnect +
+  bf=0 in ~1.3–2.2 s; rapid switch while bf=1 stays in app thanks to trial-flag clear;
+  latency 8 kHz avg 0.31–0.37 ms (p95 0.51–0.68), 1 kHz 1.01 ms, 500 Hz 1.06/1.93 ms,
+  250 Hz 2.88/3.99 ms press/release; Hall scan unaffected (~550–580 scans/s, errors=0).
+- Signed release artifacts and release notes (0.4.3): `docs/release-signing-key.pub`
+  (Ed25519 public key `376de6e1…451d6e`; private seed kept outside repo at
+  `work/agents/release-signing.key`), `tools/release.py` (`keygen`, `build`, `verify`):
+  packages `jet75_fw.bin`, `jet75_fw.ota`, `cfgd-windows.zip`, `cfgd-linux.tar.gz`,
+  `jet75-tools.zip`, generates `RELEASE_NOTES.md` from CHANGELOG `[Unreleased]` with artifact
+  hashes/HIL checklist, `release-manifest.json`, `SHA256SUMS`, Ed25519 `SHA256SUMS.sig`;
+  `verify --dir` checks signature+checksums+manifest (PyNaCl). Local signed bundle built in
+  `work/release/jet75-v0.2.0-dev` and verified; docs `docs/RELEASE.md` added with release
+  process, signing key handling, HIL checklist and measured USB polling latency table;
+  CI uploads `jet75_fw.ota`; ROADMAP 0.4.3 marked done on `main`.
+
 ## [0.2.0] - 2026-12-19
 
 ### Added

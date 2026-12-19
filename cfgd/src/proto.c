@@ -834,6 +834,32 @@ int proto_ota_finish( const profile_t *pf, uint32_t *pages )
     return 0;
 }
 
+int proto_get_usb_poll( const profile_t *pf, int *mode, int *hs_interval, int *fs_interval, int *hz )
+{
+    uint8_t resp[ 512 ];
+    int rc = proto_xfer( pf, pf->cmd_get_usb_poll, NULL, 0, resp, pf->report_size );
+    if( rc != 0 ) return rc;
+    if( resp[ 1 ] != 0 ) return -5;
+    if( mode ) *mode = (int)resp[ 2 ];
+    if( hs_interval ) *hs_interval = (int)resp[ 3 ];
+    if( fs_interval ) *fs_interval = (int)resp[ 4 ];
+    if( hz ) *hz = (int)resp[ 5 ] | ( (int)resp[ 6 ] << 8 );
+    return 0;
+}
+
+int proto_set_usb_poll( const profile_t *pf, int mode )
+{
+    if( mode < 0 || mode > 5 ) return -4;
+    uint8_t args[ 1 ];
+    args[ 0 ] = (uint8_t)mode;
+    uint8_t resp[ 512 ];
+    int rc = proto_xfer( pf, pf->cmd_set_usb_poll, args, 1, resp, pf->report_size );
+    if( rc != 0 ) return rc;
+    if( resp[ 1 ] != 0 ) return resp[ 1 ] == 4 ? -4 : -5;
+    if( (int)resp[ 2 ] != mode ) return -5;
+    return 0;
+}
+
 int proto_live_frame( const profile_t *pf, const uint8_t *rgb80x3 )
 {
     for( int first = 0; first < 80; first += 20 )

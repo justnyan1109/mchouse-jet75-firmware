@@ -85,6 +85,7 @@ int main( void )
     lighting_init( );
     cdc_init( );
 
+    api_usb_set_poll_mode( settings_usb_poll_rate );
     api_usb_init( );
 
     boot_ms = api_time_ms( );
@@ -100,6 +101,11 @@ int main( void )
             enter_upgrader( );                  /* Esc+Backspace held at power-on */
         }
         profiles_tick( );
+        if( settings_usb_poll_rate != api_usb_poll_mode( ) )
+        {
+            bootflag_write_bit0( 0 );           /* confirmed boot: stay in app after reset */
+            api_system_reset( );                /* profile switch changed USB polling mode */
+        }
         leds_service( );
 
         now = api_time_ms( );

@@ -73,6 +73,9 @@ protocol — see “CDC ACM host channel” below; it does not use HID report tr
 | `0x65` | OTA_BEGIN | size u32, crc32 u32 | starts staged raw-code upload; reply `[2..5]` max stage size (`56320`), `[6]` max chunk (`56`); status 4 bad/zero size |
 | `0x66` | OTA_DATA | offset u32, len u8 (1..56), data | sequential chunk at `offset == received`; buffers 256-byte pages and erases/programs/verifies staging flash; reply `[2..5]` current received offset; status 3 flash/verify error, 4 bad args/order/no session |
 | `0x67` | OTA_FINISH | — | pads last page, recomputes staging CRC32 from flash (status 5 on mismatch, old firmware untouched), sets trial flag, replies `[2..5]` page count, then RAM-resident apply rewrites/verifies app pages, clears trial flag and resets; status 3/4/5 on pre-apply failure; apply failure stays in native Upgrader |
+| `0x68` | GET_USB_POLL | — | `[2]` mode 0..5 (8k/4k/2k/1k/500/250 Hz), `[3]` HS bInterval, `[4]` FS bInterval, `[5..6]` nominal HS Hz u16 |
+| `0x69` | SET_USB_POLL | mode u8 (0..5) | save active profile settings with new polling mode, reply `[2]=mode`; if descriptor mode differs clears trial flag then resets so USB re-enumerates with new EP3/EP4 bInterval; status 4 bad mode, 3 save/flag error |
+| `0x6A` | INJECT_GAMEPAD | X i8, Y i8, Z i8, Rz i8 | send HID gamepad report id 6 on EP4 (same bInterval as keyboard EP3); used by `tools/hid_latency.py` via the non-exclusive gamepad collection; status 3 EP busy |
 | `0xFD` | REBOOT | — | reset without setting trial flag |
 | `0xFE` | ENTER_BOOT | — | set trial flag + reset → native Upgrader (`0x41E4:0x211B`) |
 
@@ -428,6 +431,43 @@ of a full build reboots into custom firmware `bf=0` and `--verify` reads back al
 identical; wrong CRC returns status 5 with old firmware still alive; bad size/idle session
 return status 4; writing the last two flash pages was confirmed to break boot, hence excluded.
 
+## USB polling modes (`0x68`/`0x69`/`0x6A`)
+
+Keyboard EP3 (boot keyboard) and EP4 (extended HID reports) bInterval in both configuration
+descriptors (`MyCfgDescr_HS`/`MyCfgDescr_FS`) are tunable via six modes; the config protocol
+EP1/EP2 stays at 1 ms and CDC endpoints are unchanged:
+
+| mode | nominal HS rate | HS bInterval | HS interval | FS bInterval |
+|---|---|---|---|---|
+| 0 | 8000 Hz | 1 | 125 µs | 1 (1 ms) |
+| 1 | 4000 Hz | 2 | 250 µs | 1 (1 ms) |
+| 2 | 2000 Hz | 3 | 500 µs | 1 (1 ms) |
+| 3 | 1000 Hz | 4 | 1 ms | 1 (1 ms) |
+| 4 | 500 Hz | 5 | 2 ms | 2 (2 ms) |
+| 5 | 250 Hz | 6 | 4 ms | 4 (4 ms) |
+
+The mode is stored in the active profile settings blob v8 in the former unused `light_pad`
+byte (renamed `usb_poll_mode`, struct size stays 4092, version stays 8; existing v8 blobs
+have `0` there → 8 kHz default, v7 migration sets 0). `usb_desc_init()` patches descriptor
+offsets 33 (EP3 bInterval) and 90 (EP4 bInterval); `main()` calls
+`api_usb_set_poll_mode(settings_usb_poll_rate)` before `api_usb_init()`. `GET_USB_POLL`
+returns the active descriptor mode + intervals + nominal HS rate. `SET_USB_POLL` validates
+mode, updates the setting, saves `settings_save()` (status 3 on flash error with rollback),
+replies `[2]=mode`, then if the active descriptor differs clears trial flag bit0 and issues a
+PFIC reset so the host re-enumerates with the new bInterval (safe even if called during the
+first second after boot). Switching to a profile whose stored mode differs from the active
+descriptor triggers the same trial-clear + reset from the super-loop. Changing mode does not
+affect Hall scanning (~550–580 scans/s, sensor_errors=0), keymap, macros or settings.
+
+`INJECT_GAMEPAD` (`0x6A`) sends report id 6 with four signed 8-bit axes on EP4 with a short
+EP-busy retry; Windows HID collections for keyboard/mouse are OS-exclusive, so the latency
+verification tool reads the non-exclusive gamepad collection (usage 0x0001:0x0005) that shares
+EP4/EP3 bInterval. Measured inject-to-report latency with `tools/hid_latency.py` (25 samples,
+vendor command delivery on 1 ms EP1 included): mode 0 8 kHz press avg 0.31–0.37 ms (p95
+0.51–0.68), mode 3 1 kHz avg 1.01 ms, mode 4 500 Hz avg 1.06 ms / release avg 1.93 ms,
+mode 5 250 Hz avg 2.88 ms press / 3.99 ms release. cfgd exposes `GET /api/usb_poll` and
+`POST /api/usb_poll {mode}` plus the «USB polling (HID)» overview card.
+
 ## Flash layout / image format
 
 OTA image `jet75_fw.bin` is 0x1B120 bytes, built by `firmware/tools/mkimage.py` from a raw
@@ -450,6 +490,7 @@ Full list with examples is in `cfgd/README.md` and the route table in
 - combos: `GET /api/combos`, `POST /api/combo`;
 - backup/restore: `GET /api/backup` (J75B metadata + hex data), `POST /api/restore {data}` (validate + write + reboot);
 - self-OTA: `POST /api/ota {data}` (J75O `.j75ota` hex, validate + staged upload + apply + reboot);
+- USB polling: `GET /api/usb_poll` (mode/intervals/hz/modes), `POST /api/usb_poll {mode}` (save + re-enumerate);
 - lighting: `GET/POST /api/lighting`, `GET/POST /api/lighting/perkey`;
 - Lua scripts: `GET /api/scripts`, `GET/POST /api/scripts/file`, `POST /api/scripts/params`,
   `/api/scripts/host`, `/api/scripts/run`, `/api/scripts/stop`, `GET /api/scripts/status`;

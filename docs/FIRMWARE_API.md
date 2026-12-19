@@ -112,7 +112,19 @@ already-unlocked FPEC faults on CH32V30x); `api_flash_write` masks interrupts wh
 programming a page, so do not call it from an ISR and keep heavy saves deferred (`lighting`
 saves after release, settings save via protocol command).
 
-### `api_usb.h` — USBHS composite bring-up + CDC transport
+### `api_usb.h` — USBHS composite bring-up, polling mode + CDC transport
+```c
+void     api_usb_set_poll_mode(uint8_t mode);       // 0=8 kHz .. 5=250 Hz, call before api_usb_init()
+uint8_t  api_usb_poll_mode(void);
+uint8_t  api_usb_poll_hs_binterval(uint8_t mode);   // HS bInterval exponent (1=125 us .. 6=4 ms)
+uint8_t  api_usb_poll_fs_binterval(uint8_t mode);   // FS bInterval in 1 ms frames
+uint16_t api_usb_poll_hz(uint8_t mode);             // nominal HS rate (8000..250)
+uint8_t  api_usb_hs_binterval(void);
+uint8_t  api_usb_fs_binterval(void);
+```
+The HAL forwards to `usb_desc.c`, which patches EP3/EP4 bInterval bytes in both
+configuration descriptors; the feature layer owns persistence (`settings_usb_poll_rate`)
+and triggers re-enumeration via `SET_USB_POLL` / profile-switch reset.
 ```c
 int  api_usb_init(void);       // board string descriptors + USBHS_RCC_Init + Device_Init(ENABLE)
 int  api_usb_enumerated(void); // 1 once host has configured the device

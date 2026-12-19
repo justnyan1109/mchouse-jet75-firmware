@@ -64,7 +64,7 @@ typedef struct
     uint8_t  light_c1[ 3 ];
     uint8_t  light_c2[ 3 ];
     uint8_t  light_flags;
-    uint8_t  light_pad;
+    uint8_t  usb_poll_mode;                      /* former light_pad: 0=8 kHz .. 5=250 Hz */
     uint8_t  light_perkey[ SETTINGS_KEYS ][ 3 ];
     uint8_t  key_mode[ SETTINGS_KEYS ];
     uint8_t  rt_down[ SETTINGS_KEYS ];
@@ -230,6 +230,7 @@ uint16_t settings_rel[ SETTINGS_KEYS ];
 uint16_t settings_range[ SETTINGS_KEYS ];
 uint8_t  settings_keymap[ SETTINGS_LAYERS ][ SETTINGS_KEYS ][ 3 ];
 uint8_t  settings_sensor_mode;
+uint8_t  settings_usb_poll_rate;
 uint8_t  settings_light_effect;
 uint8_t  settings_light_brightness;
 uint8_t  settings_light_speed;
@@ -304,6 +305,7 @@ void settings_defaults( void )
         settings_range[ i ] = BOARD_KEY_RANGE_DEFAULT;
     }
     settings_sensor_mode = 0;                    /* default: raw/precise mode */
+    settings_usb_poll_rate = 0;                  /* default: 8 kHz HS polling */
     /* lighting defaults: deep indigo base -> electric cyan active, 80% brightness */
     settings_light_effect = 1;                   /* reactive (Hall depth) */
     settings_light_brightness = 80;
@@ -453,6 +455,7 @@ static int settings_apply_v8( const uint8_t *buf )
     }
     settings_apply_common_v7( (const settings_blob_v7_t *)buf );
     settings_unpack_curves( b->curve_packed );
+    settings_usb_poll_rate = ( b->usb_poll_mode < 6u ) ? b->usb_poll_mode : 0u;
     return 1;
 }
 
@@ -711,6 +714,7 @@ static uint32_t settings_build_blob( void )
     memcpy( b->light_c1, settings_light_c1, 3 );
     memcpy( b->light_c2, settings_light_c2, 3 );
     b->light_flags = settings_light_flags & 0x03u;
+    b->usb_poll_mode = ( settings_usb_poll_rate < 6u ) ? settings_usb_poll_rate : 0u;
     memcpy( b->light_perkey, settings_light_perkey, sizeof( settings_light_perkey ) );
     memcpy( b->key_mode, settings_key_mode, sizeof( settings_key_mode ) );
     memcpy( b->rt_down, settings_rt_down, sizeof( settings_rt_down ) );

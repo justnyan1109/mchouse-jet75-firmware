@@ -32,6 +32,12 @@ Clean-room custom firmware for the **MCHOSE Jet75-II** 75% Hall-effect keyboard
 - safe self-OTA over HID (`J75O` v1 `.ota` from `mkimage.py`, staged in free flash with CRC32
   validation and RAM-resident verified apply, cfgd «Профили» upload or `tools/ota_cli.py`,
   fallback to the native Upgrader on failure);
+- tunable USBHS HID polling rate (8 / 4 / 2 kHz, 1 kHz, 500 / 250 Hz for EP3/EP4, cfgd
+  «USB polling (HID)» card / `GET/POST /api/usb_poll`) with host latency verification
+  (`tools/hid_latency.py`) and boot recovery combo (hold Esc + Backspace at power-on);
+- signed release bundles (`tools/release.py`: Ed25519-signed `SHA256SUMS`, manifest,
+  release notes, cfgd/tools archives; public key `docs/release-signing-key.pub`, process in
+  [docs/RELEASE.md](docs/RELEASE.md));
 - fail-safe trial boot and guaranteed rollback to the stock V1.16 firmware via the native Upgrader.
 
 Status: **v0.2.0** — current release. See [CHANGELOG.md](CHANGELOG.md) and

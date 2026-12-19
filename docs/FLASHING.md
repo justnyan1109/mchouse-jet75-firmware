@@ -113,6 +113,37 @@ Verified on device: self-OTA of the full build reboots into custom firmware `bf=
 `--verify` reads back all 49,520 bytes identical to the package; wrong CRC returns status 5
 with old firmware still responding; zero size / idle `OTA_DATA` / incomplete finish return 4.
 
+## USB polling rate and latency verification
+
+Keyboard EP3 and extended HID EP4 `bInterval` are selectable in cfgd «Обзор» → «USB polling
+(HID)» or via `GET/POST /api/usb_poll` (protocol `0x68`/`0x69`):
+
+| mode | nominal HS rate | HS bInterval | FS bInterval |
+|---|---|---|---|
+| 0 | 8000 Hz | 1 (125 µs) | 1 (1 ms) |
+| 1 | 4000 Hz | 2 (250 µs) | 1 (1 ms) |
+| 2 | 2000 Hz | 3 (500 µs) | 1 (1 ms) |
+| 3 | 1000 Hz | 4 (1 ms) | 1 (1 ms) |
+| 4 | 500 Hz | 5 (2 ms) | 2 (2 ms) |
+| 5 | 250 Hz | 6 (4 ms) | 4 (4 ms) |
+
+The mode is stored in the active profile settings blob (byte `usb_poll_mode` in the former
+`light_pad` slot; old blobs read as 0 = 8 kHz). Changing it saves settings, replies, clears
+the trial flag and resets so the host re-enumerates with the new descriptors; profile
+switches to a different stored rate self-reset the same way. `0x6A INJECT_GAMEPAD` feeds the
+non-exclusive gamepad HID collection (report id 6 on EP4, same bInterval as EP3) so latency
+can be measured on Windows:
+
+```bash
+python tools/custom_hid.py ...     # or change mode in cfgd «USB polling (HID)»
+python tools/hid_latency.py --samples 25
+```
+
+Measured on device (25 samples, vendor command EP1 1 ms delivery included; see
+`docs/RELEASE.md`): 8 kHz press avg ~0.31–0.37 ms (p95 0.51–0.68), 1 kHz ~1.01 ms,
+500 Hz ~1.06 ms press / ~1.93 ms release, 250 Hz ~2.88 ms press / ~3.99 ms release.
+Hall scan timing stays independent (~550–580 scans/s, `sensor_errors=0`).
+
 ## Rollback to stock V1.16
 
 Always keep the official stock image. From custom firmware or Upgrader:
@@ -152,6 +183,9 @@ Recovery guarantees:
 
 Start `cfgd` (`cfgd.exe` or `./cfgd`). The panel tabs:
 
+- **Обзор / Overview** — device state, `GET_INFO`, trial flag, PING, flash/RAM read,
+  reboot/enter-UPGRADER buttons, and the «USB polling (HID)» card (8k/4k/2k/1k/500/250 Hz
+  for EP3/EP4 with save + re-enumeration);
 - **Клавиши / Keys** — live depth/value readout, per-key act/rel/range, per-key depth-curve
   preset (linear/soft/hard/S-curve) with graph preview, per-key Rapid Trigger mode and
   parameters, dead zones, guided full-travel calibration, sensor precision mode,
