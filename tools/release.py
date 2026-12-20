@@ -97,6 +97,18 @@ def cmd_keygen(args):
     priv = Path(args.private_key)
     if priv.exists() and not args.force:
         raise SystemExit("%s already exists (use --force to overwrite)" % priv)
+    if ( priv.exists() or Path(args.public_key).exists() ) and args.force:
+        stamp = datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
+        for pth in (priv, Path(args.public_key)):
+            if pth.exists():
+                bak = pth.with_name(pth.name + '.bak_' + stamp)
+                shutil.copy2(pth, bak)
+                log('backup %s -> %s' % (pth, bak))
+    try:
+        priv.resolve().relative_to(ROOT.resolve())
+        log('WARN: private key path is inside the repository (%s); keep it outside git!' % priv)
+    except Exception:
+        pass
     priv.parent.mkdir(parents=True, exist_ok=True)
     sk = SigningKey.generate()
     seed_hex = bytes(sk).hex()

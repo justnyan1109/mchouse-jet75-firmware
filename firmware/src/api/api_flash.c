@@ -87,34 +87,37 @@ int api_flash_prog_page( uint32_t addr, const void *buf )
 int api_flash_write( uint32_t addr, const void *data, uint32_t len )
 {
     const uint8_t *src = (const uint8_t *)data;
-    uint32_t mstatus;
+    uint8_t pagebuf[ PAGE_SIZE ] __attribute__((aligned(4)));
     uint32_t off = 0;
-    int rc = -1;
+    int rc = 0;
 
-    mstatus = irq_save( );
-    if( api_flash_prepare( ) == 0 )
+    if( !src || ( addr & ( (uint32_t)PAGE_SIZE - 1u ) ) != 0u ) return -1;
+    /* Lock interrupts per page (not for the whole multi-page blob) so USB/ADC/LED
+     * interrupts keep running between pages; pagebuf is 4-byte aligned for word writes. */
+    while( off < len )
     {
-        rc = 0;
-        while( off < len )
+        uint32_t page = addr + off;
+        uint32_t copy = len - off;
+        uint32_t i;
+        uint32_t mstatus;
+        if( copy > PAGE_SIZE ) copy = PAGE_SIZE;
+        for( i = 0; i < PAGE_SIZE; i++ )
         {
-            uint32_t page = addr + off;
-            uint8_t pagebuf[ PAGE_SIZE ];
-            uint32_t copy = len - off;
-            uint32_t i;
-            if( copy > PAGE_SIZE ) copy = PAGE_SIZE;
-            for( i = 0; i < PAGE_SIZE; i++ )
-            {
-                pagebuf[ i ] = ( i < copy ) ? src[ off + i ] : 0xFF;
-            }
-            if( api_flash_erase_page( page ) != 0 || api_flash_prog_page( page, pagebuf ) != 0 )
-            {
-                rc = -1;
-                break;
-            }
-            off += PAGE_SIZE;
+            pagebuf[ i ] = ( i < copy ) ? src[ off + i ] : 0xFF;
         }
-        api_flash_finish( );
+        mstatus = irq_save( );
+        if( api_flash_prepare( ) != 0 )
+        {
+            rc = -1;
+        }
+        else
+        {
+            if( api_flash_erase_page( page ) != 0 || api_flash_prog_page( page, pagebuf ) != 0 ) rc = -1;
+            api_flash_finish( );
+        }
+        irq_restore( mstatus );
+        if( rc != 0 ) break;
+        off += PAGE_SIZE;
     }
-    irq_restore( mstatus );
     return rc;
 }

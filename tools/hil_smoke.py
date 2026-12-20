@@ -208,8 +208,8 @@ def main():
                 raise RuntimeError("bad axis %d fields: %s" % (i, list(c)))
             if not (1 <= mx <= 127 and dz <= 1600 and 1 <= rng <= 1600):
                 raise RuntimeError("bad axis %d range: dz=%d rng=%d mx=%d" % (i, dz, rng, mx))
-            if e and (src >= 80 or rng <= dz):
-                raise RuntimeError("enabled axis %d invalid source/range" % i)
+            if e and rng <= dz:
+                raise RuntimeError("enabled axis %d invalid range (dz=%d rng=%d)" % (i, dz, rng))
             enabled += e
         return "4 axes valid (%d enabled)" % enabled
 

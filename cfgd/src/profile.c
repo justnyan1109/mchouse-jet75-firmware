@@ -56,7 +56,7 @@ int profile_load( const char *path, profile_t *pf, char *err, size_t err_sz )
     pf->pid = (uint16_t)j_u32( j_get( tr, "pid" ), 0 );
     pf->usage_page = (uint16_t)j_u32( j_get( tr, "usage_page" ), 0 );
     pf->report_size = (int)j_u32( j_get( tr, "report_size" ), 64 );
-    if( pf->vid == 0 || pf->pid == 0 || pf->report_size < 8 || pf->report_size > 512 )
+    if( pf->vid == 0 || pf->pid == 0 || pf->report_size < 8 || pf->report_size > 64 )
     {
         snprintf( err, err_sz, "profile '%s': bad transport vid/pid/report_size", path );
         profile_free( pf );

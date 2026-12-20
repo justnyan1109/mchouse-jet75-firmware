@@ -33,11 +33,18 @@ static const char *status_text( int code )
         case 201: return "Created";
         case 204: return "No Content";
         case 400: return "Bad Request";
-        case 404: return "Not Found";
         case 401: return "Unauthorized";
+        case 403: return "Forbidden";
+        case 404: return "Not Found";
         case 405: return "Method Not Allowed";
+        case 409: return "Conflict";
         case 413: return "Payload Too Large";
+        case 422: return "Unprocessable Entity";
         case 500: return "Internal Server Error";
+        case 501: return "Not Implemented";
+        case 502: return "Bad Gateway";
+        case 503: return "Service Unavailable";
+        case 504: return "Gateway Timeout";
         default: return "OK";
     }
 }
@@ -184,10 +191,49 @@ static int api_authorized( const char *reqbuf, size_t hdr_end, const char *query
     return 0;
 }
 
+static void set_socket_timeouts( sock_t c )
+{
+#ifdef _WIN32
+    DWORD rv = 3000, sv = 8000;
+    setsockopt( c, SOL_SOCKET, SO_RCVTIMEO, (const char *)&rv, sizeof( rv ) );
+    setsockopt( c, SOL_SOCKET, SO_SNDTIMEO, (const char *)&sv, sizeof( sv ) );
+#else
+    struct timeval rv, sv;
+    rv.tv_sec = 3; rv.tv_usec = 0;
+    sv.tv_sec = 8; sv.tv_usec = 0;
+    setsockopt( c, SOL_SOCKET, SO_RCVTIMEO, &rv, sizeof( rv ) );
+    setsockopt( c, SOL_SOCKET, SO_SNDTIMEO, &sv, sizeof( sv ) );
+#endif
+}
+
+static void send_http_response( sock_t c, http_req_t *r, sb_t *out )
+{
+    sb_t hdr;
+    sb_init( &hdr );
+    sb_printf( &hdr, "HTTP/1.1 %d %s\r\n", r->status, status_text( r->status ) );
+    sb_printf( &hdr, "Content-Type: %s\r\n", r->content_type[ 0 ] ? r->content_type : "application/octet-stream" );
+    sb_printf( &hdr, "Content-Length: %zu\r\n", out->len );
+    sb_puts( &hdr, "Cache-Control: no-store\r\n" );
+    sb_puts( &hdr, "Connection: close\r\n\r\n" );
+    if( send_all( c, hdr.p, hdr.len ) == 0 && out->len > 0 ) send_all( c, out->p, out->len );
+    sb_free( &hdr );
+}
+
+static void reject_client( sock_t c, http_req_t *r, int status, const char *msg )
+{
+    sb_t out;
+    sb_init( &out );
+    r->out = &out;
+    http_reply_error( r, status, msg );
+    send_http_response( c, r, &out );
+    sb_free( &out );
+}
+
 static void handle_client( sock_t c, const http_route_t *routes, int n_routes, void *user )
 {
     char *reqbuf = (char *)malloc( REQ_MAX + 1 );
     if( !reqbuf ) return;
+    set_socket_timeouts( c );
     size_t have = 0;
     int hdr_end = -1;
     while( have < REQ_MAX )
@@ -205,19 +251,9 @@ static void handle_client( sock_t c, const http_route_t *routes, int n_routes, v
         return;
     }
     char *line_end = strstr( reqbuf, "\r\n" );
-    if( !line_end )
-    {
-        free( reqbuf );
-        return;
-    }
     char *sp1 = strchr( reqbuf, ' ' );
-    if( !sp1 || sp1 > line_end )
-    {
-        free( reqbuf );
-        return;
-    }
-    char *sp2 = strchr( sp1 + 1, ' ' );
-    if( !sp2 || sp2 > line_end )
+    char *sp2 = sp1 ? strchr( sp1 + 1, ' ' ) : NULL;
+    if( !line_end || !sp1 || sp1 > line_end || !sp2 || sp2 > line_end )
     {
         free( reqbuf );
         return;
@@ -240,18 +276,40 @@ static void handle_client( sock_t c, const http_route_t *routes, int n_routes, v
         snprintf( r.query, sizeof( r.query ), "%s", q + 1 );
         *q = '\0';
     }
-    else
+    else r.query[ 0 ] = '\0';
+
+    /* Authenticate API routes from headers/query BEFORE consuming a request body. */
+    int authorized = 1;
+    if( g_api_token[ 0 ] && strncmp( r.path, "/api/", 5 ) == 0 )
     {
-        r.query[ 0 ] = '\0';
+        authorized = api_authorized( reqbuf, (size_t)hdr_end, r.query );
+    }
+    if( !authorized )
+    {
+        reject_client( c, &r, 401, "unauthorized: provide API token via X-CFGD-Token header, Authorization: Bearer, or ?token=" );
+        free( reqbuf );
+        return;
     }
 
     char clen_s[ 32 ];
-    header_value( reqbuf, (size_t)( hdr_end ), "Content-Length", clen_s, sizeof( clen_s ) );
-    size_t clen = clen_s[ 0 ] ? (size_t)strtoul( clen_s, NULL, 10 ) : 0;
+    header_value( reqbuf, (size_t)hdr_end, "Content-Length", clen_s, sizeof( clen_s ) );
+    size_t clen = 0;
+    if( clen_s[ 0 ] )
+    {
+        for( const char *p = clen_s; *p; p++ )
+        {
+            if( *p < '0' || *p > '9' )
+            {
+                reject_client( c, &r, 400, "bad Content-Length" );
+                free( reqbuf );
+                return;
+            }
+        }
+        clen = (size_t)strtoul( clen_s, NULL, 10 );
+    }
     if( clen > REQ_MAX - (size_t)hdr_end )
     {
-        const char *resp = "HTTP/1.1 413 Payload Too Large\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-        send_all( c, resp, strlen( resp ) );
+        reject_client( c, &r, 413, "payload too large (max 262144 bytes)" );
         free( reqbuf );
         return;
     }
@@ -261,52 +319,41 @@ static void handle_client( sock_t c, const http_route_t *routes, int n_routes, v
         if( n <= 0 ) break;
         have += (size_t)n;
     }
+    if( have < (size_t)hdr_end + clen )
+    {
+        reject_client( c, &r, 400, "incomplete request body" );
+        free( reqbuf );
+        return;
+    }
     reqbuf[ have ] = '\0';
     r.body = reqbuf + hdr_end;
     r.body_len = clen;
+    if( clen && memchr( r.body, 0, clen ) )
+    {
+        reject_client( c, &r, 400, "NUL byte in request body" );
+        free( reqbuf );
+        return;
+    }
 
     sb_t out;
     sb_init( &out );
     r.out = &out;
     r.status = 0;
-
-    int authorized = 1;
-    if( g_api_token[ 0 ] && strncmp( r.path, "/api/", 5 ) == 0 )
-    {
-        authorized = api_authorized( reqbuf, (size_t)hdr_end, r.query );
-    }
-    if( !authorized )
-    {
-        http_reply_error( &r, 401, "unauthorized: provide API token via X-CFGD-Token header, Authorization: Bearer, or ?token=" );
-    }
-    else for( int i = 0; i < n_routes; i++ )
+    for( int i = 0; i < n_routes; i++ )
     {
         const http_route_t *rt = &routes[ i ];
         if( strcmp( rt->path, "*" ) != 0 && strcmp( rt->path, r.path ) != 0 ) continue;
         if( strcmp( rt->method, "*" ) != 0 && strcmp( rt->method, r.method ) != 0 ) continue;
         {
             extern char g_last_req[ 300 ];
-            snprintf( g_last_req, 300, "%s %s?%s len=%zu", r.method, r.path, r.query, r.body_len );
+            /* never store the query string: ?token=... must not leak into crash logs */
+            snprintf( g_last_req, 300, "%s %s len=%zu", r.method, r.path, r.body_len );
         }
         rt->fn( &r );
         if( r.status != 0 ) break;
     }
-    if( r.status == 0 )
-    {
-        http_reply_error( &r, 404, "not found" );
-    }
-
-    sb_t hdr;
-    sb_init( &hdr );
-    sb_printf( &hdr, "HTTP/1.1 %d %s\r\n", r.status, status_text( r.status ) );
-    sb_printf( &hdr, "Content-Type: %s\r\n", r.content_type[ 0 ] ? r.content_type : "application/octet-stream" );
-    sb_printf( &hdr, "Content-Length: %zu\r\n", out.len );
-    sb_puts( &hdr, "Cache-Control: no-store\r\n" );
-    sb_puts( &hdr, "Access-Control-Allow-Origin: *\r\n" );
-    sb_puts( &hdr, "Connection: close\r\n\r\n" );
-    send_all( c, hdr.p, hdr.len );
-    if( out.len > 0 ) send_all( c, out.p, out.len );
-    sb_free( &hdr );
+    if( r.status == 0 ) http_reply_error( &r, 404, "not found" );
+    send_http_response( c, &r, &out );
     sb_free( &out );
     free( reqbuf );
 }

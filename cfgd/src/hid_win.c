@@ -202,6 +202,9 @@ static int overlapped_write( hid_dev_t *dev, const uint8_t *buf, int len )
         if( WaitForSingleObject( dev->ev, 1000 ) != WAIT_OBJECT_0 )
         {
             CancelIo( dev->h );
+            /* Wait for the cancelled IRP to complete before ov/dev->ev go out of scope. */
+            WaitForSingleObject( dev->ev, 1000 );
+            (void)GetOverlappedResult( dev->h, &ov, &wr, FALSE );
             return -1;
         }
         if( !GetOverlappedResult( dev->h, &ov, &wr, FALSE ) )
@@ -285,7 +288,9 @@ int hid_read_timeout( hid_dev_t *dev, uint8_t *buf, int len, int timeout_ms )
         if( w != WAIT_OBJECT_0 )
         {
             CancelIo( dev->h );
-            return 0; /* timeout */
+            WaitForSingleObject( dev->ev, 1000 );
+            (void)GetOverlappedResult( dev->h, &ov, &rd, FALSE );
+            return 0; /* timeout, IRP fully cancelled before stack OVERLAPPED expires */
         }
         if( !GetOverlappedResult( dev->h, &ov, &rd, FALSE ) )
         {

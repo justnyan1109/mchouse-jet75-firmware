@@ -18,6 +18,41 @@ struct hid_dev
     int prefix; /* try leading report-id 0 byte if plain write fails */
 };
 
+/* Parse the HID report descriptor enough to find the first top-level collection's
+ * Usage Page (vendor collection 0xFF00 vs keyboard/consumer interfaces share VID/PID). */
+static uint16_t hidraw_top_usage_page( int fd )
+{
+    int sz = 0;
+    if( ioctl( fd, HIDIOCGRDESCSIZE, &sz ) != 0 || sz <= 0 || sz > HID_MAX_DESCRIPTOR_SIZE ) return 0;
+    struct hidraw_report_descriptor rd;
+    memset( &rd, 0, sizeof( rd ) );
+    rd.size = (uint32_t)sz;
+    if( ioctl( fd, HIDIOCGRDESC, &rd ) != 0 ) return 0;
+    uint32_t i = 0, usage_page = 0;
+    while( i < rd.size )
+    {
+        uint8_t b = rd.value[ i ];
+        if( b == 0xFE ) /* long item */
+        {
+            if( i + 3 > rd.size ) break;
+            uint32_t dlen = rd.value[ i + 1 ];
+            i += 3 + dlen;
+            continue;
+        }
+        uint32_t dsize = b & 3u;
+        if( dsize == 3u ) dsize = 4u;
+        if( i + 1 + dsize > rd.size ) break;
+        uint32_t data = 0;
+        for( uint32_t k = 0; k < dsize; k++ ) data |= (uint32_t)rd.value[ i + 1 + k ] << ( 8u * k );
+        uint8_t type = (uint8_t)( ( b >> 2 ) & 3u );
+        uint8_t tag = (uint8_t)( b >> 4 );
+        if( type == 1u && tag == 0u ) usage_page = data & 0xFFFFu;      /* Global Usage Page */
+        if( type == 0u && tag == 10u ) return (uint16_t)usage_page;      /* Main Collection */
+        i += 1u + dsize;
+    }
+    return (uint16_t)( usage_page & 0xFFFFu );
+}
+
 int hid_enumerate( int (*cb)( const hid_info_t *info, void *user ), void *user )
 {
     int count = 0;
@@ -37,6 +72,7 @@ int hid_enumerate( int (*cb)( const hid_info_t *info, void *user ), void *user )
             info.vid = (uint16_t)di.vendor;
             info.pid = (uint16_t)di.product;
         }
+        info.usage_page = hidraw_top_usage_page( fd );
         char name[ 128 ];
         memset( name, 0, sizeof( name ) );
         if( ioctl( fd, HIDIOCGRAWNAME( sizeof( name ) ), name ) >= 0 )
@@ -53,35 +89,47 @@ int hid_enumerate( int (*cb)( const hid_info_t *info, void *user ), void *user )
     return count;
 }
 
-typedef struct
-{
-    uint16_t vid, pid;
-    hid_info_t *out;
-    int found;
-} find_ctx_t;
-
-static int find_cb( const hid_info_t *info, void *user )
-{
-    find_ctx_t *c = (find_ctx_t *)user;
-    if( info->vid == c->vid && info->pid == c->pid )
-    {
-        *c->out = *info;
-        c->found = 1;
-        return 0;
-    }
-    return 1;
-}
-
 int hid_find( uint16_t vid, uint16_t pid, uint16_t usage_page, hid_info_t *out )
 {
-    (void)usage_page; /* usage page is not exposed by hidraw without parsing the report descriptor */
-    find_ctx_t c;
-    c.vid = vid;
-    c.pid = pid;
-    c.out = out;
-    c.found = 0;
-    hid_enumerate( find_cb, &c );
-    return c.found ? 0 : -1;
+    int found = 0;
+    /* Prefer exact usage_page match when requested; descriptor parse failures (usage_page==0)
+     * are only used as a last-resort fallback. */
+    /* two-pass scan through hidraw nodes */
+    for( int pass = 0; pass < 2 && !found; pass++ )
+    {
+        char path[ 64 ];
+        for( int i = 0; i < 64; i++ )
+        {
+            snprintf( path, sizeof( path ), "/dev/hidraw%d", i );
+            int fd = open( path, O_RDWR | O_NONBLOCK );
+            if( fd < 0 ) continue;
+            hid_info_t info;
+            memset( &info, 0, sizeof( info ) );
+            snprintf( info.path, sizeof( info.path ), "%s", path );
+            struct hidraw_devinfo di;
+            memset( &di, 0, sizeof( di ) );
+            if( ioctl( fd, HIDIOCGRAWINFO, &di ) == 0 )
+            {
+                info.vid = (uint16_t)di.vendor;
+                info.pid = (uint16_t)di.product;
+            }
+            if( info.vid == vid && info.pid == pid )
+            {
+                info.usage_page = hidraw_top_usage_page( fd );
+                char name[ 128 ];
+                memset( name, 0, sizeof( name ) );
+                if( ioctl( fd, HIDIOCGRAWNAME( sizeof( name ) ), name ) >= 0 )
+                    snprintf( info.product, sizeof( info.product ), "%s", name );
+                int ok = ( usage_page == 0 ) ? 1 :
+                         ( pass == 0 ? ( info.usage_page == usage_page )
+                                     : ( info.usage_page == 0 ) );
+                if( ok ) { *out = info; found = 1; }
+            }
+            close( fd );
+            if( found ) break;
+        }
+    }
+    return found ? 0 : -1;
 }
 
 hid_dev_t *hid_open( const char *path, int report_size )

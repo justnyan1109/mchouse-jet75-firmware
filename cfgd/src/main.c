@@ -126,6 +126,9 @@ static void token_load_or_create( char *path_out, size_t path_sz )
     char content[ 40 ];
     int n = snprintf( content, sizeof( content ), "%s\n", tok );
     write_file( path_out, content, (size_t)n );
+#ifndef _WIN32
+    (void)chmod( path_out, 0600 );
+#endif
 }
 
 #ifdef _WIN32
@@ -982,10 +985,10 @@ static void api_script_file_post( http_req_t *r )
         return;
     }
     size_t len = strlen( src );
-    if( len > 256 * 1024 )
+    if( len > 64 * 1024 )
     {
         json_free( (jval_t *)j );
-        http_reply_error( r, 400, "script too large (max 256 KB)" );
+        http_reply_error( r, 400, "script too large (max 64 KB)" );
         return;
     }
 #ifdef _WIN32
@@ -993,9 +996,18 @@ static void api_script_file_post( http_req_t *r )
 #else
     mkdir( app->scripts_dir, 0755 );
 #endif
-    char path[ 1300 ];
+    char path[ 1300 ], tmp[ 1330 ];
     snprintf( path, sizeof( path ), "%s/%s.lua", app->scripts_dir, name );
-    int rc = write_file( path, src, len );
+    snprintf( tmp, sizeof( tmp ), "%s.tmp", path );
+    int rc = write_file( tmp, src, len );
+    if( rc == 0 )
+    {
+#ifdef _WIN32
+        if( !MoveFileExA( tmp, path, MOVEFILE_REPLACE_EXISTING ) ) { remove( tmp ); rc = -1; }
+#else
+        if( rename( tmp, path ) != 0 ) { remove( tmp ); rc = -1; }
+#endif
+    }
     json_free( (jval_t *)j );
     if( rc != 0 ) { http_reply_error( r, 500, "cannot write script file" ); return; }
     http_reply_json( r, 200, "{\"ok\":true}" );

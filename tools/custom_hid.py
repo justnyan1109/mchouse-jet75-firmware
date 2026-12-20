@@ -15,10 +15,14 @@ def xfer(cmd, payload=b'', timeout=1.0):
     info = find_dev()
     if not info:
         raise SystemExit('custom device 0x41E4:0x211C not found')
+    if len(payload) > 63:
+        return 'payload too long (max 63 bytes)'
     dev = hid.device(); dev.open_path(info['path'])
     try:
         req = [cmd] + list(payload) + [0] * (64 - 1 - len(payload))
-        n = dev.write([0x00] + req[:64])
+        n = dev.write([0x00] + req)
+        if n is None or n <= 0:
+            return 'HID write failed'
         t0 = time.time()
         while time.time() - t0 < timeout:
             r = dev.read(64, 50)
@@ -61,7 +65,9 @@ def main():
             if not isinstance(r, bytes):
                 print('ERR', r); return 1
             print('%08x: %s (status %d)' % (addr, r[2:2 + n].hex(' '), r[1]))
-            if r[1] != 0: break
+            if r[1] != 0:
+                print('ERR status %d' % r[1])
+                return 1
             addr += n; ln -= n
     elif a.cmd == 'sensor':
         first = a.first; count = a.count; vals = []

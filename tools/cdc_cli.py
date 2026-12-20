@@ -242,6 +242,10 @@ def _ping(link, payload, count=1):
 
 
 def cmd_ping(link, args):
+    if args.count < 1:
+        raise SystemExit('--count must be >= 1')
+    if args.text == '':
+        raise SystemExit('ping text must not be empty')
     text = (args.text or 'ping').encode('utf-8')
     size = args.size if args.size else len(text)
     if size < 1 or size > 64:
@@ -254,6 +258,8 @@ def cmd_ping(link, args):
 
 
 def cmd_bench(link, args):
+    if args.count < 1:
+        raise SystemExit('--count must be >= 1')
     size = max(1, min(64, args.size))
     payload = bytes((i * 37 + 11) & 0x7F for i in range(size))
     rtts = _ping(link, payload, args.count)
@@ -299,7 +305,7 @@ def cmd_stream(link, args):
     max_depth = 0
     t0 = time.perf_counter()
     try:
-        while time.perf_counter() - t0 < args.seconds:
+        while args.seconds <= 0 or (time.perf_counter() - t0) < args.seconds:
             for t, p in link.poll():
                 if t != FRAME_DEPTH_TELEMETRY or len(p) != 168:
                     continue
@@ -311,6 +317,8 @@ def cmd_stream(link, args):
                     max_depth = md
                 if writer:
                     writer.writerow([scan, ms] + list(depths))
+    except KeyboardInterrupt:
+        pass
     finally:
         _stream_off(link)
         if f:

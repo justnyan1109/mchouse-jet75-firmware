@@ -131,7 +131,9 @@ def encode_step(s):
 def encode_slot(name, steps):
     if len(steps) > MAX_STEPS:
         raise SystemExit('too many steps (max %d)' % MAX_STEPS)
-    nb = name.encode('utf-8')[:NAME_LEN]
+    nb = name.encode('utf-8')
+    if len(nb) > NAME_LEN:
+        raise SystemExit('name too long: %d bytes (max %d bytes UTF-8)' % (len(nb), NAME_LEN))
     raw = bytearray(DEF_SIZE)
     raw[0] = len(steps)
     raw[4:4 + len(nb)] = nb
@@ -182,7 +184,8 @@ def main():
               'name': raw[4:20].split(b'\0')[0].decode('utf-8', 'replace'),
               'steps': decode_steps(raw)}, ensure_ascii=False, indent=1))
     elif a.cmd == 'set':
-        steps = json.load(open(a.steps_json, encoding='utf-8'))
+        with open(a.steps_json, encoding='utf-8') as fh:
+            steps = json.load(fh)
         if isinstance(steps, dict):
             if 'steps' in steps:
                 a.name = steps.get('name', a.name)

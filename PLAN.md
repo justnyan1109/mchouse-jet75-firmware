@@ -494,3 +494,20 @@ runtime LED I2C уже неблокирующий (`api_i2c_write_async`, ком
 - [ ] Физические проверки пользователя: Fn-подсветка сочетаний (включая цвета/яркость/скорость и
   выключение остального), новые дефолтные Fn-сочетания, стандартная палитра, эффекты 7/8,
   вспышка смены профиля, Esc+Backspace при включении, `hil_layout_check.py`.
+
+## 7. Статус P1-пакета (2026-12-20)
+
+- [x] Прошивка: SOCD/RS действуют на advanced-функции (active[] + adv_prev), LT отдельный
+  gap-state, DKS сбрасывается при подавлении; RECALIBRATE шлёт release-отчёты; `api_flash_write`
+  блокирует IRQ постранично + aligned pagebuf + проверка выравнивания. Собрано (raw 52580),
+  прошито OTA с verify, `hil_smoke.py` 14/14.
+- [x] cfgd: HTTP таймауты, ранняя авторизация до чтения тела, строгий Content-Length/неполное
+  тело/NUL, JSON-413, reason phrases, CORS wildcard убран, токен не пишется в g_last_req/crash
+  лог, token.txt 0600 (Linux), атомарная запись скриптов ≤64 КБ, Windows CancelIo wait,
+  Linux hidraw usage_page parsing, report_size 8..64, JSON isfinite/range проверки, ожидание
+  HTTP-потока при закрытии WebView2. Собраны Linux и Windows (cfgd.exe пересобран).
+- [x] Инструменты: custom_hid/cdc_cli/macro_cli/gen_leds_inc/hid_latency/release keygen правки.
+- [ ] Остаётся на следующие итерации: офлайн-тесты/CI, host_visualizer (WAV/numpy/термометр),
+  glw_flash watch/unsafe flags, layout_map --apply-profile атомарность, полный аудит ядра/HAL,
+  актуализация остальных доков (README/ROADMAP/FLASHING/HARDWARE/ARCHITECTURE/FIRMWARE_API),
+  физические проверки Fn-подсветки и новых дефолтов.

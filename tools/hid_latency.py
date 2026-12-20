@@ -133,24 +133,28 @@ def main():
     ap.add_argument("--json", action="store_true", help="print JSON only")
     args = ap.parse_args()
 
+    if args.samples < 1:
+        raise SystemExit('--samples must be >= 1')
     poll = read_poll_info()
-    vendor = open_dev(0xFF00, 0x01)
-    pad = open_dev(0x01, GAMEPAD_USAGE)
+    vendor = None
+    pad = None
     try:
+        vendor = open_dev(0xFF00, 0x01)
+        pad = open_dev(0x01, GAMEPAD_USAGE)
         drain(pad)
         press_ms = []
         release_ms = []
         t0 = time.perf_counter()
-        for i in range(max(1, args.samples)):
-            send_inject(vendor, True)
+        for i in range(args.samples):
             t_send = time.perf_counter()
+            send_inject(vendor, True)
             rep, t_got = read_until_x(pad, True, t_send + args.timeout)
             if rep is None:
                 raise SystemExit("timeout waiting for gamepad press report on sample %d" % i)
             press_ms.append((t_got - t_send) * 1000.0)
             time.sleep(0.003)
-            send_inject(vendor, False)
             t_rel = time.perf_counter()
+            send_inject(vendor, False)
             rep, t_got = read_until_x(pad, False, t_rel + args.timeout)
             if rep is None:
                 raise SystemExit("timeout waiting for gamepad release report on sample %d" % i)
@@ -158,9 +162,11 @@ def main():
             time.sleep(0.004)
         elapsed = time.perf_counter() - t0
     finally:
-        try: vendor.close()
+        try:
+            if vendor is not None: vendor.close()
         except Exception: pass
-        try: pad.close()
+        try:
+            if pad is not None: pad.close()
         except Exception: pass
 
     result = {

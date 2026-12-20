@@ -1,6 +1,8 @@
 #include "json.h"
 
 #include <ctype.h>
+#include <errno.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -344,6 +346,11 @@ static jval_t *parse_value( parser_t *ps )
             return NULL;
         }
         ps->p = end;
+        if( !isfinite( d ) )
+        {
+            ps->error = 1;
+            return NULL;
+        }
         jval_t *v = new_val( J_NUM );
         if( v ) v->num = d;
         return v;
@@ -419,7 +426,11 @@ const char *j_str( const jval_t *v, const char *def )
 
 long long j_int( const jval_t *v, long long def )
 {
-    if( v && v->t == J_NUM ) return (long long)v->num;
+    if( v && v->t == J_NUM )
+    {
+        if( !isfinite( v->num ) || v->num < -9223372036854775807.0 || v->num > 9223372036854775807.0 ) return def;
+        return (long long)v->num;
+    }
     if( v && v->t == J_BOOL ) return v->num != 0 ? 1 : 0;
     return def;
 }
@@ -440,12 +451,17 @@ int j_bool( const jval_t *v, int def )
 uint32_t j_u32( const jval_t *v, uint32_t def )
 {
     if( !v ) return def;
-    if( v->t == J_NUM ) return (uint32_t)v->num;
+    if( v->t == J_NUM )
+    {
+        if( !isfinite( v->num ) || v->num < 0.0 || v->num > 4294967295.0 ) return def;
+        return (uint32_t)v->num;
+    }
     if( v->t == J_STR )
     {
         char *end = NULL;
+        errno = 0;
         unsigned long n = strtoul( v->str, &end, 0 );
-        if( end != v->str ) return (uint32_t)n;
+        if( errno == 0 && end != v->str && *end == '\0' && n <= 0xFFFFFFFFUL ) return (uint32_t)n;
     }
     return def;
 }

@@ -6,6 +6,32 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed (P1 hardening, 2026-12-20)
+- Firmware key engine: SOCD/RS suppression now applies to all advanced functions via effective
+  `active[]` with separate edge state (`adv_prev`), DKS stages clear on suppression; LT uses its
+  own per-key 25 ms release-gap timestamp (`lt_gap_until`) and only re-triggers LT partners;
+  `keys_recalibrate()` sends zero keyboard/consumer/system/mouse/NKRO reports before calibration
+  silence; `api_flash_write()` now locks interrupts per page (not for the whole multi-page blob),
+  uses a 4-byte-aligned page buffer and rejects unaligned addresses. Firmware raw 52,580 B,
+  OTA verified on device, `hil_smoke.py` 14/14 (axes smoke check updated for keymap-driven
+  source=0xFF).
+- cfgd networking/security: HTTP socket receive/send timeouts (3 s / 8 s), early `/api/*` token
+  check before reading request bodies, strict Content-Length parsing, reject incomplete bodies
+  and embedded NUL bytes, JSON error responses for 413/400, correct 4xx/5xx reason phrases,
+  removed wildcard CORS header, query string (including `?token=`) no longer stored in
+  `g_last_req`/crash logs; `token.txt` gets 0600 on Linux; scripts file writes limited to 64 KB
+  and atomic (temp+rename); Windows overlapped HID cancel waits for cancellation completion;
+  Linux hidraw parses report descriptors to select the requested `usage_page` collection;
+  profile `report_size` clamped to 8..64; JSON parser rejects non-finite numbers and validates
+  integer/uint32 ranges (`j_int`/`j_u32`); WebView2 window stop waits longer for HTTP thread exit.
+- Tools: `custom_hid` validates payload length/write result and returns non-zero on error status;
+  `cdc_cli` validates ping text/count, stream `--seconds <= 0` runs until Ctrl+C and handles
+  Ctrl+C cleanly; `macro_cli` rejects names >16 UTF-8 bytes instead of splitting code points and
+  closes JSON input; `gen_leds_inc.py` paths fixed to firmware/stock + cfgd + firmware boards,
+  validates stock V1.16 SHA-256 and closes files; `hid_latency.py` includes vendor-command delivery
+  in `t_send`, leaks no vendor handle if gamepad open fails and validates `--samples >= 1`;
+  `release.py keygen --force` backs up existing keys and warns if the private key lies inside the repo.
+
 ### Added
 - Fn-layer shortcut overlay (`settings_light_flags` bit1, enabled by default in fresh settings):
   while an Fn layer is active (held Fn / one-shot) the normal effect and host live colours are

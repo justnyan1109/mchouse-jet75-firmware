@@ -62,6 +62,8 @@ static uint8_t  mt_state[ SENSOR_KEYS ];      /* 0 idle, 1 pending, 2 hold, 3 ta
 static uint32_t mt_t0[ SENSOR_KEYS ];
 static uint32_t mt_tap_until[ SENSOR_KEYS ];
 static uint8_t  mt_tap[ SENSOR_KEYS ][ 3 ];
+static uint32_t lt_gap_until[ SENSOR_KEYS ];  /* LT per-key re-trigger release gap */
+static uint8_t  adv_prev[ SENSOR_KEYS ];      /* previous effective active[] for advanced keys */
 static int8_t   macro_held[ SENSOR_KEYS ];    /* hold-mode macro slot owned by physical key, -1 none */
 
 /* advanced keys 2.0 runtime state */
@@ -288,6 +290,8 @@ void keys_init( void )
     memset( td_out, 0, sizeof( td_out ) );
     memset( os_held, 0, sizeof( os_held ) );
     memset( os_tap_ok, 0, sizeof( os_tap_ok ) );
+    memset( lt_gap_until, 0, sizeof( lt_gap_until ) );
+    memset( adv_prev, 0, sizeof( adv_prev ) );
     os_mods_arm = 0;
     os_layer_arm = 0xFF;
     os_active = 0;
@@ -347,6 +351,8 @@ void keys_recalibrate( void )
     memset( td_until, 0, sizeof( td_until ) );
     memset( os_held, 0, sizeof( os_held ) );
     memset( os_tap_ok, 0, sizeof( os_tap_ok ) );
+    memset( lt_gap_until, 0, sizeof( lt_gap_until ) );
+    memset( adv_prev, 0, sizeof( adv_prev ) );
     os_mods_arm = 0;
     os_layer_arm = 0xFF;
     os_active = 0;
@@ -358,6 +364,26 @@ void keys_recalibrate( void )
     cal_full_active = 0;
     seq_counter = 0;
     macros_stop_all( );
+    /* release any keys/buttons still held by the host before calibration stops HID output */
+    {
+        uint8_t z8[ 8 ] = { 0 };
+        uint8_t z2[ 3 ] = { 3, 0, 0 };
+        uint8_t zs[ 3 ] = { 4, 0, 0 };
+        uint8_t zm[ 5 ] = { 5, 0, 0, 0, 0 };
+        uint8_t zn[ 18 ] = { 2 };
+        (void)hid_kbd_send( z8, 8 );
+        (void)hid_ext_send( z2, 3 );
+        (void)hid_ext_send( zs, 3 );
+        (void)hid_ext_send( zm, 5 );
+        (void)hid_ext_send( zn, 18 );
+        memset( last_report, 0, sizeof( last_report ) );
+        memset( hid_kbd_in_report, 0, 8 );
+        memset( nkro_last, 0, sizeof( nkro_last ) );
+        last_consumer = last_system = 0;
+        last_mouse_buttons = 0;
+        consumer_pending = system_pending = report_pending = nkro_pending = 0;
+        inj_mouse_dirty = 0;
+    }
 }
 
 void keys_full_cal_start( void )
@@ -445,6 +471,8 @@ void keys_reset_state( void )
     memset( td_taps, 0, sizeof( td_taps ) );
     memset( os_held, 0, sizeof( os_held ) );
     memset( os_tap_ok, 0, sizeof( os_tap_ok ) );
+    memset( lt_gap_until, 0, sizeof( lt_gap_until ) );
+    memset( adv_prev, 0, sizeof( adv_prev ) );
     os_mods_arm = 0;
     os_layer_arm = 0xFF;
     os_active = 0;
@@ -1015,16 +1043,21 @@ void keys_poll( void )
         }
     }
 
-    /* advanced keys: Toggle, Mod-Tap, DKS, Auto-Shift, Tap-Dance */
+    /* advanced keys: Toggle, Mod-Tap, DKS, Auto-Shift, Tap-Dance, LT.
+     * Effective active[] (after SOCD/RS suppression) is used, so a suppressed partner never
+     * emits advanced actions; edge state is tracked separately in adv_prev[]. */
     {
         uint32_t now = api_time_ms( );
         for( i = 0; i < (int)SENSOR_KEYS; i++ )
         {
             const uint8_t type = settings_adv_type[ i ];
+            const uint8_t cur = active[ i ];
+            const uint8_t was = adv_prev[ i ];
             int m = scan_to_key( i );
+            adv_prev[ i ] = cur;
             if( type == SETTINGS_ADV_TOGGLE )
             {
-                if( key_down[ i ] && !key_prev[ i ] ) adv_toggle_on[ i ] ^= 1u;
+                if( cur && !was ) adv_toggle_on[ i ] ^= 1u;
                 if( adv_toggle_on[ i ] )
                 {
                     accumulate_action( resolve_action( fn_layer, m ), &mods, keys, &nkeys, all_usages, &nusages, &consumer, &system );
@@ -1032,7 +1065,7 @@ void keys_poll( void )
             }
             else if( type == SETTINGS_ADV_MODTAP )
             {
-                if( key_down[ i ] && !key_prev[ i ] )
+                if( cur && !was )
                 {
                     const uint8_t *a = resolve_action( fn_layer, m );
                     mt_tap[ i ][ 0 ] = a[ 0 ];
@@ -1043,7 +1076,7 @@ void keys_poll( void )
                 }
                 if( mt_state[ i ] == 1u )
                 {
-                    if( !key_down[ i ] )
+                    if( !cur )
                     {
                         mt_state[ i ] = 3u;
                         mt_tap_until[ i ] = now + 25u;
@@ -1055,7 +1088,7 @@ void keys_poll( void )
                 }
                 else if( mt_state[ i ] == 2u )
                 {
-                    if( !key_down[ i ] ) mt_state[ i ] = 0;
+                    if( !cur ) mt_state[ i ] = 0;
                 }
                 else if( mt_state[ i ] == 3u )
                 {
@@ -1072,26 +1105,31 @@ void keys_poll( void )
             }
             else if( type == SETTINGS_ADV_DKS )
             {
-                /* Dynamic Keystroke: each stage activates at its own depth (0.1 mm units,
-                 * 40 depth units per 0.1 mm) with a small 0.04 mm release hysteresis. */
                 uint8_t mask = dks_mask[ i ];
                 uint32_t dval = key_depth[ i ];
                 int s;
-                for( s = 0; s < SETTINGS_DKS_STAGES; s++ )
+                if( !cur )
                 {
-                    uint32_t thr = (uint32_t)settings_adv_dks_thr[ i ][ s ];
-                    uint8_t bit = (uint8_t)( 1u << s );
-                    if( thr > SETTINGS_DKS_THR_MAX ) thr = SETTINGS_DKS_THR_MAX;
-                    if( thr == 0u || cal_full_active )
+                    mask = 0;
+                }
+                else
+                {
+                    for( s = 0; s < SETTINGS_DKS_STAGES; s++ )
                     {
-                        mask &= (uint8_t)~bit;
-                    }
-                    else
-                    {
-                        uint32_t on = thr * 40u;
-                        uint32_t off = ( on > 16u ) ? ( on - 16u ) : 0u;
-                        if( dval >= on ) mask |= bit;
-                        else if( dval < off ) mask &= (uint8_t)~bit;
+                        uint32_t thr = (uint32_t)settings_adv_dks_thr[ i ][ s ];
+                        uint8_t bit = (uint8_t)( 1u << s );
+                        if( thr > SETTINGS_DKS_THR_MAX ) thr = SETTINGS_DKS_THR_MAX;
+                        if( thr == 0u || cal_full_active )
+                        {
+                            mask &= (uint8_t)~bit;
+                        }
+                        else
+                        {
+                            uint32_t on = thr * 40u;
+                            uint32_t off = ( on > 16u ) ? ( on - 16u ) : 0u;
+                            if( dval >= on ) mask |= bit;
+                            else if( dval < off ) mask &= (uint8_t)~bit;
+                        }
                     }
                 }
                 dks_mask[ i ] = mask;
@@ -1110,10 +1148,7 @@ void keys_poll( void )
             }
             else if( type == SETTINGS_ADV_AUTOSHIFT )
             {
-                /* Auto-Shift: release before the threshold -> normal tap pulse; hold >= threshold
-                 * -> shifted version of the key (LSHIFT | action mods) while held. Output is
-                 * delayed until the decision so a slow tap never emits the unshifted character. */
-                if( key_down[ i ] && !key_prev[ i ] )
+                if( cur && !was )
                 {
                     const uint8_t *a = resolve_action( fn_layer, m );
                     as_tap[ i ][ 0 ] = a[ 0 ];
@@ -1124,7 +1159,7 @@ void keys_poll( void )
                 }
                 if( as_state[ i ] == 1u )
                 {
-                    if( !key_down[ i ] )
+                    if( !cur )
                     {
                         as_state[ i ] = 3u;
                         as_tap_until[ i ] = now + 25u;
@@ -1136,7 +1171,7 @@ void keys_poll( void )
                 }
                 else if( as_state[ i ] == 2u )
                 {
-                    if( !key_down[ i ] ) as_state[ i ] = 0;
+                    if( !cur ) as_state[ i ] = 0;
                 }
                 else if( as_state[ i ] == 3u )
                 {
@@ -1164,13 +1199,10 @@ void keys_poll( void )
             }
             else if( type == SETTINGS_ADV_TAPDANCE )
             {
-                /* Tap-Dance: 1 tap = keymap action, 2 taps = tap2 action, 3 taps = tap3 action,
-                 * hold >= adv_time = hold action (settings_adv_hold). adv_time is also the
-                 * inter-tap window; output is emitted after the window expires. */
                 uint32_t term = (uint32_t)settings_adv_time[ i ] * 10u;
-                if( key_down[ i ] && !key_prev[ i ] )
+                if( cur && !was )
                 {
-                    if( td_state[ i ] == 2u )
+                    if( td_state[ i ] == 2u && (int32_t)( now - td_until[ i ] ) < 0 )
                     {
                         td_state[ i ] = 1u;
                         td_t0[ i ] = now;
@@ -1184,7 +1216,7 @@ void keys_poll( void )
                 }
                 if( td_state[ i ] == 1u )
                 {
-                    if( !key_down[ i ] )
+                    if( !cur )
                     {
                         uint8_t t = (uint8_t)( td_taps[ i ] + 1u );
                         if( t >= 3u )
@@ -1237,7 +1269,7 @@ void keys_poll( void )
                 }
                 else if( td_state[ i ] == 4u )
                 {
-                    if( !key_down[ i ] ) td_state[ i ] = 0;
+                    if( !cur ) td_state[ i ] = 0;
                 }
                 if( td_state[ i ] == 3u )
                 {
@@ -1250,22 +1282,23 @@ void keys_poll( void )
             }
             else if( type == SETTINGS_ADV_LT )
             {
-                /* Lift-Tap pair: releasing one key while the partner is still held re-triggers the
-                 * held partner (25 ms release gap, then normal action resumes) via mt_state=5. */
                 uint8_t p = settings_adv_partner[ i ];
-                if( !key_down[ i ] && key_prev[ i ] && p < (uint8_t)SENSOR_KEYS && p != (uint8_t)i && key_down[ p ] )
+                if( !cur && was && p < (uint8_t)SENSOR_KEYS && p != (uint8_t)i &&
+                    active[ p ] && settings_adv_type[ p ] == SETTINGS_ADV_LT )
                 {
-                    mt_state[ p ] = 5u;
-                    mt_tap_until[ p ] = now + 25u;
+                    lt_gap_until[ p ] = now + 25u;
                 }
-                if( !key_down[ i ] )
+                if( !cur )
                 {
-                    mt_state[ i ] = 0u;
+                    lt_gap_until[ i ] = 0u;
                 }
                 else
                 {
-                    if( mt_state[ i ] == 5u && (int32_t)( now - mt_tap_until[ i ] ) >= 0 ) mt_state[ i ] = 0u;
-                    if( mt_state[ i ] == 0u )
+                    if( lt_gap_until[ i ] != 0u && (int32_t)( now - lt_gap_until[ i ] ) >= 0 )
+                    {
+                        lt_gap_until[ i ] = 0u;
+                    }
+                    if( lt_gap_until[ i ] == 0u )
                     {
                         accumulate_action( resolve_action( fn_layer, m ), &mods, keys, &nkeys, all_usages, &nusages, &consumer, &system );
                     }

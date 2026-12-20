@@ -461,8 +461,7 @@ int run_desktop_ui( const char *url, const char *bind_addr, int port,
     }
 
     if( !*stop ) *stop = 1;
-    WaitForSingleObject( th, 2500 );
-    CloseHandle( th );
+    if( WaitForSingleObject( th, 20000 ) == WAIT_OBJECT_0 ) CloseHandle( th );
     if( loader ) FreeLibrary( loader );
     if( SUCCEEDED( co ) ) CoUninitialize( );
     return 0;
